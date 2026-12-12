@@ -206,7 +206,7 @@ test('home', async ({ page }) => {
     await page.setViewportSize({ width: w, height: 900 });
     await page.waitForTimeout(250);
     await page.screenshot({ path: path.join(DIR!, `home-${w}.png`), fullPage: true });
-    const widths = await page.locator('.mode').evaluateAll((els) => els.map((e) => e.getBoundingClientRect().width));
+    const widths = await page.getByTestId('drill-card').evaluateAll((els) => els.map((e) => e.getBoundingClientRect().width));
     expect(widths).toHaveLength(5);
     expect(Math.max(...widths) - Math.min(...widths)).toBeLessThan(1);
   }

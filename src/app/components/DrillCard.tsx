@@ -2,6 +2,7 @@ import type { StaticImageData } from 'next/image';
 import { formatScoreFigure, runLengthMs, scoreUnit } from '../../game/setup';
 import { DEFAULT_PARAMS, type DrillId } from '../../sim';
 import { drillName } from '../copy';
+import { CardClip } from '../home/CardClip';
 import { runLabel } from '../play/result/stats';
 import { ButtonLink } from './Button';
 import { DASH } from './dash';
@@ -17,32 +18,69 @@ export function cardStyle(colour: string, still?: StaticImageData): React.CSSPro
 }
 
 /**
- * `best` is undefined until the stored runs have loaded, null when there is none. Clusters, whose
- * length is its kill count rather than the chosen seconds, shows the count beside its name. `rank`
- * is the signed-in player's place on the drill's board at the chosen `durationMs` (`#12`, read as
- * `rank 12 gridshot 30 s` by a screen reader), beside the best; none without one. `still` is the
- * drill's arena still, drawn faintly behind the card.
+ * `best` is undefined until the stored runs have loaded, null when there is none; under it, `best <unit>`.
+ * Clusters, whose length is its kill count rather than the chosen seconds, shows the count beside its
+ * name. `rank` is the signed-in player's place on the drill's board at the chosen `durationMs` (`#12`,
+ * read as `rank 12 gridshot 30 s` by a screen reader), beside the best; none without one. `still` is the
+ * drill's arena still, drawn faintly behind the card. `previewing`: the card plays its clip in place of
+ * the still; it asks for that with `onPreview(drill)` when a pointer rests on it or focus comes inside,
+ * and `onPreview(null)` when the pointer or focus leaves.
  */
-export function DrillCard({ drill, best, rank, durationMs, still }: { drill: DrillId; best: number | null | undefined; rank?: number | null; durationMs?: number; still: StaticImageData }) {
+export function DrillCard({
+  drill,
+  best,
+  rank,
+  durationMs,
+  still,
+  previewing,
+  onPreview,
+}: {
+  drill: DrillId;
+  best: number | null | undefined;
+  rank?: number | null;
+  durationMs?: number;
+  still: StaticImageData;
+  previewing: boolean;
+  onPreview: (d: DrillId | null) => void;
+}) {
   return (
-    <div className="mode" style={cardStyle(DRILL_COLOR[drill], still)} data-drill={drill} data-testid="drill-card">
+    <div
+      className="mode"
+      style={cardStyle(DRILL_COLOR[drill], still)}
+      data-drill={drill}
+      data-testid="drill-card"
+      // a touch lands as a tap (the play link), not a rest
+      onPointerEnter={(e) => {
+        if (e.pointerType !== 'touch') onPreview(drill);
+      }}
+      onPointerLeave={(e) => {
+        if (e.pointerType !== 'touch') onPreview(null);
+      }}
+      onFocus={() => onPreview(drill)}
+      onBlur={(e) => {
+        if (!e.currentTarget.contains(e.relatedTarget)) onPreview(null);
+      }}
+    >
+      <CardClip drill={drill} playing={previewing} />
       <div className="head">
         <h3>{drillName(drill)}</h3>
         {drill === 'clusters' && <span className="tag" data-testid="card-count">{`${DEFAULT_PARAMS.clusters.total} kills`}</span>}
       </div>
-      <div className="best">
-        <div className="n" data-testid={`best-${drill}`}>
-          {typeof best === 'number' ? formatScoreFigure(drill, best) : DASH}
+      <div className="stat">
+        <div className="best">
+          <div className="n" data-testid={`best-${drill}`}>
+            {typeof best === 'number' ? formatScoreFigure(drill, best) : DASH}
+          </div>
+          {typeof rank === 'number' && (
+            <span className={rank <= 3 ? `tag rank rk-${rank}` : 'tag rank'}>
+              <span aria-hidden="true" data-testid={`rank-${drill}`}>{`#${rank}`}</span>
+              <span className="sr-only">{durationMs === undefined ? `rank ${rank} ${drill}` : `rank ${rank} ${drill} ${runLabel(drill, runLengthMs(drill, durationMs))}`}</span>
+            </span>
+          )}
         </div>
-        {typeof rank === 'number' && (
-          <span className={rank <= 3 ? `tag rank rk-${rank}` : 'tag rank'}>
-            <span aria-hidden="true" data-testid={`rank-${drill}`}>{`#${rank}`}</span>
-            <span className="sr-only">{durationMs === undefined ? `rank ${rank} ${drill}` : `rank ${rank} ${drill} ${runLabel(drill, runLengthMs(drill, durationMs))}`}</span>
-          </span>
-        )}
+        <div className="u">{`best ${scoreUnit(drill)}`}</div>
       </div>
-      <div className="u">{scoreUnit(drill)}</div>
-      <ButtonLink className="go" href={`/play/${drill}`} icon={<PlayIcon />}>
+      <ButtonLink className="go" href={`/play/${drill}`} icon={<PlayIcon size={11} />}>
         play
       </ButtonLink>
     </div>

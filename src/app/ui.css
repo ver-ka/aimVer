@@ -97,12 +97,12 @@ body > main.page { flex: 1 0 auto; width: 100%; }
 .home-sec + .home-sec { margin-top: 28px; }
 .home-line { display: flex; flex-wrap: wrap; align-items: center; justify-content: space-between; gap: 8px 16px; min-height: 36px; margin: 0 0 12px; }
 .home-h { margin: 0; font-size: 14px; font-weight: 400; color: var(--dim); }
-.modes { display: grid; grid-template-columns: repeat(5, minmax(0, 1fr)); gap: 12px; }
+.modes { display: grid; grid-template-columns: repeat(5, minmax(0, 1fr)); gap: 14px; }
 /*
  * A home card. Its figures (--card-n) and labels (--card-dim) sit over its still, so ice lifts the labels
  * a little towards the ink and frost deepens both: each clears 4.5:1 on the card with its still.
  */
-.mode { --card-n: var(--c); --card-dim: color-mix(in srgb, var(--dim) 80%, var(--hi)); position: relative; isolation: isolate; overflow: hidden; background: var(--bg2); border: var(--card-edge); border-radius: var(--card-radius); padding: 18px 16px; border-top: 3px solid var(--c); }
+.mode { --card-n: var(--c); --card-dim: color-mix(in srgb, var(--dim) 80%, var(--hi)); position: relative; isolation: isolate; overflow: hidden; background: var(--bg2); border: var(--card-edge); border-radius: var(--card-radius); padding: 16px 16px 18px; border-top: 3px solid var(--c); }
 [data-mode='light'] .mode { --card-n: color-mix(in srgb, var(--c) 65%, var(--hi)); --card-dim: color-mix(in srgb, var(--dim) 70%, var(--hi)); }
 /*
  * Its still (--still, a static import set on the card): faint on a layer of its own, under a --bg2
@@ -110,27 +110,54 @@ body > main.page { flex: 1 0 auto; width: 100%; }
  * Frost draws the dark arena inverted, a light room, so the card stays light.
  */
 .mode::before, .mode::after { content: ''; position: absolute; inset: 0; z-index: -1; pointer-events: none; }
-.mode::before { background: var(--still) center / cover no-repeat; opacity: 0.16; }
+.mode::before { background: var(--still) center / cover no-repeat; opacity: 0.16; transition: opacity 0.15s ease; }
 /* precision's targets are small: its still a little stronger, or it is gone */
 .mode[data-drill='precision']::before { opacity: 0.26; }
 .mode::after { background: linear-gradient(to top right, var(--bg2) 20%, transparent 75%); }
-[data-mode='light'] .mode::before { filter: invert(1) hue-rotate(180deg); }
-.mode .head { display: flex; flex-wrap: wrap; align-items: baseline; justify-content: space-between; gap: 2px 8px; margin: 0 0 14px; }
+[data-mode='light'] .mode::before, [data-mode='light'] .mode > .clip { filter: invert(1) hue-rotate(180deg); }
+/* a tool card is as narrow as a drill's: its still sits to the left, so the targets clear its name and figures */
+.tool::before { background-position: left center; }
+/*
+ * A drill card under a resting pointer (or holding focus) plays its clip (CardClip.tsx) on the still's
+ * layer, in its place: the clip fades in once it is playing, far stronger than the still. The --bg2
+ * scrim deepens over the card's upper half (its name, best, rank and labels) and the play corner, and
+ * thins below so the clip shows through; play takes its hover edge (--dim), which holds 3:1 over the
+ * clip where --edge does not. home.spec reads every text at 4.5:1 over paused frames in ice and frost.
+ * Until the clip plays, the still.
+ */
+.mode > .clip { position: absolute; inset: 0; z-index: -1; width: 100%; height: 100%; object-fit: cover; opacity: 0; transition: opacity 0.15s ease; pointer-events: none; }
+.mode > .clip.on { opacity: 0.9; }
+.mode:has(> .clip.on)::before { opacity: 0; }
+.mode:has(> .clip.on)::after {
+  background:
+    linear-gradient(to top right, var(--bg2) 25%, transparent 55%),
+    linear-gradient(to bottom, color-mix(in srgb, var(--bg2) 72%, transparent) 0 50%, color-mix(in srgb, var(--bg2) 20%, transparent) 62%);
+}
+/* a drill card (a2): its name, its best with the label under it, and play at its foot; one height across the row */
+.modes > .mode { display: flex; flex-direction: column; gap: 14px; min-height: 186px; }
+.mode .head { display: flex; flex-wrap: wrap; align-items: baseline; justify-content: space-between; gap: 2px 8px; margin: 0; }
 .mode h3 { margin: 0; color: var(--hi); font-size: 16px; font-weight: 500; }
+.modes h3, .tool h3 { font-size: 15px; font-weight: 600; }
 .mode .tag { color: var(--card-dim); font-size: 12px; white-space: nowrap; }
+.mode .stat { display: grid; gap: 2px; }
 .mode .best { display: flex; align-items: baseline; justify-content: space-between; gap: 8px; }
 .mode .rank { color: var(--fg); font-size: 13px; font-variant-numeric: tabular-nums; }
-.mode .n { font-size: 24px; color: var(--card-n); }
+.mode .n { font-size: 24px; line-height: 1.1; color: var(--card-n); }
 .mode .u { color: var(--card-dim); font-size: 12px; }
-.mode .go { margin-top: 16px; }
-/* the tools: the finder, custom, funbox and convert cards, two to the row, their figures side by side */
-.tools { display: grid; grid-template-columns: repeat(2, minmax(0, 1fr)); gap: 12px; }
-.tool { display: flex; flex-direction: column; }
-.tool .go { align-self: flex-start; margin-top: auto; }
-.tool-stats { display: flex; flex-wrap: wrap; gap: 8px 40px; margin: 0 0 16px; }
-.tool-stat { display: grid; align-content: start; }
-.tool-fig { display: flex; align-items: baseline; gap: 10px; }
-.tool-state { color: var(--fg); font-size: 13px; white-space: nowrap; }
+/* play: filled with the page's ground (its label holds over the clip) and edged as a control (--edge) */
+.modes .go { display: inline-flex; align-items: center; gap: 8px; align-self: flex-start; margin-top: auto; padding: 8px 16px; background: var(--bg); color: var(--hi); border-color: var(--edge); border-radius: 8px; }
+.modes .go > svg { margin: 0; }
+.modes .mode:has(> .clip.on) .go { border-color: var(--dim); }
+.modes .mode:has(> .clip.on) .go:hover { border-color: var(--fg); }
+/* the tools: the finder, custom, funbox, rooms and convert cards in a row, each figure with its label under it, open at the foot */
+.tools { display: grid; grid-template-columns: repeat(5, minmax(0, 1fr)); gap: 14px; }
+.tool { display: flex; flex-direction: column; gap: 14px; }
+.tool .go { align-self: flex-start; margin-top: auto; padding: 7px 14px; color: var(--hi); border-radius: 8px; }
+.tool-stats { display: flex; flex-wrap: wrap; gap: 10px 22px; margin: 0; }
+.tool-stat { display: grid; gap: 2px; align-content: start; }
+.tool .n { font-size: 22px; }
+/* the finder's state (best sens found), under its figure's label */
+.tool-state { margin-top: 2px; color: var(--fg); font-size: 13px; }
 /* Home's daily card: one wide card in the day's drill colour and still; its name and tags, its figures, then play and its board. */
 .dc { display: grid; grid-template-columns: minmax(0, 1fr) auto auto; align-items: center; gap: 16px 56px; padding: 22px 24px; border-radius: var(--card-radius); }
 .dc .head { display: grid; justify-content: start; gap: 10px; margin: 0; }
@@ -141,6 +168,8 @@ body > main.page { flex: 1 0 auto; width: 100%; }
 .dc-stat .n.rank { font-size: 24px; color: var(--hi); }
 .dc-acts { display: flex; align-items: center; gap: 10px; }
 .dc .go { margin: 0; }
+/* while today's daily is read, the plain card's colour is the rule's (--line), too faint for its dashes: they take the labels' ink */
+.dc:not([data-drill]) { --card-n: var(--dim); }
 /* Home's "this week", signed in only: a card in the profile head's manner, its numbers then the best placements past a rule. */
 .wk { display: flex; flex-wrap: wrap; align-items: flex-end; gap: 16px 40px; margin: 0 0 16px; padding: 20px 24px; background: var(--bg2); border: var(--card-edge); border-radius: var(--card-radius); }
 .wk-h { align-self: center; margin: 0; min-width: 72px; font-size: 16px; font-weight: 500; color: var(--hi); }
@@ -257,6 +286,13 @@ html[data-session] .wk-slot:empty { height: 85px; margin: 0 0 16px; background: 
 @media (max-width: 820px) {
   .modes { grid-template-columns: repeat(2, minmax(0, 1fr)); gap: 10px; }
   .mode { padding: 14px 14px 16px; }
+  /* two to the row: each card its own height, as before a2 */
+  .modes > .mode { min-height: 0; }
+  /* the narrower crop puts precision's and tracking's targets under their labels: their still (and clip) sit a little left of centre */
+  .mode[data-drill='precision']::before { background-position: 35% 50%; }
+  .mode[data-drill='precision'] > .clip { object-position: 35% 50%; }
+  .mode[data-drill='tracking']::before { background-position: 25% 50%; }
+  .mode[data-drill='tracking'] > .clip { object-position: 25% 50%; }
   /* an odd card out takes the whole last row */
   .mode:last-child:nth-child(odd) { grid-column: 1 / -1; }
   .tools { grid-template-columns: minmax(0, 1fr); gap: 10px; }

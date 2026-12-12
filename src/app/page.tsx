@@ -19,6 +19,7 @@ import { FunboxCard } from './home/FunboxCard';
 import { FinderCard } from './home/FinderCard';
 import { RoomsCard } from './home/RoomsCard';
 import { STILLS } from './home/stills';
+import { useShowDelay } from './home/useShowDelay';
 import { DailyCard } from './home/DailyCard';
 import { dailyCardView } from './home/daily';
 import { useDayRollover } from './daily/useDayRollover';
@@ -114,6 +115,8 @@ export default function Home() {
   const ranks = rows && durationMs !== undefined ? ranksAt(rows, durationMs) : null;
   const convertView = useMemo(() => (s ? convertCardView(s) : null), [s]);
   const finderView = useMemo(() => (finder && s ? finderCardView(finder, s) : null), [finder, s]);
+  // The one drill card playing its clip: a pointer resting on it (150 ms) or focus inside it.
+  const preview = useShowDelay();
 
   return (
     <main className="page">
@@ -146,7 +149,16 @@ export default function Home() {
         </div>
         <div className="modes">
           {DRILL_IDS.map((d) => (
-            <DrillCard key={d} drill={d} best={bests ? bests[d] : undefined} rank={ranks?.[d] ?? null} durationMs={durationMs} still={STILLS[d]} />
+            <DrillCard
+              key={d}
+              drill={d}
+              best={bests ? bests[d] : undefined}
+              rank={ranks?.[d] ?? null}
+              durationMs={durationMs}
+              still={STILLS[d]}
+              previewing={preview.shown === d}
+              onPreview={preview.show}
+            />
           ))}
         </div>
       </section>

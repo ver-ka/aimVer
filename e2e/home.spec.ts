@@ -1,4 +1,4 @@
-import { expect, test, type Page, type Route } from '@playwright/test';
+import { expect, test, type Locator, type Page, type Route } from '@playwright/test';
 import path from 'node:path';
 import { randomUUID } from 'node:crypto';
 import { BOARDS } from '../src/account/boards';
@@ -15,7 +15,7 @@ import { newPreset } from '../src/app/custom/logic';
 import { FUNBOX_KEY } from '../src/app/play/funbox';
 import { asPlayer, signedIn, useFake } from './account';
 import { PLAYERS, scriptSession } from './finder-script';
-import { contrast, noSentences, playScript, withTheme } from './helpers';
+import { SHEET_THEMES, contrast, noSentences, paletteColour, playScript, withTheme, withoutDevIndicator } from './helpers';
 import { drillName } from '../src/app/copy';
 import { playlistWithLogs, seedHistory, summary } from './history-seed';
 import { K, scriptFor } from './scripts';
@@ -25,7 +25,7 @@ import { FIXTURE_DAILY_EPOCH } from '../src/account/fake/state';
 import { dailyFor, utcDate } from '../src/daily/def';
 import { TWIST_NAME } from '../src/daily/twists';
 import { runLabel } from '../src/app/play/result/stats';
-import { formatScoreFigure } from '../src/game/setup';
+import { formatScoreFigure, scoreUnit } from '../src/game/setup';
 
 // Home's "this week" strip: signed in only, from the local history at once (the network can be gone),
 // read again after a pull and after a saved run; the best placements from the ranks the cards read.
@@ -314,13 +314,6 @@ test('the funbox card sits after custom and opens /funbox', async ({ page }) => 
   await expect(card).toContainText('twists');
   await expect(page.getByTestId('funbox-card-pick')).toHaveCount(0);
   await noSentences(page, 'funbox-card');
-  // the cards two by two, each the same width: finder and custom, then funbox and rooms, then convert
-  const boxes = await tools.evaluateAll((els) => els.map((e) => e.getBoundingClientRect()).map((r) => ({ x: Math.round(r.x), y: Math.round(r.y), w: Math.round(r.width) })));
-  expect(new Set(boxes.map((b) => b.w)).size).toBe(1);
-  expect(boxes[0].y).toBe(boxes[1].y);
-  expect(boxes[2].y).toBe(boxes[3].y);
-  expect(boxes[2].y).toBeGreaterThan(boxes[0].y);
-  expect(boxes[2].x).toBe(boxes[0].x);
   // with a last pick: the pick itself
   await page.evaluate((k) => localStorage.setItem(k, JSON.stringify({ drill: 'gridshot', durationMs: 30000, twist: 'tiny' })), FUNBOX_KEY);
   await page.reload();
@@ -420,7 +413,7 @@ test('the custom card counts the presets /custom lists and the playlists, and op
 });
 
 test('at 1440 and 390 no still puts a target under its card\'s text, nor an outline along a card\'s edge', async ({ page }) => {
-  // Each still file, drawn as the card draws it (cover, centred, on the padding box), read back pixel by
+  // Each still file, drawn as the card draws it (cover, at its position, on the padding box), read back pixel by
   // pixel: a target is red (r well over g); the arena's outline is blue (b well over r and over g; the grid is grey).
   // Clusters is left out: its still is the whole first wave, behind everything on purpose.
   await useFake(page, asPlayer(fixtureState(FIXTURE_NOW), 'demo'));
@@ -448,8 +441,11 @@ test('at 1440 and 390 no still puts a target under its card\'s text, nor an outl
         const left = b.left + card.clientLeft;
         const top = b.top + card.clientTop;
         const s = Math.max(card.clientWidth / cv.width, card.clientHeight / cv.height);
-        const ox = (cv.width * s - card.clientWidth) / 2;
-        const oy = (cv.height * s - card.clientHeight) / 2;
+        // how far into the drawn still the card starts: its background-position, a share of the overflow (centred unless set) or an offset
+        const at = (v: string, over: number) => (v.endsWith('%') ? (over * parseFloat(v)) / 100 : -parseFloat(v));
+        const pos = getComputedStyle(card, '::before');
+        const ox = at(pos.backgroundPositionX, cv.width * s - card.clientWidth);
+        const oy = at(pos.backgroundPositionY, cv.height * s - card.clientHeight);
         // the still's pixels under a page rectangle that `hit`: how many, and the most in one column
         const count = (x0: number, y0: number, x1: number, y1: number, hit: (r: number, g: number, bl: number) => boolean) => {
           const ix = Math.max(0, Math.floor((x0 - left + ox) / s));
@@ -575,6 +571,47 @@ test.describe('screens', () => {
   }
 });
 
+// Screenshots of the a2 home for review, at rest and with each drill card previewing (its clip paused at
+// 2 s, as the contrast check reads it), in ice and frost: skipped unless SCREENS names the directory.
+test.describe('screens, previewing', () => {
+  const DIR = process.env.SCREENS;
+  test.skip(!DIR, 'set SCREENS to a directory to write home screenshots');
+
+  for (const t of SHEET_THEMES) {
+    test(`home previews (${t.theme})`, async ({ page }) => {
+      test.setTimeout(120_000);
+      await withoutDevIndicator(page);
+      await withTheme(page, t);
+      await useFake(page, asPlayer(fixtureState(FIXTURE_NOW), 'demo'));
+      await page.setViewportSize({ width: 1440, height: 900 });
+      await open(page);
+      await expect(page.getByTestId('week-place')).toHaveCount(3);
+      await expect.poll(() => page.locator('[data-testid="drill-card"] .n').allTextContents()).not.toContain('-');
+      await page.waitForLoadState('load');
+      await away(page);
+      await page.waitForTimeout(200);
+      await page.screenshot({ path: path.join(DIR!, `home-a2-${t.theme}-rest.png`) });
+      await page.locator('.modes').screenshot({ path: path.join(DIR!, `home-a2-${t.theme}-cards-rest.png`) });
+      for (const d of DRILL_IDS) {
+        await rest(page, d);
+        const clip = page.getByTestId('clip');
+        await expect(clip).toHaveClass(/\bon\b/);
+        await clip.evaluate(async (v: HTMLVideoElement) => {
+          v.pause();
+          const seeked = new Promise((r) => v.addEventListener('seeked', r, { once: true }));
+          v.currentTime = 2;
+          await seeked;
+        });
+        await page.waitForTimeout(250);
+        if (d === 'flicks') await page.screenshot({ path: path.join(DIR!, `home-a2-${t.theme}-previewing-${d}.png`) });
+        await page.locator('.modes').screenshot({ path: path.join(DIR!, `home-a2-${t.theme}-cards-${d}.png`) });
+        await away(page);
+        await expect(clip).toHaveCount(0);
+      }
+    });
+  }
+});
+
 test('home: sectioned Drills and Tools; each drill card is named for its drill and plays by a button link with the play icon', async ({ page }) => {
   await page.goto('/');
   await expect(page.getByRole('heading', { level: 2 })).toHaveText(['drills', 'tools']);
@@ -595,6 +632,395 @@ test('home: sectioned Drills and Tools; each drill card is named for its drill a
     await noSentences(page, id);
   }
 });
+
+// The a2 cards: the drills, then the tools, each row of five at 1440; each card a 3 px top edge in its
+// colour, its name, figures with a label under each, and its action at the bottom.
+
+const TOOLS = [
+  ['finder-card', '--blue', '/finder'],
+  ['custom-card', '--orange', '/custom'],
+  ['funbox-card', '--purple', '/funbox'],
+  ['rooms-card', '--green', '/rooms'],
+  ['convert-card', '--cyan', '/convert'],
+] as const;
+const DRILL_TOKEN = { gridshot: '--green', flicks: '--blue', precision: '--yellow', tracking: '--purple', clusters: '--cyan' } as const;
+
+/** The boxes of what `selector` matches, rounded to tenths of a pixel. */
+const boxesOf = (page: Page, selector: string) =>
+  page.locator(selector).evaluateAll((els) =>
+    els.map((e) => {
+      const r = e.getBoundingClientRect();
+      const t = (v: number) => Math.round(v * 10) / 10;
+      return { x: t(r.x), y: t(r.y), w: t(r.width), h: t(r.height), bottom: t(r.bottom) };
+    }),
+  );
+
+/** The five drill cards: one row in DRILL_IDS order, one height (186 or more), their play links level; each card's text and play link. */
+async function drillRow(page: Page, ranked: boolean): Promise<void> {
+  const cards = page.getByTestId('drill-card');
+  await expect(cards).toHaveCount(5);
+  expect(await cards.evaluateAll((els) => els.map((e) => e.getAttribute('data-drill')))).toEqual([...DRILL_IDS]);
+  const boxes = await boxesOf(page, '[data-testid="drill-card"]');
+  expect(new Set(boxes.map((b) => b.y)).size, 'one row').toBe(1);
+  expect(Math.max(...boxes.map((b) => b.h)) - Math.min(...boxes.map((b) => b.h)), 'one height').toBeLessThan(0.5);
+  expect(boxes[0].h).toBeGreaterThanOrEqual(186);
+  const plays = await boxesOf(page, '[data-testid="drill-card"] .go');
+  expect(plays).toHaveLength(5);
+  expect(Math.max(...plays.map((b) => b.bottom)) - Math.min(...plays.map((b) => b.bottom)), 'play links level').toBeLessThanOrEqual(1);
+  for (const [i, d] of DRILL_IDS.entries()) {
+    const card = cards.nth(i);
+    await expect(card.getByRole('heading', { level: 3 })).toHaveText(d);
+    const best = card.getByTestId(`best-${d}`);
+    if (ranked) await expect(best).not.toHaveText('-');
+    else await expect(best).toHaveText('-');
+    await expect(card.locator('.u')).toHaveText(`best ${scoreUnit(d)}`);
+    if (d === 'clusters') await expect(card.getByTestId('card-count')).toHaveText('150 kills');
+    else await expect(card.getByTestId('card-count')).toHaveCount(0);
+    // ranked: the board tag beside the best
+    if (ranked) await expect(card.getByTestId(`rank-${d}`)).toHaveText(/^#\d+$/);
+    if (!ranked) await expect(card.locator('.rank')).toHaveCount(0);
+    const play = card.getByRole('link', { name: 'play' });
+    await expect(play).toHaveAttribute('href', `/play/${d}`);
+    await expect(play).toHaveClass(/\bbtn\b/);
+    await expect(play).not.toHaveClass(/primary/);
+    // the 3 px top edge in the drill's colour
+    const top = await card.evaluate((e) => [getComputedStyle(e).borderTopWidth, getComputedStyle(e).borderTopColor]);
+    expect(top).toEqual(['3px', await paletteColour(page, DRILL_TOKEN[d])]);
+    await noSentences(page, card);
+  }
+}
+
+test('the drill cards: one row of five at 1440, one height, play level; with no runs and ranked', async ({ page }) => {
+  await page.setViewportSize({ width: 1440, height: 900 });
+  await open(page);
+  await drillRow(page, false);
+
+  await useFake(page, asPlayer(fixtureState(FIXTURE_NOW), 'demo'));
+  await page.reload();
+  await expect(page.getByTestId('week-place')).toHaveCount(3);
+  await expect.poll(() => page.locator('[data-testid="drill-card"] .n').allTextContents()).not.toContain('-');
+  await drillRow(page, true);
+});
+
+test('the tool cards: one row of five at 1440, each its colour on top, figures with labels and an open link', async ({ page }) => {
+  await page.setViewportSize({ width: 1440, height: 900 });
+  await page.addInitScript(([key, v]) => localStorage.setItem(key, v), [SETTINGS_KEY, JSON.stringify({ ...DEFAULT_SETTINGS, gameId: 'valorant', cm360: 34 })] as const);
+  await page.goto('/');
+  const tools = page.locator('.tools > .tool');
+  await expect(tools).toHaveCount(5);
+  expect(await tools.evaluateAll((els) => els.map((e) => e.getAttribute('data-testid')))).toEqual(TOOLS.map(([id]) => id));
+  const boxes = await boxesOf(page, '.tools > .tool');
+  expect(new Set(boxes.map((b) => b.y)).size, 'one row').toBe(1);
+  expect(Math.max(...boxes.map((b) => b.w)) - Math.min(...boxes.map((b) => b.w)), 'one width').toBeLessThan(0.5);
+  expect(Math.max(...boxes.map((b) => b.h)) - Math.min(...boxes.map((b) => b.h)), 'one height').toBeLessThan(0.5);
+  const opens = await boxesOf(page, '.tools > .tool .go');
+  expect(Math.max(...opens.map((b) => b.bottom)) - Math.min(...opens.map((b) => b.bottom)), 'open links level').toBeLessThanOrEqual(1);
+  // today's figures, each with its label under it
+  await expect(page.getByTestId('finder-card-value')).toHaveText('-');
+  await expect(page.getByTestId('finder-card-sessions')).toHaveText('0');
+  await expect(page.getByTestId('custom-card-presets')).toHaveText(String(BUILTIN_PRESETS.length));
+  await expect(page.getByTestId('custom-card-playlists')).toHaveText('0');
+  await expect(page.getByTestId('funbox-card-twists')).toHaveText('7');
+  await expect(page.getByTestId('rooms-card-players')).toHaveText('2–8');
+  await expect(page.getByTestId('convert-card-cm360')).toHaveText('34.0');
+  for (const [id, token, href] of TOOLS) {
+    const card = page.getByTestId(id);
+    const top = await card.evaluate((e) => [getComputedStyle(e).borderTopWidth, getComputedStyle(e).borderTopColor]);
+    expect(top, id).toEqual(['3px', await paletteColour(page, token)]);
+    const stats = card.locator('.tool-stat');
+    expect(await stats.count(), id).toBeGreaterThan(0);
+    for (const stat of await stats.all()) {
+      // a figure, then its label under it
+      const [fig, label] = await stat.evaluate((s) => [s.querySelector('.n, .tool-pick')!.getBoundingClientRect().bottom, s.querySelector('.u')!.getBoundingClientRect().top]);
+      expect(label, id).toBeGreaterThanOrEqual(fig - 1);
+    }
+    const open = card.getByRole('link', { name: 'open' });
+    await expect(open).toHaveAttribute('href', href);
+    await expect(open).toHaveClass(/\bbtn\b/);
+    await expect(open).not.toHaveClass(/primary/);
+    await noSentences(page, id);
+  }
+});
+
+// The hover clips: resting on a drill card (or keyboard focus inside it) plays its clip in the card, in
+// place of its still; one card at a time; nothing is fetched before.
+
+const isClip = (url: string) => new URL(url).pathname.startsWith('/previews/');
+
+/** Every clip the page asks for, from now on. */
+function clipRequests(page: Page): string[] {
+  const seen: string[] = [];
+  page.on('request', (r) => {
+    if (isClip(r.url())) seen.push(new URL(r.url()).pathname);
+  });
+  return seen;
+}
+
+/** The pointer resting on a card's upper half (its name, clear of the play link), for `ms`. */
+async function rest(page: Page, drill: string, ms = 400): Promise<void> {
+  const card = page.locator(`[data-testid="drill-card"][data-drill="${drill}"]`);
+  await card.scrollIntoViewIfNeeded();
+  const b = (await card.boundingBox())!;
+  await page.mouse.move(b.x + b.width / 2, b.y + 14);
+  await page.waitForTimeout(ms);
+}
+
+/** The pointer off every card: on the page's heading line, beside the drills label. */
+async function away(page: Page): Promise<void> {
+  const line = page.locator('.home-line').filter({ hasText: 'drills' });
+  await line.scrollIntoViewIfNeeded();
+  const b = (await line.boundingBox())!;
+  await page.mouse.move(b.x + b.width / 2, b.y + b.height / 2);
+}
+
+const stillOpacity = (card: Locator) => card.evaluate((e) => getComputedStyle(e, '::before').opacity);
+
+test('no clip is fetched on load, nor while the pointer sweeps across the cards', async ({ page }) => {
+  const asked = clipRequests(page);
+  // each card the pointer comes onto, timed in the page (installed on every load, so a reload keeps it)
+  await page.addInitScript(() => {
+    const w = window as unknown as { __entered: [string, number][] };
+    w.__entered = [];
+    let on: Element | null = null;
+    document.addEventListener(
+      'pointerover',
+      (e) => {
+        const card = (e.target as Element).closest('[data-testid="drill-card"]');
+        if (card !== null && card !== on) w.__entered.push([card.getAttribute('data-drill')!, performance.now()]);
+        on = card;
+      },
+      true,
+    );
+  });
+  await page.setViewportSize({ width: 1440, height: 900 });
+  await page.goto('/');
+  await expect(page.getByTestId('drill-card')).toHaveCount(5);
+  // the settings read on the client: the page is live
+  await expect(page.getByRole('group', { name: 'duration' }).locator('[aria-pressed="true"]')).toHaveCount(1);
+  await page.waitForLoadState('load');
+  const boxes = await boxesOf(page, '[data-testid="drill-card"]');
+  const y = boxes[0].y + boxes[0].h / 2;
+  await page.mouse.move(boxes[0].x - 20, y);
+  await page.evaluate(() => ((window as unknown as { __entered: [string, number][] }).__entered = []));
+  await page.mouse.move(boxes[4].x + boxes[4].w + 20, y, { steps: 15 });
+  const left = await page.evaluate(() => performance.now());
+  const entered = await page.evaluate(() => (window as unknown as { __entered: [string, number][] }).__entered);
+  // the sweep crossed every card, under 100 ms on each
+  expect(entered.map(([d]) => d)).toEqual([...DRILL_IDS]);
+  const spent = entered.map(([, t], i) => (entered[i + 1]?.[1] ?? left) - t);
+  for (const ms of spent) expect(ms, `on a card for ${Math.round(ms)} ms`).toBeLessThan(100);
+  await page.waitForTimeout(400);
+  await expect(page.getByTestId('clip')).toHaveCount(0);
+  expect(asked).toEqual([]);
+});
+
+test('resting on the flicks card plays its clip in the card, in place of its still; leaving brings the still back', async ({ page }) => {
+  const asked = clipRequests(page);
+  await page.setViewportSize({ width: 1440, height: 900 });
+  await page.goto('/');
+  const card = page.locator('[data-testid="drill-card"][data-drill="flicks"]');
+  const atRest = await stillOpacity(card);
+  expect(Number(atRest)).toBeGreaterThan(0);
+  await rest(page, 'flicks');
+  const clip = page.getByTestId('clip');
+  await expect(clip).toHaveCount(1);
+  await expect(card.getByTestId('clip')).toHaveCount(1);
+  expect(await clip.getAttribute('src')).toMatch(/\/previews\/flicks\.mp4$/);
+  await expect.poll(() => clip.evaluate((v: HTMLVideoElement) => !v.paused && v.readyState >= 2)).toBe(true);
+  await expect.poll(() => clip.evaluate((v: HTMLVideoElement) => [v.muted, v.loop, v.playsInline])).toEqual([true, true, true]);
+  // in place of the still, and stronger than it
+  await expect.poll(() => stillOpacity(card)).toBe('0');
+  await expect.poll(async () => Number(await clip.evaluate((v) => getComputedStyle(v).opacity))).toBeGreaterThan(Number(atRest));
+  expect([...new Set(asked)]).toEqual(['/previews/flicks.mp4']);
+
+  await away(page);
+  await expect(page.getByTestId('clip')).toHaveCount(0);
+  await expect.poll(() => stillOpacity(card)).toBe(atRest);
+});
+
+test('keyboard focus previews: Tab to a card\'s play link, then on to the next', async ({ page }) => {
+  await page.setViewportSize({ width: 1440, height: 900 });
+  await page.goto('/');
+  const cards = page.getByTestId('drill-card');
+  await page.getByRole('group', { name: 'duration' }).getByRole('button').last().focus();
+  await page.keyboard.press('Tab');
+  await expect(cards.nth(0).getByRole('link', { name: 'play' })).toBeFocused();
+  await expect(cards.nth(0).getByTestId('clip')).toHaveCount(1);
+  await expect(page.getByTestId('clip')).toHaveCount(1);
+  await page.keyboard.press('Tab');
+  await expect(cards.nth(1).getByRole('link', { name: 'play' })).toBeFocused();
+  await expect(cards.nth(1).getByTestId('clip')).toHaveCount(1);
+  await expect(cards.nth(0).getByTestId('clip')).toHaveCount(0);
+  await expect(page.getByTestId('clip')).toHaveCount(1);
+  expect(await page.getByTestId('clip').getAttribute('src')).toMatch(/\/previews\/flicks\.mp4$/);
+  await expect.poll(() => page.getByTestId('clip').evaluate((v: HTMLVideoElement) => !v.paused && v.readyState >= 2)).toBe(true);
+});
+
+test('with reduced motion, resting on a card or focusing it never makes a clip', async ({ page }) => {
+  const asked = clipRequests(page);
+  await page.emulateMedia({ reducedMotion: 'reduce' });
+  await page.setViewportSize({ width: 1440, height: 900 });
+  await page.goto('/');
+  await rest(page, 'gridshot', 600);
+  await page.getByTestId('drill-card').nth(2).getByRole('link', { name: 'play' }).focus();
+  await page.waitForTimeout(400);
+  await expect(page.getByTestId('clip')).toHaveCount(0);
+  expect(asked).toEqual([]);
+});
+
+test.describe('on a device without hover', () => {
+  test.use({ hasTouch: true });
+
+  test('resting on a card or focusing it never makes a clip', async ({ page }) => {
+    const asked = clipRequests(page);
+    await page.setViewportSize({ width: 1440, height: 900 });
+    await page.goto('/');
+    expect(await page.evaluate(() => matchMedia('(hover: none)').matches)).toBe(true);
+    await rest(page, 'tracking', 600);
+    await page.getByTestId('drill-card').nth(3).getByRole('link', { name: 'play' }).focus();
+    await page.waitForTimeout(400);
+    await expect(page.getByTestId('clip')).toHaveCount(0);
+    expect(asked).toEqual([]);
+  });
+});
+
+test('a clip the browser will not play leaves the still showing', async ({ page }) => {
+  await page.addInitScript(() => {
+    HTMLMediaElement.prototype.play = () => Promise.reject(new DOMException('not allowed', 'NotAllowedError'));
+  });
+  await page.setViewportSize({ width: 1440, height: 900 });
+  await page.goto('/');
+  const card = page.locator('[data-testid="drill-card"][data-drill="precision"]');
+  const atRest = await stillOpacity(card);
+  await rest(page, 'precision', 700);
+  const clip = card.getByTestId('clip');
+  await expect(clip).toHaveCount(1);
+  expect(await clip.evaluate((v) => getComputedStyle(v).opacity)).toBe('0');
+  expect(await stillOpacity(card)).toBe(atRest);
+});
+
+/**
+ * A playing card's text read against its clip: the clip paused at `at` seconds and its fade done, every
+ * text of the card made transparent, the card shot, and the shot decoded in the page. Each text (its
+ * glyphs' box) must clear `4.5` against 95% of the pixels behind it; the play icon 3 against 95% of
+ * its box; the play button's edge 3 against 95% of a ring 1 to 4 px outside it (what the edge
+ * sits on). Returns what falls short, with the share that clears.
+ */
+async function clipContrasts(page: Page, drill: string, at: number): Promise<string[]> {
+  const card = page.locator(`[data-testid="drill-card"][data-drill="${drill}"]`);
+  const clip = card.getByTestId('clip');
+  await expect(clip).toHaveClass(/\bon\b/);
+  await clip.evaluate(async (v: HTMLVideoElement, t) => {
+    v.pause();
+    const seeked = new Promise((r) => v.addEventListener('seeked', r, { once: true }));
+    v.currentTime = t;
+    await seeked;
+  }, at);
+  await card.evaluate((c) => Promise.all(c.getAnimations({ subtree: true }).map((a) => a.finished)));
+  const box = (await card.boundingBox())!;
+  const clipRect = { x: Math.floor(box.x), y: Math.floor(box.y), width: Math.ceil(box.x + box.width) - Math.floor(box.x), height: Math.ceil(box.y + box.height) - Math.floor(box.y) };
+  type Item = { what: string; ink: number[]; min: number; box: number[]; hole?: number[] };
+  const items: Item[] = await card.evaluate((c, o) => {
+    const cv = document.createElement('canvas');
+    cv.width = cv.height = 1;
+    const g = cv.getContext('2d', { willReadFrequently: true })!;
+    const rgb = (css: string) => {
+      g.clearRect(0, 0, 1, 1);
+      g.fillStyle = css;
+      g.fillRect(0, 0, 1, 1);
+      return [...g.getImageData(0, 0, 1, 1).data.slice(0, 3)];
+    };
+    const rel = (r: DOMRect, pad = 0) => [r.left - o.x - pad, r.top - o.y - pad, r.right - o.x + pad, r.bottom - o.y + pad];
+    const out: Item[] = [];
+    const walk = document.createTreeWalker(c, NodeFilter.SHOW_TEXT);
+    for (let n = walk.nextNode(); n !== null; n = walk.nextNode()) {
+      const el = n.parentElement!;
+      const text = n.textContent!.trim();
+      const eb = el.getBoundingClientRect();
+      if (text === '' || el.closest('.sr-only') !== null || eb.width <= 1 || eb.height <= 1 || !el.checkVisibility({ visibilityProperty: true, opacityProperty: true })) continue;
+      const range = document.createRange();
+      range.selectNodeContents(n);
+      out.push({ what: text, ink: rgb(getComputedStyle(el).color), min: 4.5, box: rel(range.getBoundingClientRect()) });
+    }
+    const go = c.querySelector('.go')!;
+    for (const svg of go.querySelectorAll('svg')) out.push({ what: 'play icon', ink: rgb(getComputedStyle(svg).color), min: 3, box: rel(svg.getBoundingClientRect()) });
+    const gb = go.getBoundingClientRect();
+    out.push({ what: 'play edge', ink: rgb(getComputedStyle(go).borderTopColor), min: 3, box: rel(gb, 4), hole: rel(gb, 1) });
+    return out;
+  }, clipRect);
+  expect(items.map((i) => i.what)).toContain(drill);
+  // every text and icon of the card transparent, its fills and edges kept
+  const hide = await page.addStyleTag({ content: `[data-drill="${drill}"], [data-drill="${drill}"] * { color: transparent !important; caret-color: transparent !important; }` });
+  await card.evaluate((c) => Promise.all(c.getAnimations({ subtree: true }).map((a) => a.finished)));
+  const png = await page.screenshot({ clip: clipRect, scale: 'css' });
+  await hide.evaluate((e) => (e as Element).remove());
+  const shares = await page.evaluate(
+    async ({ data, list }) => {
+      const img = new Image();
+      img.src = `data:image/png;base64,${data}`;
+      await img.decode();
+      const cv = document.createElement('canvas');
+      [cv.width, cv.height] = [img.naturalWidth, img.naturalHeight];
+      const g = cv.getContext('2d', { willReadFrequently: true })!;
+      g.drawImage(img, 0, 0);
+      const px = g.getImageData(0, 0, cv.width, cv.height).data;
+      const lin = (v: number) => (v / 255 <= 0.03928 ? v / 255 / 12.92 : ((v / 255 + 0.055) / 1.055) ** 2.4);
+      const lum = (r: number, gr: number, b: number) => 0.2126 * lin(r) + 0.7152 * lin(gr) + 0.0722 * lin(b);
+      return list.map((it) => {
+        const ink = lum(it.ink[0], it.ink[1], it.ink[2]);
+        const inHole = (x: number, y: number) => it.hole !== undefined && x >= it.hole[0] && x < it.hole[2] && y >= it.hole[1] && y < it.hole[3];
+        let ok = 0;
+        let all = 0;
+        for (let y = Math.max(0, Math.floor(it.box[1])); y < Math.min(cv.height, Math.ceil(it.box[3])); y++) {
+          for (let x = Math.max(0, Math.floor(it.box[0])); x < Math.min(cv.width, Math.ceil(it.box[2])); x++) {
+            if (inHole(x + 0.5, y + 0.5)) continue;
+            const i = (y * cv.width + x) * 4;
+            const l = lum(px[i], px[i + 1], px[i + 2]);
+            all++;
+            if ((Math.max(ink, l) + 0.05) / (Math.min(ink, l) + 0.05) >= it.min) ok++;
+          }
+        }
+        return { what: it.what, share: all === 0 ? 0 : ok / all };
+      });
+    },
+    { data: png.toString('base64'), list: items },
+  );
+  // the lowest reads, for the report
+  const lowest = [...shares].sort((a, b) => a.share - b.share).slice(0, 3);
+  test.info().annotations.push({ type: 'clip-contrast', description: `${drill} at ${at} s: ${lowest.map((s) => `"${s.what}" ${Math.round(s.share * 1000) / 10}%`).join(', ')}` });
+  return shares.filter((s) => s.share < 0.95).map((s) => `${drill} at ${at} s: "${s.what}" clears on ${Math.round(s.share * 1000) / 10}% of its pixels`);
+}
+
+for (const t of SHEET_THEMES) {
+  test(`${t.theme}: over a playing clip every card's text clears 4.5:1 and the play edge 3:1`, async ({ page }) => {
+    test.setTimeout(120_000);
+    await withoutDevIndicator(page);
+    await withTheme(page, t);
+    await useFake(page, asPlayer(fixtureState(FIXTURE_NOW), 'demo'));
+    await page.setViewportSize({ width: 1440, height: 900 });
+    await open(page);
+    if (t.mode === 'light') await expect(page.locator('html')).toHaveAttribute('data-mode', 'light');
+    else await expect(page.locator('html')).not.toHaveAttribute('data-mode', 'light');
+    await expect(page.getByTestId('week-place')).toHaveCount(3);
+    await expect.poll(() => page.locator('[data-testid="drill-card"] .n').allTextContents()).not.toContain('-');
+    for (const d of ['gridshot', 'flicks', 'precision', 'tracking']) await expect(page.getByTestId(`rank-${d}`)).toBeVisible();
+    const low: string[] = [];
+    for (const d of DRILL_IDS) {
+      await rest(page, d);
+      const card = page.locator(`[data-testid="drill-card"][data-drill="${d}"]`);
+      await expect.poll(() => card.getByTestId('clip').evaluate((v: HTMLVideoElement) => !v.paused && v.readyState >= 2)).toBe(true);
+      // light themes draw the clip as they draw the still: inverted
+      const [clipFilter, stillFilter] = await card.evaluate((c) => [getComputedStyle(c.querySelector('video')!).filter, getComputedStyle(c, '::before').filter]);
+      expect(clipFilter).toBe(stillFilter);
+      if (t.mode === 'light') expect(clipFilter).not.toBe('none');
+      // 2 s, and a frame either side of it
+      for (const at of [1, 2, 3]) low.push(...(await clipContrasts(page, d, at)));
+      await away(page);
+      await expect(page.getByTestId('clip')).toHaveCount(0);
+    }
+    expect(low).toEqual([]);
+  });
+}
 
 test('home: the week strip is in lowercase', async ({ page }) => {
   await useFake(page, signedIn('player'));

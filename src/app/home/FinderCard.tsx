@@ -5,7 +5,7 @@ import { DASH } from '../components/dash';
 import type { FinderCardView } from './finder';
 import { STILLS } from './stills';
 
-// Home's finder card: the current estimate (value with its state beside it, as the dashboard shows it,
+// Home's finder card: the current estimate (value, its label, then its state, as the dashboard words it,
 // or a dash), the value in the player's game, sessions played, and `open` to /finder. `view` is null
 // until the sessions are read.
 
@@ -18,17 +18,15 @@ export function FinderCard(p: { view: FinderCardView | null }): ReactElement {
       </div>
       <div className="tool-stats">
         <div className="tool-stat">
-          <div className="tool-fig">
-            <span className="n" data-testid="finder-card-value">
-              {v?.value ?? DASH}
-            </span>
-            {v?.headline && (
-              <span className="tool-state" data-testid="finder-card-state">
-                {v.headline}
-              </span>
-            )}
-          </div>
+          <span className="n" data-testid="finder-card-value">
+            {v?.value ?? DASH}
+          </span>
           <div className="u">cm/360</div>
+          {v?.headline && (
+            <span className="tool-state" data-testid="finder-card-state">
+              {v.headline}
+            </span>
+          )}
         </div>
         {v?.inGame && (
           <div className="tool-stat">
