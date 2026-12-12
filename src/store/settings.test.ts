@@ -129,7 +129,7 @@ describe('settings', () => {
       for (const slot of ['kill', 'miss', 'track'] as const) expect(effectiveSound(slot, id, false)).toBe('off');
       for (const slot of ['hit', 'kill', 'miss', 'track'] as const) expect(effectiveSound(slot, id, true)).toBe(id);
     }
-    for (const id of ['thock', 'tone', 'click', 'osu-tick', 'vice', 'off'] as const) {
+    for (const id of ['thock', 'tone', 'click', 'snap', 'blop', 'punch', 'chime', 'boom', 'zip', 'osu-tick', 'vice', 'off'] as const) {
       for (const slot of ['hit', 'kill', 'miss', 'track'] as const) {
         expect(effectiveSound(slot, id, false)).toBe(id);
         expect(effectiveSound(slot, id, true)).toBe(id);
@@ -148,6 +148,14 @@ describe('settings', () => {
     expect(saveSettings({ ...DEFAULT_SETTINGS, sound: stored })).toBe(true);
     effectiveSounds(loadSettings().sound, false);
     expect(loadSettings().sound).toEqual(stored);
+  });
+
+  it('a stored new sound id is kept for every slot', () => {
+    for (const id of ['snap', 'blop', 'punch', 'chime', 'boom', 'zip']) {
+      store.set(KEY, JSON.stringify({ sound: { hit: id, kill: id, miss: id, track: id } }));
+      const s = loadSettings().sound;
+      expect([s.hit, s.kill, s.miss, s.track]).toEqual([id, id, id, id]);
+    }
   });
 
   it('an unknown id falls back to the slot default (hit thock, others off)', () => {

@@ -4,7 +4,8 @@ import { PUBLIC_GAINS, SUPPORTER_GAINS } from './gains';
 import type { LocalManifest } from './library';
 import { DEFAULT_SETTINGS, effectiveSounds } from '../store/settings';
 import { MAX_VOICES, STOP_FADE_S, createSfx, gainFor, resolveChoice } from './sfx';
-import { CLICK_S, THOCK_S, renderArcade, renderGlass, renderSoft, renderThock } from './synth';
+import { SUPPORTER_SYNTHS, SYNTHS } from './synths';
+import { CLICK_S, THOCK_S, renderArcade, renderGlass, renderSnap, renderSoft, renderThock } from './synth';
 
 interface FakeGain {
   gain: { value: number; setValueAtTime: ReturnType<typeof vi.fn>; linearRampToValueAtTime: ReturnType<typeof vi.fn> };
@@ -18,11 +19,11 @@ interface FakeSource {
   onended: (() => void) | null;
 }
 
-function makeCtx() {
+function makeCtx(sampleRate = 8000) {
   const gains: FakeGain[] = [];
   const sources: FakeSource[] = [];
   const ctx = {
-    sampleRate: 8000,
+    sampleRate,
     currentTime: 1,
     destination: {},
     createGain: vi.fn(() => {
@@ -415,7 +416,62 @@ describe('supporter sounds', () => {
   });
 });
 
+describe('the synthesized sounds', () => {
+  it('each new sound plays at once, before any file loads, at its PUBLIC_GAINS gain times the slot level', async () => {
+    for (const id of ['snap', 'blop', 'punch', 'chime', 'boom', 'zip'] as const) {
+      vi.stubGlobal('fetch', vi.fn(() => new Promise(() => {})));
+      const { ctx, gains, sources } = makeCtx();
+      const sfx = await createSfx(ctx);
+      sfx.apply(sound({ hit: id }, { hit: 0.5 }));
+      sfx.fire('hit');
+      expect(sources, id).toHaveLength(1);
+      expect(lengthOf(sources[0]), id).toBe(SYNTHS[id](8000).length);
+      expect(gains[gains.length - 1].gain.value, id).toBeCloseTo(PUBLIC_GAINS[id] * 0.5);
+    }
+  });
+
+  it('renders each once per sample rate: a second createSfx at that rate renders nothing but still gets its own buffers', async () => {
+    vi.stubGlobal('fetch', vi.fn(() => new Promise(() => {})));
+    const spies = [
+      ...(Object.keys(SYNTHS) as (keyof typeof SYNTHS)[]).map((id) => vi.spyOn(SYNTHS, id)),
+      ...(Object.keys(SUPPORTER_SYNTHS) as (keyof typeof SUPPORTER_SYNTHS)[]).map((id) => vi.spyOn(SUPPORTER_SYNTHS, id)),
+    ];
+    try {
+      // Rates no other test in this file uses, so nothing is cached for them yet.
+      await createSfx(makeCtx(22050).ctx);
+      for (const spy of spies) expect(spy).toHaveBeenCalledTimes(1);
+      const second = makeCtx(22050);
+      const sfx = await createSfx(second.ctx);
+      for (const spy of spies) expect(spy).toHaveBeenCalledTimes(1);
+      sfx.apply(sound({ hit: 'snap' }));
+      sfx.fire('hit');
+      const buf = second.sources[0].buffer as { getChannelData(c: number): Float32Array };
+      expect(second.raw.createBuffer.mock.results.map((r) => r.value)).toContain(buf);
+      expect(Array.from(buf.getChannelData(0))).toEqual(Array.from(renderSnap(22050)));
+      await createSfx(makeCtx(24000).ctx);
+      for (const spy of spies) {
+        expect(spy).toHaveBeenCalledTimes(2);
+        expect(spy).toHaveBeenLastCalledWith(24000);
+      }
+    } finally {
+      for (const spy of spies) spy.mockRestore();
+    }
+  });
+});
+
 describe('voices', () => {
+  it('boom in the hit slot fired 5 times keeps at most 4 voices and fades the oldest', async () => {
+    vi.stubGlobal('fetch', vi.fn(() => new Promise(() => {})));
+    const { ctx, gains, sources } = makeCtx();
+    const sfx = await createSfx(ctx);
+    sfx.apply(sound({ hit: 'boom' }));
+    for (let i = 0; i < MAX_VOICES + 1; i++) sfx.fire('hit');
+    expect(sources).toHaveLength(MAX_VOICES + 1);
+    expect(sources.filter((s) => s.stop.mock.calls.length === 0)).toHaveLength(MAX_VOICES);
+    expect(sources[0].stop).toHaveBeenCalledWith(1 + STOP_FADE_S);
+    expect(gains[1].gain.linearRampToValueAtTime).toHaveBeenCalledWith(0, 1 + STOP_FADE_S);
+  });
+
   it('a fifth sound of one slot ramps the oldest to 0 over STOP_FADE_S and stops it; other slots are not touched', async () => {
     missing();
     const { ctx, gains, sources } = makeCtx();

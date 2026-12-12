@@ -288,6 +288,10 @@ granted by the owner's script.
   supporter, else the slot's default (hit thock; kill, miss, tracking off), applied wherever the engine is
   given the sound settings (play, rooms, finder, check) and in the settings previews. The stored choice is
   never rewritten; a lapsed supporter's pick shows `plays while you're a supporter`.
+  Since main's original sounds (merged 2026-12-12) they are made like main's synthesized sounds:
+  `SUPPORTER_SYNTHS` in src/audio/synths.ts (beside the public `SYNTHS`), rendered once per sample rate
+  by the Sfx, their gains tied to the renders by a test, and held to the same rules (no lead-in, a silent
+  end, the same length and pitch at every rate). Main's six (snap, blop, punch, chime, boom, zip) are free.
 - **Where it shows:** `/supporter` page (perks with previews, packs shown with a disabled `coming soon`
   button, terms of sale at `#terms`); a status card on the account page (active, ending in 5 days or less,
   lapsed; nothing for non-supporters); `supporter` in the account menu; a quiet `supporter` link in the footer.

@@ -1,7 +1,7 @@
 import { DEFAULT_SETTINGS, type Settings, type SoundSlot } from '../store/settings';
 import { PUBLIC_GAINS, SUPPORTER_GAINS } from './gains';
-import { PUBLIC_FILES, type LocalManifest, type LocalSoundId, type SoundChoice, type SoundId } from './library';
-import { renderArcade, renderClick, renderGlass, renderSoft, renderThock } from './synth';
+import { PUBLIC_FILES, isSupporterSound, type LocalManifest, type LocalSoundId, type SoundChoice, type SoundId, type SupporterSoundId } from './library';
+import { SUPPORTER_SYNTHS, SYNTHS, type SynthSoundId } from './synths';
 
 export type SfxName = 'hit' | 'move' | 'confirm' | 'back';
 export type SoundEvent = 'hit' | 'miss' | 'track';
@@ -47,6 +47,25 @@ export function gainFor(volume: number, muted: boolean): number {
   if (muted) return 0;
   if (!Number.isFinite(volume)) volume = DEFAULT_SETTINGS.sound.volume;
   return Math.min(1, Math.max(0, volume));
+}
+
+/**
+ * Each synthesized sound's samples by sample rate, rendered on first use and kept for the page's
+ * life: a remount of the settings or a second AudioContext at the same rate renders nothing. Each
+ * context still gets its own AudioBuffer, a copy (see toBuffer), so the kept samples never change.
+ */
+const rendered = new Map<string, Float32Array>();
+
+type SynthId = SynthSoundId | SupporterSoundId;
+
+function synthSamples(id: SynthId, rate: number): Float32Array {
+  const key = `${id}@${rate}`;
+  let samples = rendered.get(key);
+  if (samples === undefined) {
+    samples = isSupporterSound(id) ? SUPPORTER_SYNTHS[id](rate) : SYNTHS[id](rate);
+    rendered.set(key, samples);
+  }
+  return samples;
 }
 
 function toBuffer(ctx: AudioContext, samples: Float32Array): AudioBuffer {
@@ -104,11 +123,11 @@ interface Sample {
 
 /**
  * `opts.ui` names the UI sounds fetched from /sfx (default all; any other, or one that fails, is
- * synthesized). The public files and each `opts.local` file are fetched too, in the background: the
- * Sfx is ready at once, with 'thock', 'click', 'tone', the supporter sounds (glass, arcade, soft)
- * and the UI sounds synthesized (rendered once, so playing any sound is a buffer source start), and
- * a file's sound joins when it decodes. One that fails stays unavailable, except `tone`, which keeps
- * its synthesized fallback.
+ * synthesized). The public files and each `opts.local` file are fetched too, in the background.
+ * The Sfx is ready at once: the sounds made in code (the public synths, and the supporter sounds
+ * glass, arcade and soft) are already buffers (rendered once per sample rate), and so are stand-ins
+ * for 'tone' and the UI sounds, so playing any sound only starts a buffer source. A file's sound joins when it decodes. One that fails stays unavailable, except
+ * 'tone', which keeps its stand-in.
  */
 export async function createSfx(
   ctx: AudioContext,
@@ -132,14 +151,15 @@ export async function createSfx(
   for (const n of UI_NAMES) uiBuffers[n] = synthesize(ctx, UI);
 
   const samples = new Map<SoundId, Sample>();
-  samples.set('thock', { buffer: toBuffer(ctx, renderThock(ctx.sampleRate)), gain: PUBLIC_GAINS.thock });
-  samples.set('click', { buffer: toBuffer(ctx, renderClick(ctx.sampleRate)), gain: PUBLIC_GAINS.click });
+  for (const id of Object.keys(SYNTHS) as SynthSoundId[]) {
+    samples.set(id, { buffer: toBuffer(ctx, synthSamples(id, ctx.sampleRate)), gain: PUBLIC_GAINS[id] });
+  }
+  // The supporter sounds (glass, arcade, soft): made in code like the public synths. Whether a player
+  // may hear one is decided before apply() (effectiveSound), so here they are like any other sound.
+  for (const id of Object.keys(SUPPORTER_SYNTHS) as SupporterSoundId[]) {
+    samples.set(id, { buffer: toBuffer(ctx, synthSamples(id, ctx.sampleRate)), gain: SUPPORTER_GAINS[id] });
+  }
   samples.set('tone', { buffer: synthesize(ctx, HIT), gain: 1 });
-  // The supporter sounds (glass, arcade, soft): synthesized like thock. Whether a player may hear one
-  // is decided before apply() (effectiveSound), so here they are like any other sound.
-  samples.set('glass', { buffer: toBuffer(ctx, renderGlass(ctx.sampleRate)), gain: SUPPORTER_GAINS.glass });
-  samples.set('arcade', { buffer: toBuffer(ctx, renderArcade(ctx.sampleRate)), gain: SUPPORTER_GAINS.arcade });
-  samples.set('soft', { buffer: toBuffer(ctx, renderSoft(ctx.sampleRate)), gain: SUPPORTER_GAINS.soft });
   const local: LocalSoundId[] = [];
 
   const publicIds = Object.keys(PUBLIC_FILES) as (keyof typeof PUBLIC_FILES)[];

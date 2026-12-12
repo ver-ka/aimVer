@@ -1,7 +1,13 @@
 // Prepares the sounds the app can play, and works out each one's gain so they are equally loud:
 //
-//   node scripts/sfx.mts --osu <dir>                 osu! files -> public/sfx/osu-*.ogg
-//   node scripts/sfx.mts --osu <dir> --tmack <dir>   also the local sounds -> public/sfx/local/
+//   node scripts/sfx.mts                  gains only: the committed public/sfx files are measured, none written
+//   node scripts/sfx.mts --osu <dir>      also rebuilds the osu! files -> public/sfx/osu-*.ogg
+//   node scripts/sfx.mts --tmack <dir>    also the local sounds -> public/sfx/local/
+//   --verbose                             also prints each encoded file's sample counts
+//
+// --osu and --tmack are independent. The synthesized sounds are measured from their renders. A flag
+// without its folder, a flag given twice or anything unknown prints the usage and exits 1 before
+// anything is measured or written.
 //
 // Every source is decoded to mono 48 kHz, trimmed, peak-normalized, and encoded as Ogg Vorbis (two
 // identical channels: the built-in encoder is stereo only). Loudness is measured on the written
@@ -15,7 +21,7 @@ import { fileURLToPath } from 'node:url';
 import { LOCAL_SOURCES, LOCAL_SOUNDS, OSU_SOURCES, PUBLIC_FILES, PUBLIC_SOUNDS, SUPPORTER_SOUNDS } from '../src/audio/library.ts';
 import type { LocalManifest, PublicSoundId, SupporterSoundId } from '../src/audio/library.ts';
 import { PEAK_DB, SILENCE_DB, loudestRms, matchGain, normalizePeak, trim } from '../src/audio/process.ts';
-import { renderArcade, renderClick, renderGlass, renderSoft, renderThock } from '../src/audio/synth.ts';
+import { SUPPORTER_SYNTHS, SYNTHS } from '../src/audio/synths.ts';
 
 const RATE = 48000;
 // Outputs land in the repo whatever folder the script is run from.
@@ -24,10 +30,32 @@ const PUBLIC_DIR = join(ROOT, 'public/sfx');
 const LOCAL_DIR = join(ROOT, 'public/sfx/local');
 const GAINS_FILE = join(ROOT, 'src/audio/gains.ts');
 
-function arg(name: string): string | undefined {
-  const i = process.argv.indexOf(name);
-  return i >= 0 ? process.argv[i + 1] : undefined;
+const USAGE = 'usage: node scripts/sfx.mts [--osu <dir>] [--tmack <dir>] [--verbose]';
+
+function usageError(why: string): never {
+  console.error(`${why}\n${USAGE}`);
+  process.exit(1);
 }
+
+/** The command line, read before anything else happens, so a mistyped one writes nothing. */
+function parseArgs(argv: readonly string[]): { osu?: string; tmack?: string; verbose: boolean } {
+  const args: { osu?: string; tmack?: string; verbose: boolean } = { verbose: false };
+  for (let i = 0; i < argv.length; i++) {
+    const flag = argv[i];
+    if (flag === '--verbose') args.verbose = true;
+    else if (flag === '--osu' || flag === '--tmack') {
+      const key = flag === '--osu' ? 'osu' : 'tmack';
+      const dir = argv[i + 1];
+      if (dir === undefined || dir === '' || dir.startsWith('--')) usageError(`${flag} needs a folder`);
+      if (args[key] !== undefined) usageError(`${flag} is given twice`);
+      args[key] = dir;
+      i++;
+    } else usageError(`unknown argument: ${flag}`);
+  }
+  return args;
+}
+
+const { osu: osuDir, tmack: tmackDir, verbose } = parseArgs(process.argv.slice(2));
 
 /** A call on one of these short files takes well under a second; a hung one must stop the run. */
 const FFMPEG_MS = 30_000;
@@ -63,7 +91,7 @@ interface Made {
   shortDb: number;
 }
 
-const REF = loudestRms(renderThock(RATE), RATE);
+const REF = loudestRms(SYNTHS.thock(RATE), RATE);
 
 /** Trims, normalizes and writes one source, then measures the written file. */
 /** The last sample at or above `floor`, or -1. */
@@ -86,7 +114,7 @@ function make(id: string, source: string, out: string, opts: { cutMs?: number; f
     const floor = Math.pow(10, SILENCE_DB / 20);
     const lastBefore = lastAudible(samples, floor);
     const lastAfter = lastAudible(written.subarray(0, samples.length), floor);
-    if (process.argv.includes('--verbose')) console.log(`  ${id}: own ${samples.length}, decoded ${written.length}, last audible ${lastBefore} -> ${lastAfter}`);
+    if (verbose) console.log(`  ${id}: own ${samples.length}, decoded ${written.length}, last audible ${lastBefore} -> ${lastAfter}`);
     if (written.length < samples.length) throw new Error(`the written file decodes to ${written.length} samples, under the ${samples.length} of the sound`);
     if (lastAfter < lastBefore - LAST_SLACK) throw new Error(`the written file loses the end of the sound: last audible sample ${lastAfter}, was ${lastBefore}`);
     loud = loudestRms(written, RATE);
@@ -101,33 +129,33 @@ function report(m: Made): void {
   console.log(`${m.id.padEnd(10)} ${String(m.ms).padStart(5)} ms  gain ${m.gain.toFixed(3)}${m.shortDb > 0 ? `  short ${m.shortDb.toFixed(1)} dB` : ''}`);
 }
 
-const osuDir = arg('--osu');
-const tmackDir = arg('--tmack');
-if (!osuDir) {
-  console.error('usage: node scripts/sfx.mts --osu <dir> [--tmack <dir>]');
-  process.exit(1);
-}
+const isSynth = (id: string): id is keyof typeof SYNTHS => id in SYNTHS;
 
 const gains = {} as Record<PublicSoundId, number>;
 for (const id of PUBLIC_SOUNDS) {
   let m: Made;
-  if (id === 'thock') m = { id, ms: Math.round((renderThock(RATE).length / RATE) * 1000), gain: 1, shortDb: 0 };
-  else if (id === 'click') {
-    const click = renderClick(RATE);
-    m = { id, ms: Math.round((click.length / RATE) * 1000), ...matchGain(loudestRms(click, RATE), REF) };
+  if (id === 'thock') m = { id, ms: Math.round((SYNTHS.thock(RATE).length / RATE) * 1000), gain: 1, shortDb: 0 };
+  else if (isSynth(id)) {
+    const x = SYNTHS[id](RATE);
+    m = { id, ms: Math.round((x.length / RATE) * 1000), ...matchGain(loudestRms(x, RATE), REF) };
   } else if (id === 'tone') {
     const tone = decode(join(PUBLIC_DIR, PUBLIC_FILES.tone));
     m = { id, ms: Math.round((tone.length / RATE) * 1000), ...matchGain(loudestRms(tone, RATE), REF) };
-  } else m = make(id, join(osuDir, OSU_SOURCES[id]), join(PUBLIC_DIR, PUBLIC_FILES[id]), {});
+  } else if (osuDir) m = make(id, join(osuDir, OSU_SOURCES[id]), join(PUBLIC_DIR, PUBLIC_FILES[id]), {});
+  else {
+    // No source folder: measure the committed file as it is, and write nothing.
+    const file = decode(join(PUBLIC_DIR, PUBLIC_FILES[id]));
+    if (!(loudestRms(file, RATE) > 0)) throw new Error(`${id}: the committed file is silent`);
+    m = { id, ms: Math.round((file.length / RATE) * 1000), ...matchGain(loudestRms(file, RATE), REF) };
+  }
   gains[id] = m.gain;
   report(m);
 }
 
-// The supporter sounds are synthesized, so they are measured as rendered, as the click is.
-const SUPPORTER_RENDERS: Record<SupporterSoundId, (rate: number) => Float32Array> = { glass: renderGlass, arcade: renderArcade, soft: renderSoft };
+// The supporter sounds are synthesized, so they are measured from their renders, as the public synths are.
 const supporterGains = {} as Record<SupporterSoundId, number>;
 for (const id of SUPPORTER_SOUNDS) {
-  const sound = SUPPORTER_RENDERS[id](RATE);
+  const sound = SUPPORTER_SYNTHS[id](RATE);
   const m: Made = { id, ms: Math.round((sound.length / RATE) * 1000), ...matchGain(loudestRms(sound, RATE), REF) };
   supporterGains[id] = m.gain;
   report(m);

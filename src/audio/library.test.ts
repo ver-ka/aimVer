@@ -2,7 +2,20 @@ import { describe, expect, it } from 'vitest';
 import { PUBLIC_GAINS, SUPPORTER_GAINS } from './gains';
 import { LOCAL_SOUNDS, PUBLIC_FILES, PUBLIC_SOUNDS, SOUND_CHOICES, SUPPORTER_SOUNDS, isSupporterSound } from './library';
 import { loudestRms, matchGain } from './process';
-import { renderArcade, renderGlass, renderSoft, renderThock } from './synth';
+import {
+  renderArcade,
+  renderBlop,
+  renderBoom,
+  renderChime,
+  renderClick,
+  renderGlass,
+  renderPunch,
+  renderSnap,
+  renderSoft,
+  renderThock,
+  renderZip,
+} from './synth';
+import { SUPPORTER_SYNTHS, SYNTHS } from './synths';
 
 describe('the sound library', () => {
   it('every id is unique and SOUND_CHOICES is the public ids, the supporter ids, the local ids, then off', () => {
@@ -27,14 +40,50 @@ describe('the sound library', () => {
     expect(SOUND_CHOICES.filter(isSupporterSound)).toEqual(['glass', 'arcade', 'soft']);
   });
 
-  it("each supporter sound's gain matches it to thock's loudness as scripts/sfx.mts measures it", () => {
+  it('each supporter synth id plays its own render, and every supporter sound is one', () => {
+    expect(Object.keys(SUPPORTER_SYNTHS)).toEqual([...SUPPORTER_SOUNDS]);
+    expect(SUPPORTER_SYNTHS.glass).toBe(renderGlass);
+    expect(SUPPORTER_SYNTHS.arcade).toBe(renderArcade);
+    expect(SUPPORTER_SYNTHS.soft).toBe(renderSoft);
+  });
+
+  it("each supporter sound's gain is what scripts/sfx.mts measures from its render now (re-run the script after changing one)", () => {
     const rate = 48000;
     const ref = loudestRms(renderThock(rate), rate);
-    const renders = { glass: renderGlass, arcade: renderArcade, soft: renderSoft };
     for (const id of SUPPORTER_SOUNDS) {
-      const want = matchGain(loudestRms(renders[id](rate), rate), ref).gain;
-      expect(SUPPORTER_GAINS[id]).toBeCloseTo(want, 3);
+      expect(SUPPORTER_GAINS[id].toFixed(3), id).toBe(matchGain(loudestRms(SUPPORTER_SYNTHS[id](rate), rate), ref).gain.toFixed(3));
       expect(SUPPORTER_GAINS[id]).toBeLessThanOrEqual(1);
     }
+  });
+
+  it('PUBLIC_SOUNDS is in dropdown order', () => {
+    expect([...PUBLIC_SOUNDS]).toEqual(['thock', 'tone', 'click', 'snap', 'blop', 'punch', 'chime', 'boom', 'zip', 'osu-hit', 'osu-clap', 'osu-tick', 'osu-break']);
+  });
+
+  it('every synth is a public id, and every public id is a synth or a file', () => {
+    const pub: readonly string[] = PUBLIC_SOUNDS;
+    for (const id of Object.keys(SYNTHS)) expect(pub).toContain(id);
+    for (const id of PUBLIC_SOUNDS) expect(id in SYNTHS || id in PUBLIC_FILES).toBe(true);
+  });
+
+  it('each synth id plays its own render', () => {
+    expect(Object.keys(SYNTHS).sort()).toEqual(['blop', 'boom', 'chime', 'click', 'punch', 'snap', 'thock', 'zip']);
+    expect(SYNTHS.thock).toBe(renderThock);
+    expect(SYNTHS.click).toBe(renderClick);
+    expect(SYNTHS.snap).toBe(renderSnap);
+    expect(SYNTHS.blop).toBe(renderBlop);
+    expect(SYNTHS.punch).toBe(renderPunch);
+    expect(SYNTHS.chime).toBe(renderChime);
+    expect(SYNTHS.boom).toBe(renderBoom);
+    expect(SYNTHS.zip).toBe(renderZip);
+  });
+
+  it("each synth's gain is what scripts/sfx.mts measures from its render now (re-run the script after changing one)", () => {
+    const rate = 48000;
+    const ref = loudestRms(renderThock(rate), rate);
+    for (const id of Object.keys(SYNTHS) as (keyof typeof SYNTHS)[]) {
+      expect(PUBLIC_GAINS[id].toFixed(3), id).toBe(matchGain(loudestRms(SYNTHS[id](rate), rate), ref).gain.toFixed(3));
+    }
+    expect(PUBLIC_GAINS.thock).toBe(1);
   });
 });

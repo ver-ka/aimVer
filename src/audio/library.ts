@@ -4,7 +4,7 @@
 // sounds, made on the owner's machine by scripts/sfx.mts --tmack into the git-ignored
 // public/sfx/local/ and never committed. Any slot can pick any of them.
 
-export const PUBLIC_SOUNDS = ['thock', 'tone', 'click', 'osu-hit', 'osu-clap', 'osu-tick', 'osu-break'] as const;
+export const PUBLIC_SOUNDS = ['thock', 'tone', 'click', 'snap', 'blop', 'punch', 'chime', 'boom', 'zip', 'osu-hit', 'osu-clap', 'osu-tick', 'osu-break'] as const;
 export const SUPPORTER_SOUNDS = ['glass', 'arcade', 'soft'] as const;
 export const LOCAL_SOUNDS = ['vice', 'body', 'pop', 'bell', 'tok', 'perc', 'confirmed', 'kick', 'ricochet'] as const;
 
@@ -19,7 +19,7 @@ export const SOUND_CHOICES: readonly SoundChoice[] = [...PUBLIC_SOUNDS, ...SUPPO
 /** Whether a choice is a supporter sound, which only a supporter can pick and hear. */
 export const isSupporterSound = (v: SoundChoice): v is SupporterSoundId => SUPPORTER_SOUNDS.some((s) => s === v);
 
-/** The file each public sound loads from public/sfx/; thock and click are synthesized, so have none. */
+/** The file each public sound loads from public/sfx/; the synthesized sounds (src/audio/synths.ts) have none. */
 export const PUBLIC_FILES: Record<'tone' | 'osu-hit' | 'osu-clap' | 'osu-tick' | 'osu-break', string> = {
   tone: 'hit.ogg',
   'osu-hit': 'osu-hit.ogg',
