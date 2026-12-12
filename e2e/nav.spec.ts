@@ -387,16 +387,26 @@ test('the page for an address no page answers is in lowercase', async ({ page })
   await noSentences(page, 'not-found');
 });
 
-test('the active navbar link is underlined in the accent and the navbar is 64 px with a rule under it', async ({ page }) => {
+test('the navbar is 60 px with a rule under it; the active link is --hi with no underline; the footer has no rule', async ({ page }) => {
   await page.goto('/settings');
   const nav = page.locator('nav.nav');
-  expect((await nav.boundingBox())!.height).toBe(64);
+  expect((await nav.boundingBox())!.height).toBe(60);
   expect(await nav.evaluate((el) => getComputedStyle(el).borderBottomStyle)).toBe('solid');
   const on = nav.getByRole('link', { name: 'settings' });
-  const s = await on.evaluate((el) => { const c = getComputedStyle(el); return { w: c.borderBottomWidth, c: c.borderBottomColor }; });
-  expect(s.w).toBe('2px');
-  // paletteColour resolves --blue to the computed rgb(...) the border reports (no hex to convert)
-  expect(s.c).toBe(await paletteColour(page, '--blue'));
+  const s = await on.evaluate((el) => { const c = getComputedStyle(el); return { w: c.borderBottomWidth, ink: c.color }; });
+  expect(s.w).toBe('0px');
+  expect(s.ink).toBe(await paletteColour(page, '--hi'));
+  expect(await page.getByTestId('footer').evaluate((el) => getComputedStyle(el).borderTopStyle)).toBe('none');
+});
+
+test('cards are 10 px, the settings panel is open at 12 px, the duration track has no edge', async ({ page }) => {
+  await page.goto('/');
+  expect(await page.getByTestId('drill-card').first().evaluate((el) => getComputedStyle(el).borderTopLeftRadius)).toBe('10px');
+  expect(await page.getByRole('group', { name: 'duration' }).evaluate((el) => getComputedStyle(el).borderTopStyle)).toBe('none');
+  await page.goto('/settings');
+  const panel = page.getByTestId('general-panel');
+  const s = await panel.evaluate((el) => { const c = getComputedStyle(el); return { edge: c.borderTopStyle, r: c.borderTopLeftRadius, pad: c.paddingTop }; });
+  expect(s).toEqual({ edge: 'none', r: '12px', pad: '20px' });
 });
 
 test('the ui font is JetBrains Mono', async ({ page }) => {

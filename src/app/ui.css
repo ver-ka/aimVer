@@ -1,15 +1,14 @@
 /* Card tokens (no --bg here, so palettes.test.ts does not count this block): every card, panel and strip shares one edge and radius. */
-:root { --card-radius: 12px; --card-edge: 1px solid var(--line); }
-.nav { display: flex; align-items: center; gap: 22px; min-height: 64px; padding: 0 22px; background: var(--bg); border-bottom: 1px solid var(--line); font-size: 14px; }
+:root { --card-radius: 10px; --card-edge: 1px solid var(--line); }
+.nav { display: flex; align-items: center; gap: 22px; min-height: 60px; padding: 0 22px; background: var(--bg); border-bottom: 1px solid var(--line); font-size: 14px; }
 .nav-links { display: flex; gap: 22px; }
 /* One focus ring: every control on the navbar, the pages and the footer shows it by keyboard. */
 :is(.page, .nav, .foot) :focus-visible { outline: 1px solid var(--blue); outline-offset: 2px; }
 .nav a { color: var(--dim); text-decoration: none; }
 .nav a.on { color: var(--hi); }
-/* The active page link: a 2 px accent underline across the navbar's full height, flush on its bottom rule (the link stretches, the border lands on the rule's edge). */
+/* The active page link is --hi (above), no underline. */
 .nav-links { align-self: stretch; }
-.nav-links a { display: inline-flex; align-items: center; margin-bottom: -1px; padding-bottom: 1px; border-bottom: 2px solid transparent; }
-.nav-links a.on { border-bottom-color: var(--blue); }
+.nav-links a { display: inline-flex; align-items: center; }
 .nav .logo { color: var(--blue); font-weight: 700; font-size: 17px; letter-spacing: -0.5px; margin-right: 6px; }
 .nav .sp { flex: 1; }
 .nav .logo { display: inline-flex; align-items: center; gap: 8px; }
@@ -32,7 +31,7 @@
 /* an icon button's tooltip on the navbar shows below it (above would leave the page), its right edge on the button's, so it stays on the page */
 .nav [data-tip]::after { top: calc(100% + 6px); bottom: auto; left: auto; right: 0; transform: none; }
 /* the site footer: the palette button at its left, the links centred on the page; the plain .foot is the custom editor's button row */
-footer.foot { display: grid; grid-template-columns: minmax(0, 1fr) auto minmax(0, 1fr); align-items: center; gap: 14px 22px; margin-top: 40px; padding: 18px 22px 28px; border-top: 1px solid var(--line); text-align: center; font-size: 13px; line-height: 1; }
+footer.foot { display: grid; grid-template-columns: minmax(0, 1fr) auto minmax(0, 1fr); align-items: center; gap: 14px 22px; margin-top: 40px; padding: 18px 22px 28px; text-align: center; font-size: 13px; line-height: 1; }
 footer.foot > :first-child { justify-self: start; }
 /* the finder's and a room's arena cover the page: the footer's palette button must not show over them (FinderClient and RoomArena mark <html> while the arena shows) */
 html[data-finder-arena] footer.foot, html[data-room-arena] footer.foot { display: none; }
@@ -71,7 +70,7 @@ body > main.page { flex: 1 0 auto; width: 100%; }
  * card that brightens its edge on hover; the chosen one filled, outlined in blue and checked
  * (.opt-check, which keeps its room when hidden so nothing moves).
  */
-.seg { display: flex; flex-wrap: wrap; gap: 2px; padding: 3px; width: fit-content; max-width: 100%; background: var(--bg2); border: 1px solid var(--line); border-radius: 8px; }
+.seg { display: flex; flex-wrap: wrap; gap: 2px; padding: 3px; width: fit-content; max-width: 100%; background: var(--bg2); border-radius: 8px; }
 .panel .seg { background: var(--bg); }
 .seg > * { font: inherit; color: var(--dim); background: transparent; border: 0; border-radius: 5px; padding: 4px 14px; cursor: pointer; text-decoration: none; white-space: nowrap; }
 .seg > *:hover { color: var(--fg); }
@@ -159,8 +158,8 @@ body > main.page { flex: 1 0 auto; width: 100%; }
 /* the strip's room (its measured height with no placements), held before the session is read only while <html data-session> says one is likely (sessionHint.ts) */
 html[data-session] .wk-slot:empty { height: 85px; margin: 0 0 16px; background: var(--bg2); border: var(--card-edge); border-radius: var(--card-radius); }
 
-.tabs { display: flex; gap: 4px; margin: 0 0 16px; background: var(--bg2); border: 1px solid var(--line); border-radius: 8px; padding: 6px; width: max-content; max-width: 100%; }
-.panel { background: var(--bg2); border: var(--card-edge); border-radius: var(--card-radius); padding: 16px; display: grid; gap: 12px; max-width: 560px; }
+.tabs { display: flex; gap: 4px; margin: 0 0 16px; background: var(--bg2); border-radius: 8px; padding: 6px; width: max-content; max-width: 100%; }
+.panel { background: var(--bg2); border-radius: 12px; padding: 20px; display: grid; gap: 12px; max-width: 560px; }
 .field { display: grid; grid-template-columns: 224px minmax(0, 1fr); align-items: center; gap: 12px; color: var(--dim); }
 /* a setting's name, with its info mark beside it */
 .fname { display: flex; align-items: center; gap: 7px; color: var(--fg); }
