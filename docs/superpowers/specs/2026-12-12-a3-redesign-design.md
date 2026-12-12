@@ -125,8 +125,10 @@ Top to bottom, as today: week strip (signed in), daily card, drills, tools. Same
 
 - Files: `public/previews/<drill>.mp4`, H.264 (yuv420p, `+faststart`), **640×360** (the stills' size), 60 fps,
   4 s loop (tracking and clusters 5 s), no audio. Byte cap 600 KB each, enforced by a vitest test.
-- Same camera, field of view and display as the stills (`dev/still/scene.ts`), so a clip's first frame lines up
-  with the still under `center / cover`. The cards crop the centre of the frame, so the action stays central.
+- Same camera, field of view and display as the stills (`dev/still/scene.ts`). Gridshot, precision and clusters
+  start on their still's exact frame; flicks and tracking start near it (tracking's still is not a state its
+  seamless loop passes through), and the fade from the faint still to the clip covers the difference. The cards
+  crop the centre of the frame, so the action stays central.
 - Page `/dev/clip/[drill]` (dev-only, like `/dev/still`): `createArena` with a fixed `clock`, no crosshair, no
   HUD; a seeded Run driven by a scripted player; exposes `window.__aimverClip = { frames, step(): string }`.
   Targets are up from frame 0; the last frame lands near the first so the loop seam is soft.
