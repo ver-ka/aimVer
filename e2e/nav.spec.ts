@@ -386,3 +386,20 @@ test('the page for an address no page answers is in lowercase', async ({ page })
   await expect(page.getByTestId('not-found')).toBeVisible();
   await noSentences(page, 'not-found');
 });
+
+test('the active navbar link is underlined in the accent and the navbar is 64 px with a rule under it', async ({ page }) => {
+  await page.goto('/settings');
+  const nav = page.locator('nav.nav');
+  expect((await nav.boundingBox())!.height).toBe(64);
+  expect(await nav.evaluate((el) => getComputedStyle(el).borderBottomStyle)).toBe('solid');
+  const on = nav.getByRole('link', { name: 'settings' });
+  const s = await on.evaluate((el) => { const c = getComputedStyle(el); return { w: c.borderBottomWidth, c: c.borderBottomColor }; });
+  expect(s.w).toBe('2px');
+  // paletteColour resolves --blue to the computed rgb(...) the border reports (no hex to convert)
+  expect(s.c).toBe(await paletteColour(page, '--blue'));
+});
+
+test('the ui font is JetBrains Mono', async ({ page }) => {
+  await page.goto('/');
+  expect(await page.evaluate(() => getComputedStyle(document.body).fontFamily)).toMatch(/JetBrains Mono/);
+});

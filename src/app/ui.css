@@ -1,9 +1,15 @@
-.nav { display: flex; align-items: center; gap: 22px; padding: 14px 22px; background: var(--bg); border-bottom: 1px solid var(--line); font-size: 14px; }
+/* Card tokens (no --bg here, so palettes.test.ts does not count this block): every card, panel and strip shares one edge and radius. */
+:root { --card-radius: 12px; --card-edge: 1px solid var(--line); }
+.nav { display: flex; align-items: center; gap: 22px; min-height: 64px; padding: 0 22px; background: var(--bg); border-bottom: 1px solid var(--line); font-size: 14px; }
 .nav-links { display: flex; gap: 22px; }
 /* One focus ring: every control on the navbar, the pages and the footer shows it by keyboard. */
 :is(.page, .nav, .foot) :focus-visible { outline: 1px solid var(--blue); outline-offset: 2px; }
 .nav a { color: var(--dim); text-decoration: none; }
 .nav a.on { color: var(--hi); }
+/* The active page link: a 2 px accent underline across the navbar's full height, flush on its bottom rule (the link stretches, the border lands on the rule's edge). */
+.nav-links { align-self: stretch; }
+.nav-links a { display: inline-flex; align-items: center; margin-bottom: -1px; padding-bottom: 1px; border-bottom: 2px solid transparent; }
+.nav-links a.on { border-bottom-color: var(--blue); }
 .nav .logo { color: var(--blue); font-weight: 700; font-size: 17px; letter-spacing: -0.5px; margin-right: 6px; }
 .nav .sp { flex: 1; }
 .nav .logo { display: inline-flex; align-items: center; gap: 8px; }
@@ -26,7 +32,7 @@
 /* an icon button's tooltip on the navbar shows below it (above would leave the page), its right edge on the button's, so it stays on the page */
 .nav [data-tip]::after { top: calc(100% + 6px); bottom: auto; left: auto; right: 0; transform: none; }
 /* the site footer: the palette button at its left, the links centred on the page; the plain .foot is the custom editor's button row */
-footer.foot { display: grid; grid-template-columns: minmax(0, 1fr) auto minmax(0, 1fr); align-items: center; gap: 14px 22px; margin-top: 40px; padding: 18px 22px 28px; text-align: center; font-size: 13px; line-height: 1; }
+footer.foot { display: grid; grid-template-columns: minmax(0, 1fr) auto minmax(0, 1fr); align-items: center; gap: 14px 22px; margin-top: 40px; padding: 18px 22px 28px; border-top: 1px solid var(--line); text-align: center; font-size: 13px; line-height: 1; }
 footer.foot > :first-child { justify-self: start; }
 /* the finder's and a room's arena cover the page: the footer's palette button must not show over them (FinderClient and RoomArena mark <html> while the arena shows) */
 html[data-finder-arena] footer.foot, html[data-room-arena] footer.foot { display: none; }
@@ -65,7 +71,7 @@ body > main.page { flex: 1 0 auto; width: 100%; }
  * card that brightens its edge on hover; the chosen one filled, outlined in blue and checked
  * (.opt-check, which keeps its room when hidden so nothing moves).
  */
-.seg { display: flex; flex-wrap: wrap; gap: 2px; padding: 3px; width: fit-content; max-width: 100%; background: var(--bg2); border-radius: 8px; }
+.seg { display: flex; flex-wrap: wrap; gap: 2px; padding: 3px; width: fit-content; max-width: 100%; background: var(--bg2); border: 1px solid var(--line); border-radius: 8px; }
 .panel .seg { background: var(--bg); }
 .seg > * { font: inherit; color: var(--dim); background: transparent; border: 0; border-radius: 5px; padding: 4px 14px; cursor: pointer; text-decoration: none; white-space: nowrap; }
 .seg > *:hover { color: var(--fg); }
@@ -97,7 +103,7 @@ body > main.page { flex: 1 0 auto; width: 100%; }
  * A home card. Its figures (--card-n) and labels (--card-dim) sit over its still, so ice lifts the labels
  * a little towards the ink and frost deepens both: each clears 4.5:1 on the card with its still.
  */
-.mode { --card-n: var(--c); --card-dim: color-mix(in srgb, var(--dim) 80%, var(--hi)); position: relative; isolation: isolate; overflow: hidden; background: var(--bg2); border-radius: 8px; padding: 18px 16px; border-top: 3px solid var(--c); }
+.mode { --card-n: var(--c); --card-dim: color-mix(in srgb, var(--dim) 80%, var(--hi)); position: relative; isolation: isolate; overflow: hidden; background: var(--bg2); border: var(--card-edge); border-radius: var(--card-radius); padding: 18px 16px; border-top: 3px solid var(--c); }
 [data-mode='light'] .mode { --card-n: color-mix(in srgb, var(--c) 65%, var(--hi)); --card-dim: color-mix(in srgb, var(--dim) 70%, var(--hi)); }
 /*
  * Its still (--still, a static import set on the card): faint on a layer of its own, under a --bg2
@@ -127,7 +133,7 @@ body > main.page { flex: 1 0 auto; width: 100%; }
 .tool-fig { display: flex; align-items: baseline; gap: 10px; }
 .tool-state { color: var(--fg); font-size: 13px; white-space: nowrap; }
 /* Home's daily card: one wide card in the day's drill colour and still; its name and tags, its figures, then play and its board. */
-.dc { display: grid; grid-template-columns: minmax(0, 1fr) auto auto; align-items: center; gap: 16px 56px; padding: 22px 24px; }
+.dc { display: grid; grid-template-columns: minmax(0, 1fr) auto auto; align-items: center; gap: 16px 56px; padding: 22px 24px; border-radius: var(--card-radius); }
 .dc .head { display: grid; justify-content: start; gap: 10px; margin: 0; }
 .dc h3 { font-size: 20px; font-variant-numeric: tabular-nums; }
 .dc-stats { display: flex; align-items: flex-end; gap: 12px 40px; }
@@ -137,7 +143,7 @@ body > main.page { flex: 1 0 auto; width: 100%; }
 .dc-acts { display: flex; align-items: center; gap: 10px; }
 .dc .go { margin: 0; }
 /* Home's "this week", signed in only: a card in the profile head's manner, its numbers then the best placements past a rule. */
-.wk { display: flex; flex-wrap: wrap; align-items: flex-end; gap: 16px 40px; margin: 0 0 16px; padding: 20px 24px; background: var(--bg2); border-radius: 10px; }
+.wk { display: flex; flex-wrap: wrap; align-items: flex-end; gap: 16px 40px; margin: 0 0 16px; padding: 20px 24px; background: var(--bg2); border: var(--card-edge); border-radius: var(--card-radius); }
 .wk-h { align-self: center; margin: 0; min-width: 72px; font-size: 16px; font-weight: 500; color: var(--hi); }
 .wk-nums { display: flex; flex-wrap: wrap; gap: 12px 36px; }
 .wk-num, .wk-places a { display: grid; gap: 4px; }
@@ -151,10 +157,10 @@ body > main.page { flex: 1 0 auto; width: 100%; }
 .wk-places a:hover .wk-label, .wk-places a:focus-visible .wk-label { color: var(--hi); }
 .wk-places a:focus-visible { outline: 1px solid var(--blue); outline-offset: 2px; border-radius: 3px; }
 /* the strip's room (its measured height with no placements), held before the session is read only while <html data-session> says one is likely (sessionHint.ts) */
-html[data-session] .wk-slot:empty { height: 83px; margin: 0 0 16px; background: var(--bg2); border-radius: 10px; }
+html[data-session] .wk-slot:empty { height: 83px; margin: 0 0 16px; background: var(--bg2); border: var(--card-edge); border-radius: var(--card-radius); }
 
-.tabs { display: flex; gap: 4px; margin: 0 0 16px; background: var(--bg2); border-radius: 8px; padding: 6px; width: max-content; max-width: 100%; }
-.panel { background: var(--bg2); border-radius: 8px; padding: 16px; display: grid; gap: 12px; max-width: 560px; }
+.tabs { display: flex; gap: 4px; margin: 0 0 16px; background: var(--bg2); border: 1px solid var(--line); border-radius: 8px; padding: 6px; width: max-content; max-width: 100%; }
+.panel { background: var(--bg2); border: var(--card-edge); border-radius: var(--card-radius); padding: 16px; display: grid; gap: 12px; max-width: 560px; }
 .field { display: grid; grid-template-columns: 224px minmax(0, 1fr); align-items: center; gap: 12px; color: var(--dim); }
 /* a setting's name, with its info mark beside it */
 .fname { display: flex; align-items: center; gap: 7px; color: var(--fg); }
@@ -265,7 +271,7 @@ html[data-session] .wk-slot:empty { height: 83px; margin: 0 0 16px; background: 
   .tabs { width: 100%; justify-content: space-between; }
   .tabs button { padding: 5px 8px; }
   /* the phone's navbar: the mark, the three links and the account end wrap to two rows at most */
-  .nav { flex-wrap: wrap; gap: 8px 14px; padding: 10px 16px; }
+  .nav { flex-wrap: wrap; gap: 8px 14px; padding: 10px 16px; min-height: 0; }
   .nav .logo-word { position: absolute; width: 1px; height: 1px; overflow: hidden; clip-path: inset(50%); white-space: nowrap; }
   .nav-links { gap: 14px; font-size: 13px; }
   /* the chip keeps its cm/360 alone */
@@ -294,7 +300,7 @@ input[aria-invalid='true']:focus, input[aria-invalid='true']:focus-visible { out
 .btn:disabled { color: var(--dim); border-color: var(--line); cursor: default; opacity: 0.5; }
 .btn { text-decoration: none; display: inline-block; }
 .plist { list-style: none; margin: 0; padding: 0; display: grid; gap: 8px; }
-.prow { display: grid; grid-template-columns: minmax(80px, 240px) 48px 64px 56px 1fr; gap: 12px; align-items: center; background: var(--bg2); border-radius: 8px; padding: 10px 14px; }
+.prow { display: grid; grid-template-columns: minmax(80px, 240px) 48px 64px 56px 1fr; gap: 12px; align-items: center; background: var(--bg2); border: var(--card-edge); border-radius: var(--card-radius); padding: 10px 14px; }
 .phead { background: none; color: var(--dim); padding-top: 0; padding-bottom: 6px; }
 .phead .pnum { color: var(--dim); }
 .pname { color: var(--hi); overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
@@ -780,7 +786,7 @@ input[aria-invalid='true']:focus, input[aria-invalid='true']:focus-visible { out
 .ac { max-width: 764px; display: grid; justify-items: start; align-content: start; gap: 24px; padding-top: 28px; padding-bottom: 64px; }
 /* signed out, claiming or offline: one card in the middle of the viewport */
 .ac.ac-entry { max-width: none; align-content: center; justify-items: center; padding-top: 0; }
-.ac-card { display: grid; gap: 24px; width: 100%; max-width: 360px; padding: 32px; background: var(--bg2); border-radius: 10px; }
+.ac-card { display: grid; gap: 24px; width: 100%; max-width: 360px; padding: 32px; background: var(--bg2); border: var(--card-edge); border-radius: var(--card-radius); }
 .ac-title { margin: 0; font-size: 28px; font-weight: 500; color: var(--hi); }
 .ac-dim { color: var(--dim); }
 .ac-err { color: var(--red); }
@@ -889,7 +895,7 @@ input[aria-invalid='true']:focus, input[aria-invalid='true']:focus-visible { out
 .pf-setup > .pf-h, .pf-recent > .pf-h, .pf-seasons > .pf-h { margin-bottom: 12px; }
 .pf-hrow { display: flex; align-items: baseline; justify-content: space-between; gap: 16px; min-height: 18px; margin: 0 0 12px; }
 .pf-unit { margin-left: 4px; font-size: 12px; font-weight: 400; color: var(--dim); }
-.pf-head, .pf-bests, .pf-setup, .pf-activity, .pf-progress, .pf-recent, .pf-seasons { background: var(--bg2); border-radius: 10px; padding: 20px 24px; }
+.pf-head, .pf-bests, .pf-setup, .pf-activity, .pf-progress, .pf-recent, .pf-seasons { background: var(--bg2); border: var(--card-edge); border-radius: var(--card-radius); padding: 20px 24px; }
 .pf-head { position: relative; padding: 28px 32px; }
 /* The hero: a fixed minimum height. */
 .pf-top { position: relative; isolation: isolate; display: grid; grid-template-columns: minmax(0, 1fr) auto; align-items: center; gap: 0 32px; min-height: 132px; }
@@ -930,7 +936,7 @@ input[aria-invalid='true']:focus, input[aria-invalid='true']:focus-visible { out
 .pf-glyph { display: block; flex: none; }
 .pf-discordname { color: var(--fg); }
 /* badges: the heading, then a row of crosshair rings (BadgeIcon), each its tip on hover, focus or a tap; the rows wrap */
-.pf-badges { background: var(--bg2); border-radius: 10px; padding: 20px 24px; }
+.pf-badges { background: var(--bg2); border: var(--card-edge); border-radius: var(--card-radius); padding: 20px 24px; }
 .pf-badges > .pf-h { margin-bottom: 14px; }
 .pf-badge-list { display: flex; flex-wrap: wrap; gap: 14px 16px; margin: 0; padding: 0; list-style: none; }
 .pf-badge { position: relative; display: block; border-radius: 8px; cursor: default; -webkit-tap-highlight-color: transparent; }
@@ -1046,7 +1052,7 @@ a.pf-score:hover { color: var(--blue); }
 .pf-tmark { width: 56px; text-align: right; }
 .pf-held { color: var(--yellow); }
 /* loading: the page's cards, empty, at their usual heights */
-.pf-skel { background: var(--bg2); border-radius: 10px; }
+.pf-skel { background: var(--bg2); border: var(--card-edge); border-radius: var(--card-radius); }
 /* the cards' measured heights for a ranked player with no bio or socials, at 1440 and 390 */
 .pf-skel-head { height: 188px; }
 .pf-skel-bests { height: 425px; }
@@ -1189,7 +1195,7 @@ td.lb-date { color: var(--fg); }
 .lb-skel { display: grid; padding-top: 25px; }
 .lb-skel i { height: 40px; border-radius: 6px; }
 .lb-skel i:nth-of-type(odd) { background: var(--bg2); }
-.lb-panel { padding: 72px 0; background: var(--bg2); border-radius: 10px; }
+.lb-panel { padding: 72px 0; background: var(--bg2); border: var(--card-edge); border-radius: var(--card-radius); }
 .lb-empty { display: grid; justify-items: center; }
 /* An empty board is the page's whole answer: its label in ink and at the section labels' size, not a list's quiet row. */
 .lb-empty .state-empty { font-size: 16px; color: var(--fg); }
@@ -1204,7 +1210,7 @@ td.lb-date { color: var(--fg); }
 .ss { display: grid; gap: 16px; }
 .ss-top { display: flex; flex-wrap: wrap; align-items: baseline; justify-content: space-between; gap: 8px 24px; }
 .ss-top .lb-links { font-size: 14px; }
-.ss-month { padding: 20px 24px; background: var(--bg2); border-radius: 10px; }
+.ss-month { padding: 20px 24px; background: var(--bg2); border: var(--card-edge); border-radius: var(--card-radius); }
 .ss-h { margin: 0 0 12px; font-size: 18px; font-weight: 500; color: var(--hi); }
 /* A month's boards in two columns of label and places. Each board takes its column's two tracks
    (subgrid), so the labels of a column share one width, that of its longest label (`clusters 150
@@ -1236,7 +1242,7 @@ td.lb-date { color: var(--fg); }
 .dl-body { display: grid; grid-template-columns: minmax(0, 1fr) 304px; align-items: start; gap: 28px; }
 .dl-board { display: grid; min-width: 0; }
 .dl-side { position: sticky; top: 16px; display: grid; gap: 14px; }
-.dl-card { padding: 18px 20px; background: var(--bg2); border-radius: 10px; }
+.dl-card { padding: 18px 20px; background: var(--bg2); border: var(--card-edge); border-radius: var(--card-radius); }
 .dl-streak { display: flex; gap: 40px; }
 .dl-stat { display: grid; gap: 4px; }
 .dl-stat b { font-size: 26px; line-height: 1.1; font-weight: 500; color: var(--hi); font-variant-numeric: tabular-nums; }
@@ -1329,7 +1335,7 @@ td.lb-date { color: var(--fg); }
 .rms-code { width: 88px; letter-spacing: 0.12em; }
 .rms-code:focus, .rm-codefield:focus { outline: 1px solid var(--blue); }
 .rms-list { display: grid; gap: 4px; margin: 0; padding: 0; list-style: none; }
-.rms-row { display: grid; grid-template-columns: minmax(0, 1fr) 64px 72px auto; align-items: center; gap: 16px; padding: 10px 12px 10px 16px; background: var(--bg2); border-radius: 8px; }
+.rms-row { display: grid; grid-template-columns: minmax(0, 1fr) 64px 72px auto; align-items: center; gap: 16px; padding: 10px 12px 10px 16px; background: var(--bg2); border: var(--card-edge); border-radius: var(--card-radius); }
 .rms-set { color: var(--hi); }
 .rms-n { color: var(--fg); font-variant-numeric: tabular-nums; text-align: right; }
 .rms-phase { color: var(--dim); font-size: 14px; }
@@ -1349,7 +1355,7 @@ td.lb-date { color: var(--fg); }
 .rm-body { display: grid; grid-template-columns: minmax(0, 1fr) 360px; gap: 28px; align-items: start; }
 .rm-main { display: grid; gap: 18px; align-content: start; }
 .rm-settings { margin: 0; font-size: 17px; color: var(--hi); }
-.rm-picker { display: grid; gap: 10px; justify-items: start; padding: 16px; background: var(--bg2); border-radius: 8px; }
+.rm-picker { display: grid; gap: 10px; justify-items: start; padding: 16px; background: var(--bg2); border: var(--card-edge); border-radius: var(--card-radius); }
 .rm-picker .seg { background: var(--bg); }
 .rm-fixed { padding: 7px 14px; color: var(--fg); background: var(--bg); border-radius: 8px; white-space: nowrap; }
 .rm-codeform { display: flex; align-items: center; gap: 12px; width: 100%; }
@@ -1470,7 +1476,7 @@ td.lb-date { color: var(--fg); }
 .sp-banner-av { position: absolute; left: 12px; bottom: 10px; width: 20px; height: 20px; border-radius: 50%; background: var(--bg3); border: 2px solid var(--bg2); }
 .sp-banner-line { position: absolute; left: 40px; bottom: 16px; width: 56px; height: 6px; border-radius: 3px; background: var(--bg3); }
 .sp-packs { display: grid; grid-template-columns: repeat(3, minmax(0, 1fr)); gap: 12px; }
-.sp-pack { display: grid; justify-items: start; gap: 4px; padding: 18px; background: var(--bg2); border-radius: 10px; }
+.sp-pack { display: grid; justify-items: start; gap: 4px; padding: 18px; background: var(--bg2); border: var(--card-edge); border-radius: var(--card-radius); }
 .sp-pack-name { color: var(--fg); }
 .sp-pack-price { font-size: 24px; color: var(--hi); font-variant-numeric: tabular-nums; }
 .sp-pack-days { font-size: 13px; color: var(--dim); }
@@ -1505,7 +1511,7 @@ td.lb-date { color: var(--fg); }
 .cv-f input:focus, .cv-f select:focus { outline: 1px solid var(--blue); }
 .cv-num { display: flex; align-items: center; gap: 6px; }
 .cv-unit { color: var(--dim); font-size: 13px; }
-.cv-out { display: flex; flex-wrap: wrap; gap: 8px 48px; margin: 0 0 24px; padding: 18px 22px; background: var(--bg2); border-radius: 10px; }
+.cv-out { display: flex; flex-wrap: wrap; gap: 8px 48px; margin: 0 0 24px; padding: 18px 22px; background: var(--bg2); border: var(--card-edge); border-radius: var(--card-radius); }
 .cv-fig { display: flex; align-items: baseline; gap: 10px; }
 .cv-n { font-size: 40px; line-height: 1.1; color: var(--hi); font-variant-numeric: tabular-nums; }
 .cv-u { color: var(--dim); font-size: 14px; }
