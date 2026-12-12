@@ -22,6 +22,7 @@
     "supporter:revoke": "node scripts/supporter.mts revoke",
     "footprints": "node scripts/footprints.mts",
     "stills": "node scripts/stills.mts",
+    "clips": "node scripts/clips.mts",
     "look": "node scripts/look.mts",
     "probe": "playwright test -c playwright.probe.config.ts",
     "probe:compare": "node --disable-warning=MODULE_TYPELESS_PACKAGE_JSON perf/compare.mts"

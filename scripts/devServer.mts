@@ -1,4 +1,4 @@
-// The dev server that scripts/stills.mts and scripts/look.mts start on port 3100 (nothing else may be
+// The dev server that scripts/stills.mts, scripts/look.mts and scripts/clips.mts start on port 3100 (nothing else may be
 // listening there: not the browser suite, which uses the same port). Node runs this file as it is
 // (type stripping), so it imports no module of the app.
 

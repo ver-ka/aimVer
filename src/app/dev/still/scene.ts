@@ -36,8 +36,8 @@ const DEG_PER_COUNT = 0.022;
 /** Between two clicks: past the finder's anticipation window. */
 const CLICK_MS = 400;
 
-/** A Run or a FinderBlock: driven by mouse moves and clicks at run times. */
-interface Driven {
+/** A Run or a FinderBlock (or a recorder of a Run's input): driven by mouse moves and clicks at run times. */
+export interface Driven {
   readonly aim: Aim;
   move(t: number, dx: number, dy: number): void;
   down(t: number): boolean;
@@ -48,7 +48,7 @@ interface Driven {
  * `clicks` hits, turned onto with whole mouse counts as a player would, on the targets up in turn
  * (the first, then the second, ...); then a copy of the targets up (a drill moves and reuses its own).
  */
-function play(d: Driven, clicks: number): Target[] {
+export function stillPlay(d: Driven, clicks: number): Target[] {
   for (let k = 0; k < clicks; k++) {
     const up = d.targets();
     const t = up[k % up.length];
@@ -60,9 +60,17 @@ function play(d: Driven, clicks: number): Target[] {
   return d.targets().map((t) => ({ ...t }));
 }
 
-function run<D extends DrillId>(drill: D, params?: Partial<DrillParamsOf[D]>): Run {
+/** A drill's still run: seeded, not yet played. The hover clips (dev/clip) play on from these. */
+export function stillRun<D extends DrillId>(drill: D, params?: Partial<DrillParamsOf[D]>): Run {
   return new Run({ drill, seed: SEED, durationMs: RUN_MS, degPerCount: DEG_PER_COUNT, params });
 }
+
+/**
+ * How far into its run each drill's still is: hits (`stillPlay`), and for tracking, ms. Flicks' is the hit
+ * that brings its fourth outer target (its still adds the centre target from the run's start).
+ */
+export const STILL_HITS = { gridshot: 54, flicks: 7, precision: 24, clusters: 0 } as const;
+export const STILL_TRACKING_MS = 1200;
 
 const finderBlock = () => new FinderBlock(blockConfig(SEED, DEG_PER_COUNT));
 
@@ -72,37 +80,37 @@ export function stillScene(name: StillName): StillScene {
     // right, between the text and the rank, at 1440 and at 390 (an L of three, as one hit in, cannot
     // clear the text at 390 without the wall's edge running down the card's side).
     case 'gridshot':
-      return { targets: play(run('gridshot'), 54), aim: { yaw: -2.1, pitch: 0.5 }, fov: 20 };
+      return { targets: stillPlay(stillRun('gridshot'), STILL_HITS.gridshot), aim: { yaw: -2.1, pitch: 0.5 }, fov: 20 };
     // The drill's two places at once: the centre target, low on the right under the rank, and its
     // fourth outer target, a flick up and to the left. No closer: under fov 22 the back wall's left
     // edge runs down the card's left side at 390.
     case 'flicks':
-      return { targets: [...play(run('flicks'), 0), ...play(run('flicks'), 7)], aim: { yaw: 10.6, pitch: 5 }, fov: 22 };
+      return { targets: [...stillPlay(stillRun('flicks'), 0), ...stillPlay(stillRun('flicks'), STILL_HITS.flicks)], aim: { yaw: 10.6, pitch: 5 }, fov: 22 };
     // Twenty-four hits in, three of the six small targets stand apart in the middle of the arena: close
     // on them, so they read as small against the wall's grid (the other three are out of frame).
     case 'precision': {
-      const up = play(run('precision'), 24);
+      const up = stillPlay(stillRun('precision'), STILL_HITS.precision);
       return { targets: [up[0], up[4], up[5]], aim: { yaw: -2.8, pitch: -5.1 }, fov: 14 };
     }
     // 1.2 s in, close on the target, low on the right, with a pillar behind it (and the next wall's
     // edge past the card's right side).
     case 'tracking': {
-      const r = run('tracking');
-      r.advance(1200);
-      return { targets: play(r, 0), aim: { yaw: 25.7, pitch: -1.2 }, fov: 14 };
+      const r = stillRun('tracking');
+      r.advance(STILL_TRACKING_MS);
+      return { targets: stillPlay(r, 0), aim: { yaw: 25.7, pitch: -1.2 }, fov: 14 };
     }
     // The whole first wave.
     case 'clusters':
-      return { targets: play(run('clusters'), 0), aim: { yaw: 0.3, pitch: 3.2 }, fov: 28 };
+      return { targets: stillPlay(stillRun('clusters'), STILL_HITS.clusters), aim: { yaw: 0.3, pitch: 3.2 }, fov: 28 };
     // The centre target and one flick target: the fifth, larger than the centre, just to its left; both
     // right of the card's figures.
     case 'finder':
-      return { targets: [...play(finderBlock(), 0), ...play(finderBlock(), 9)], aim: { yaw: 6.7, pitch: 0.5 }, fov: 12 };
+      return { targets: [...stillPlay(finderBlock(), 0), ...stillPlay(finderBlock(), 9)], aim: { yaw: 6.7, pitch: 0.5 }, fov: 12 };
     // A preset of gridshot that is not the default: five live targets of radius 0.35, two hits in.
     // Square on the back wall and close enough that its outline is out of frame on both sides (at the
     // frame's edge it read as a stray border inside the card).
     case 'custom':
-      return { targets: play(run('gridshot', resolveParams('gridshot', { live: 5, radius: 0.35 })), 2), aim: { yaw: 0, pitch: 0.8 }, fov: 18 };
+      return { targets: stillPlay(stillRun('gridshot', resolveParams('gridshot', { live: 5, radius: 0.35 })), 2), aim: { yaw: 0, pitch: 0.8 }, fov: 18 };
   }
 }
 
