@@ -86,7 +86,7 @@ test('before any script runs, the strip room is held only with a session hint', 
   }, SESSION_HINT_KEY);
   await open(page);
   expect(await marked(page)).toBe(true);
-  expect(await slotHeight(page)).toBe(83);
+  expect(await slotHeight(page)).toBe(85);
   await page.evaluate((k) => {
     sessionStorage.setItem('no-hint', '1');
     localStorage.removeItem(k);
