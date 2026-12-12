@@ -9,6 +9,7 @@ import { reaching, timed } from '../account/supabase/map';
 import type { Backend, ProfileInitial } from '../account/backend';
 import { isBoard, type Board } from '../account/boards';
 import { HANDLE_RE } from '../account/handle';
+import type { NameColourId } from '../account/nameColours';
 import { UUID } from '../account/summary';
 import type { DrillId } from '../sim';
 
@@ -17,6 +18,8 @@ export interface OgData {
   country: string | null;
   /** The setup card's cm/360; null when the player has none or hides it. */
   cm360: number | null;
+  /** The player's name colour while they are a supporter (profile_page's), else null. */
+  nameColour: NameColourId | null;
   /** The player's verified all-time best on each board they are ranked on, with its rank. */
   bests: { board: Board; score: number; rank: number }[];
   /**
@@ -121,6 +124,7 @@ export async function loadOgData(handle: string): Promise<OgData | null> {
     handle: p.handle,
     country: p.country,
     cm360: p.setup?.cm360 ?? null,
+    nameColour: p.nameColour,
     bests: bests.data.map((b) => ({ board: b.board, score: b.score, rank: b.rank })),
     ...(liveReads ? { initial: { page: page.data, bests: bests.data } } : {}),
   };

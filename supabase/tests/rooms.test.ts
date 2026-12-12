@@ -1198,7 +1198,7 @@ describe('rooms', () => {
         const s = (await state(members[0], code))!;
         expect(Object.keys(s).sort()).toEqual(['code', 'host', 'id', 'locked', 'match', 'members', 'now', 'phase', 'public', 'results', 'round', 'settings'].sort());
         const m = (s.members as Json[])[0];
-        expect(Object.keys(m).sort()).toEqual(['avatar_url', 'handle', 'joined_at', 'ready_at', 'seen_at', 'user_id', 'watching']);
+        expect(Object.keys(m).sort()).toEqual(['avatar_url', 'handle', 'joined_at', 'name_colour', 'ready_at', 'seen_at', 'user_id', 'watching']);
         expect(Object.keys(s.round as Json).sort()).toEqual(['closed', 'config', 'deadline', 'go_at', 'match', 'roster', 'round', 'seed', 'twist']);
         const r = (s.results as Json[])[0];
         expect(Object.keys(r).sort()).toEqual(['accuracy', 'avatar_url', 'handle', 'hits', 'place', 'points', 'round', 'score', 'shots', 'status', 'user_id']);

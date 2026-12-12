@@ -46,6 +46,9 @@ export const SOUND_LABEL: Readonly<Record<SoundChoice, string>> = {
   'osu-clap': 'osu clap',
   'osu-tick': 'osu tick',
   'osu-break': 'osu break',
+  glass: 'glass',
+  arcade: 'arcade',
+  soft: 'soft',
   vice: 'vice',
   body: 'body',
   pop: 'pop',
@@ -57,6 +60,9 @@ export const SOUND_LABEL: Readonly<Record<SoundChoice, string>> = {
   ricochet: 'ricochet',
   off: 'off',
 };
+
+/** The small tag on a choice only a supporter can pick (the sound tab's group of supporter sounds, a supporter theme). */
+export const SUPPORTER_TAG = 'supporter';
 
 export const SLOT_LABEL: Readonly<Record<SoundSlot, string>> = {
   hit: 'hit sound',

@@ -11,8 +11,8 @@ import { drillColour, rankColour, splitFigure } from '../../og/parts';
 import { Frame as SharedFrame, OG_PAD, Wordmark } from '../../og/frame';
 import { CARD_CACHE, WORDMARK_CACHE } from '../../og/ice';
 
-// The share card of /u/<handle>: the handle and flag, cm/360 and the best-ranked boards, in the
-// app's One Dark colours and next/og's built-in font. A handle that is no shown player (malformed,
+// The share card of /u/<handle>: the handle (in a supporter's name colour, its dark value) and flag,
+// cm/360 and the best-ranked boards, in the app's One Dark colours and next/og's built-in font. A handle that is no shown player (malformed,
 // unknown, banned) gets the `aimVer` wordmark alone, never the text asked for.
 
 export const size = { width: 1200, height: 630 };
@@ -78,7 +78,7 @@ function Card({ m, flag }: { m: OgModel; flag: string | null }): ReactElement {
       </div>
       <div style={{ flex: 1, display: 'flex', flexDirection: 'column', justifyContent: 'center' }}>
         <div style={{ display: 'flex', alignItems: 'center' }}>
-          <div style={{ display: 'flex', color: theme.hi, fontSize: name, letterSpacing: -0.03 * name, lineHeight: 1.1 }}>{m.handle}</div>
+          <div style={{ display: 'flex', color: m.nameColour ?? theme.hi, fontSize: name, letterSpacing: -0.03 * name, lineHeight: 1.1 }}>{m.handle}</div>
           {m.country !== null &&
             (flag !== null ? (
               <img src={flag} alt={m.country} width={96} height={72} style={{ marginLeft: 40, borderRadius: 8 }} />

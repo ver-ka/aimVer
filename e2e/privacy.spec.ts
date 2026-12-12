@@ -14,10 +14,11 @@ test('the privacy page renders its sections', async ({ page }) => {
     'what is public',
     'email',
     'ranked-run checks',
+    'supporter',
     'hosting',
     'your controls',
   ]);
-  await expect(view).toContainText('last updated 2026-12-09');
+  await expect(view).toContainText('last updated 2026-12-11');
   // the daily's public data is its board rows; the streak and the calendar are private
   await expect(view.getByRole('listitem').filter({ hasText: 'your dailies' })).toHaveText(
     "your dailies: your best counted score on each day's daily board and your rank there.",
@@ -34,7 +35,11 @@ test('the privacy page renders its sections', async ({ page }) => {
   await expect(view).toContainText(
     "When a profile shows an avatar, your browser loads it from aimVer's storage at Supabase. To make the copy, your browser downloads your provider's picture once from your provider's image host.",
   );
-  await expect(view).toContainText('stored logs, avatar, and your login with Supabase Auth');
+  await expect(view).toContainText('stored logs, avatar, banner, and your login with Supabase Auth');
+  // a supporter's banner: kept while a supporter, gone 60 days after, or at once with the account
+  await expect(view).toContainText(
+    "Banners are stored while you're a supporter, deleted 60 days after your supporter time ends, or at once when you delete your account;",
+  );
   // a ban outlives the account: deleting a banned account keeps a hash of its sign-in identity
   await expect(view).toContainText(
     'If a banned account is deleted, aimVer keeps a one-way hash of its sign-in identity (the provider and your account id there), so that a new account with the same sign-in starts banned.',
@@ -45,6 +50,19 @@ test('the privacy page renders its sections', async ({ page }) => {
     "your ranked runs that count, with their scores, and the input logs of those that are stored, which anyone can replay. A run's mouse and game show only while your setup card is shown. The replay of a ranked run is public and carries its sensitivity (cm/360 and degrees per count), from which your dpi can be worked out;",
   );
   await expect(view).not.toContainText('mouse, dpi and game show only');
+  // supporter: payments on Stripe's page (no card data here), the grant records, kept without the account
+  // after deletion; the terms of sale on /supporter; being a supporter shows through the badge and colour
+  const supporter = view.locator('section').filter({ has: page.getByRole('heading', { name: 'supporter', exact: true }) });
+  await expect(supporter).toContainText("Supporter time can't be bought yet.");
+  await expect(supporter).toContainText("aimVer never sees or stores your card details.");
+  await expect(supporter).toContainText('For each grant of supporter time, aimVer keeps a record:');
+  await expect(supporter).toContainText('If you delete your account, the records stay, with your account removed from them');
+  await expect(supporter.getByRole('link', { name: 'terms of sale' })).toHaveAttribute('href', '/supporter#terms');
+  await expect(view.getByRole('listitem').filter({ hasText: 'the supporter badge' })).toHaveText(
+    'if you have been a supporter: the supporter badge, whose tier shows whether you have supported for 1, 6 or 24 months or more, and your name colour while your supporter time lasts;',
+  );
+  await expect(view).toContainText('and your data is not sold.');
+  await expect(view).not.toContainText('nothing is sold');
   expect(await view.innerText()).not.toContain('aimver');
   await expect(view.getByRole('link', { name: 'account' })).toHaveAttribute('href', '/account');
 });

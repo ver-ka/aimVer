@@ -1,5 +1,5 @@
 import type { BestRow, RecentRow, SeasonPodium } from '../../account/backend';
-import { badgeDef, type EarnedBadge } from '../../account/badges';
+import { badgeDef, badgeTitle, type EarnedBadge } from '../../account/badges';
 import { BOARD_LENGTHS, BOARDS, type Board } from '../../account/boards';
 import { isSeason, utcDay } from '../../account/periods';
 import type { SetupCard } from '../../account/profile';
@@ -154,12 +154,13 @@ export function profileSeasons(rows: readonly SeasonPodium[], userId: string): S
 /**
  * A badge's tooltip in three lines: its name, what it is for, when it was earned (`7-day streak`,
  * `ranked runs 7 days in a row`, `earned 2026-12-09`); a #1 names its boards (`on gridshot 30 s,
- * flicks 60 s`), the name above it saying the rest. One the launch backfill gave was stamped at launch, not when it was earned: `earned by
+ * flicks 60 s`), the name above it saying the rest; the supporter badge's name carries its tier's
+ * months (`supporter · 6+ months`, badgeTitle). One the launch backfill gave was stamped at launch, not when it was earned: `earned by
  * <launch day>`.
  */
 export function badgeLines(b: EarnedBadge): [name: string, about: string, when: string] {
   const about = b.id === 'first' && b.boards.length > 0 ? `on ${b.boards.map(boardName).join(', ')}` : badgeDef(b.id).about;
-  return [badgeDef(b.id).name, about, `earned ${b.backfill ? 'by ' : ''}${utcDay(b.at)}`];
+  return [badgeTitle(b.id, b.tier), about, `earned ${b.backfill ? 'by ' : ''}${utcDay(b.at)}`];
 }
 
 /** The tooltip on one line (`7-day streak · ranked runs 7 days in a row · earned 2026-12-09`). */

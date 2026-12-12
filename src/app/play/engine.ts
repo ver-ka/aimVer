@@ -11,9 +11,10 @@ import { createPointerLockInput, FakeInput, type InputSource, type LockResult } 
 import { arenaDrawn, createArena, drawInfo, type Arena, type ArenaDrawn, type DrawInfo } from '../../render/arena';
 import { mountCrosshair } from '../../render/crosshair';
 import { resolveDisplay, skyTone, type ResolvedDisplay } from '../../render/display';
-import { loadPerformance, saveLastRaw, type Settings } from '../../store';
+import { effectiveSounds, loadPerformance, saveLastRaw, type Settings } from '../../store';
 import { honoursTestMode, parseMode, type Mode } from './mode';
 import { getSettings } from '../components/useSettings';
+import { useSupporter } from '../components/useSupporter';
 import { liveSlot } from './live';
 
 // Shared by the single-drill and the playlist play pages: test mode, the engine's lifecycle, the
@@ -66,6 +67,8 @@ export interface Engine {
   running: Running | null;
   audio: AudioContext | null;
   sfx: Sfx | null;
+  /** Whether the player is a supporter (useSupporter): a supporter sound, in any slot, plays only then. */
+  supporter: boolean;
   starting: boolean;
   /** Bumped per run so late async work from an old run is ignored. */
   runId: number;
@@ -90,8 +93,8 @@ export function restoreSky(stage: HTMLElement | null, s: Settings): void {
   if (stage) stage.dataset.sky = skyTone(resolveDisplay(s.display).map.sky);
 }
 
-function applySound(sfx: Sfx, s: Settings): void {
-  sfx.apply(s.sound);
+function applySound(sfx: Sfx, s: Settings, supporter: boolean): void {
+  sfx.apply(effectiveSounds(s.sound, supporter));
 }
 
 /**
@@ -109,7 +112,7 @@ function makeSound(engineRef: RefObject<Engine | null>, e: Engine): void {
     .then((sfx) => {
       if (engineRef.current !== e) return;
       e.sfx = sfx;
-      applySound(sfx, getSettings());
+      applySound(sfx, getSettings(), e.supporter);
     })
     .catch(() => undefined); // sound stays off
 }
@@ -143,6 +146,17 @@ export function usePlayEngine(canvasRef: RefObject<HTMLCanvasElement | null>, mo
   const lastAbortAtRef = useRef(-Infinity);
   const [rawMissing, setRawMissing] = useState(false);
   const [ready, setReady] = useState(false);
+  const supporter = useSupporter();
+  /** The latest, for the engine made in the effect below. */
+  const supporterRef = useRef(supporter);
+  useEffect(() => {
+    supporterRef.current = supporter;
+    const e = engineRef.current;
+    if (!e) return;
+    e.supporter = supporter;
+    // Settled mid-page (the account answers after the engine is made): the next hit plays the right sound.
+    if (e.sfx && !e.running) applySound(e.sfx, getSettings(), supporter);
+  }, [supporter]);
 
   useEffect(() => {
     const el = canvasRef.current;
@@ -196,6 +210,7 @@ export function usePlayEngine(canvasRef: RefObject<HTMLCanvasElement | null>, mo
       },
       audio: null,
       sfx: null,
+      supporter: supporterRef.current,
       starting: false,
       runId: 0,
       frames: new FrameStats(),
@@ -270,7 +285,7 @@ export async function lockForRun(
   const locking = e.input.lock(lockEl);
   makeSound(engineRef, e);
   void e.audio?.resume();
-  if (e.sfx) applySound(e.sfx, settings);
+  if (e.sfx) applySound(e.sfx, settings, e.supporter);
 
   const lock = await locking;
   e.starting = false;

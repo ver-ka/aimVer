@@ -1,6 +1,6 @@
 // The server's store over Supabase, as the service role (the secret key): the service_role functions
 // of the migrations through rpc, the submissions table for an outcome, the private logs bucket, the
-// avatars bucket, and the auth admin API for a deletion.
+// avatars and banners buckets, and the auth admin API for a deletion.
 // Server only: it holds a client with the secret key, so nothing the browser loads may import it
 // (secret.test.ts checks).
 
@@ -8,6 +8,7 @@ import { createClient, isAuthRetryableFetchError, type SupabaseClient } from '@s
 import type { RunRow, SubmitResult } from '../account/backend';
 import type { Board } from '../account/boards';
 import { AVATAR_BUCKET, avatarOfPath, avatarPaths, storageAvatarPath, storageAvatarUrl } from '../account/avatarUpload';
+import { BANNER_BUCKET, bannerPath, bannerPaths, isBannerExt, type BannerExt } from '../account/bannerUpload';
 import { rowOfRun, seedOf } from '../account/supabase/map';
 import type { RoomStatus } from '../rooms/score';
 import type { RoundConfig, StoredRoomSettings } from '../rooms/settings';
@@ -29,7 +30,7 @@ const RUNS_PAGE = 1000;
 /** Ids in one `in` filter of a profiles read or write, so its URL stays short. */
 const IDS_BATCH = 100;
 const UUID = /^[0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12}$/;
-type Bucket = 'logs' | typeof AVATAR_BUCKET;
+type Bucket = 'logs' | typeof AVATAR_BUCKET | typeof BANNER_BUCKET;
 
 /** A database error as an Error, its code kept. */
 class DbError extends Error {
@@ -79,12 +80,20 @@ export class SupabaseServerStore implements ServerStore {
     return data.user?.id ?? null;
   }
 
-  async profileOf(userId: string): Promise<{ handle: string; banned: boolean; avatarHidden: boolean } | null> {
-    const q = this.db.from('profiles').select('handle, banned, avatar_hidden').eq('id', userId).maybeSingle();
+  /** A row whose flags or supporter time do not read is none: the cores refuse it rather than guess. */
+  async profileOf(userId: string): Promise<{ handle: string; banned: boolean; avatarHidden: boolean; bannerHidden: boolean; supporterUntil: string | null } | null> {
+    const q = this.db.from('profiles').select('handle, banned, avatar_hidden, banner_hidden, supporter_until').eq('id', userId).maybeSingle();
     const row = (await data('profileOf', q)) as Record<string, unknown> | null;
-    return row && typeof row.handle === 'string' && typeof row.banned === 'boolean' && typeof row.avatar_hidden === 'boolean'
-      ? { handle: row.handle, banned: row.banned, avatarHidden: row.avatar_hidden }
-      : null;
+    if (!row || typeof row.handle !== 'string' || typeof row.banned !== 'boolean' || typeof row.avatar_hidden !== 'boolean' || typeof row.banner_hidden !== 'boolean') return null;
+    const until = row.supporter_until === null ? null : typeof row.supporter_until === 'string' ? Date.parse(row.supporter_until) : NaN;
+    if (until !== null && !Number.isFinite(until)) return null;
+    return {
+      handle: row.handle,
+      banned: row.banned,
+      avatarHidden: row.avatar_hidden,
+      bannerHidden: row.banner_hidden,
+      supporterUntil: until === null ? null : new Date(until).toISOString(),
+    };
   }
 
   async mintAllowed(userId: string, board: Board, count: number): Promise<'ok' | 'too_fast' | 'no_user'> {
@@ -188,12 +197,14 @@ export class SupabaseServerStore implements ServerStore {
   }
 
   /**
-   * The player's avatar and every object under their folder of the logs bucket first (a
-   * log no run names included), then the auth user, whose rows go by cascade. An avatar or log
+   * The player's banner, their avatar and every object under their folder of the logs bucket first (a
+   * log no run names included), then the auth user, whose rows go by cascade. A banner, avatar or log
    * that is not removed stops it before the user goes, so the player can try again; one an upload
    * still on its way puts back after is an orphan for the cleanup (cleanup.ts).
    */
   async deleteUser(userId: string): Promise<boolean> {
+    const banners = bannerPaths(userId);
+    if ((await this.removeBanners(banners)).length !== banners.length) throw new DbError('deleteUser', '', 'a banner was not removed');
     const avatars = avatarPaths(userId);
     if ((await this.removeAvatars(avatars)).length !== avatars.length) throw new DbError('deleteUser', '', 'an avatar was not removed');
     const paths: string[] = [];
@@ -235,6 +246,11 @@ export class SupabaseServerStore implements ServerStore {
   /** As removeLogs, in the avatars bucket. */
   async removeAvatars(paths: readonly string[]): Promise<string[]> {
     return this.removeFrom(AVATAR_BUCKET, paths);
+  }
+
+  /** As removeLogs, in the banners bucket. */
+  async removeBanners(paths: readonly string[]): Promise<string[]> {
+    return this.removeFrom(BANNER_BUCKET, paths);
   }
 
   private async removeFrom(bucket: Bucket, paths: readonly string[]): Promise<string[]> {
@@ -325,6 +341,55 @@ export class SupabaseServerStore implements ServerStore {
     for (let i = 0; i < userIds.length; i += IDS_BATCH) {
       await data('clearAvatarUrls', this.db.from('profiles').update({ avatar_url: null }).in('id', userIds.slice(i, i + IDS_BATCH)));
     }
+  }
+
+  async claimBanner(userId: string, upload: boolean): Promise<'ok' | 'too_fast' | 'no_profile' | 'not_supporter'> {
+    const answer = await data('banner_claim', this.db.rpc('banner_claim', { p_user: userId, p_upload: upload }));
+    if (answer === 'ok' || answer === 'too_fast' || answer === 'no_profile' || answer === 'not_supporter') return answer;
+    throw new DbError('banner_claim', '', `unexpected answer ${JSON.stringify(answer)}`);
+  }
+
+  /** As `type` (the sniffed one), cached 300 s: a hidden or removed banner's file may be served from a cache that long after it goes. */
+  async putBanner(path: string, bytes: Uint8Array, type: string): Promise<boolean> {
+    const { error } = await this.db.storage.from(BANNER_BUCKET).upload(path, bytes, { upsert: true, contentType: type, cacheControl: '300' });
+    return error === null;
+  }
+
+  /** banner_at and banner_ext in one update: the database holds them set or cleared together. */
+  async stampBanner(userId: string, stamp: { at: number; ext: BannerExt } | null): Promise<boolean> {
+    const set = stamp === null ? { banner_at: null, banner_ext: null } : { banner_at: new Date(stamp.at).toISOString(), banner_ext: stamp.ext };
+    const rows = await data('stampBanner', this.db.from('profiles').update(set).eq('id', userId).select('id'));
+    return Array.isArray(rows) && rows.length > 0;
+  }
+
+  async clearBannerStamps(userIds: readonly string[]): Promise<void> {
+    for (let i = 0; i < userIds.length; i += IDS_BATCH) {
+      await data('clearBannerStamps', this.db.from('profiles').update({ banner_at: null, banner_ext: null }).in('id', userIds.slice(i, i + IDS_BATCH)));
+    }
+  }
+
+  /** In batches of IDS_BATCH; an id that is no UUID has none, nor a stamp whose format is off the list. */
+  async stampedBanners(userIds: readonly string[]): Promise<string[]> {
+    const ids = [...new Set(userIds.filter((id) => UUID.test(id)))];
+    const out: string[] = [];
+    for (let i = 0; i < ids.length; i += IDS_BATCH) {
+      const rows = await data('stampedBanners', this.db.from('profiles').select('id,banner_ext').in('id', ids.slice(i, i + IDS_BATCH)).not('banner_at', 'is', null));
+      if (!Array.isArray(rows)) throw new DbError('stampedBanners', '', 'an answer that is no list of profiles');
+      for (const r of rows as { id?: unknown; banner_ext?: unknown }[]) if (typeof r.id === 'string' && isBannerExt(r.banner_ext)) out.push(bannerPath(r.id, r.banner_ext));
+    }
+    return out;
+  }
+
+  async listBanners(prefix: string, cursor: string | null, limit: number): Promise<{ banners: { path: string; at: number }[]; next: string | null }> {
+    const { objects, next } = await this.listBucket(BANNER_BUCKET, prefix, cursor, limit);
+    return { banners: objects, next };
+  }
+
+  async lapsedBanners(before: number, limit: number): Promise<string[]> {
+    const rows = await data('banner_lapsed_owners', this.db.rpc('banner_lapsed_owners', { p_before: new Date(before).toISOString(), p_limit: limit }));
+    // An answer of another shape throws: never read as fewer players to clean.
+    if (!Array.isArray(rows) || !rows.every((id): id is string => typeof id === 'string')) throw new DbError('banner_lapsed_owners', '', 'an answer that is no list of ids');
+    return rows;
   }
 
   /**

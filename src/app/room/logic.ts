@@ -1,11 +1,23 @@
 // What the room pages render, from the room's state: pure, so it is tested here and the pages only draw it.
 
+import type { NameColourId } from '../../account/nameColours';
 import { formatScoreFigure } from '../../game/setup';
 import { PRESENT_MS, START_ANYWAY_MS } from '../../rooms/constants';
 import { matchWinners, standingsOf } from '../../rooms/score';
 import type { RoomMember, RoomRead, RoomResult, RoomRoundView, RoomState } from '../../rooms/state';
 
-export interface MemberRow { userId: string; handle: string; avatarUrl: string | null; host: boolean; ready: boolean; watching: boolean; online: boolean; me: boolean }
+export interface MemberRow {
+  userId: string;
+  handle: string;
+  avatarUrl: string | null;
+  /** The member's name colour while they are a supporter (room_state), else null. */
+  nameColour: NameColourId | null;
+  host: boolean;
+  ready: boolean;
+  watching: boolean;
+  online: boolean;
+  me: boolean;
+}
 
 /**
  * Present (the online dot, the start rule, `next round`): in presence while the bus is up, or seen
@@ -25,6 +37,7 @@ export function memberRows(state: RoomState, me: string, online: ReadonlySet<str
       userId: m.userId,
       handle: m.handle,
       avatarUrl: m.avatarUrl,
+      nameColour: m.nameColour,
       host: m.userId === state.host,
       ready: m.readyAt !== null,
       watching: m.watching,

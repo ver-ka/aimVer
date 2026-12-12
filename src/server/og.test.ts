@@ -32,6 +32,14 @@ describe('loadOgData without keys', () => {
     expect(grid30.rank).toBeLessThanOrEqual(3);
   });
 
+  it("a supporter's name colour while active; a lapsed supporter's or a non-supporter's stored pick is none", async () => {
+    const colour = (p: (typeof state.profiles)[number]) => loadOgData(p.handle).then((d) => d!.nameColour);
+    const active = state.profiles.find((p) => p.nameColour === 'teal')!;
+    expect(await colour(active)).toBe('teal');
+    for (const id of ['rose', 'gold'] as const) expect(await colour(state.profiles.find((p) => p.nameColour === id)!)).toBeNull();
+    expect((await loadOgData('demo'))!.nameColour).toBeNull();
+  });
+
   it('a hidden setup card gives no cm/360', async () => {
     const d = await loadOgData('quiet');
     expect(d).not.toBeNull();
@@ -111,10 +119,11 @@ describe('loadOgData with the publishable key', () => {
       cm360: 34,
       bests: [{ board: { drill: 'gridshot', durationMs: 30000 }, score: 9100, rank: 12 }],
     });
-    // profile_page's banner keys are ignored: nothing of a banner is read, carried or fetched.
+    // The share card carries no banner. The profile's first paint takes profile_page's `banner` only as
+    // this player's banner path (so an old value, `custom`, is none), and never the old banner_file.
     expect(got).not.toHaveProperty('banner');
     expect(got?.initial).not.toHaveProperty('customUrl');
-    expect(got?.initial?.page.profile).not.toHaveProperty('banner');
+    expect(got?.initial?.page.profile.banner).toBeNull();
     expect(got?.initial?.page.profile).not.toHaveProperty('bannerFile');
     // The profile page's first paint: the same reads, as the browser maps them.
     expect(got?.initial?.page.profile).toMatchObject({ id: ID, handle: 'me_1', country: 'se' });
@@ -124,6 +133,18 @@ describe('loadOgData with the publishable key', () => {
       ['/rest/v1/rpc/profile_bests', { p_user: ID }],
     ]);
     for (const s of sent) expect(s.headers.get('apikey')).toBe(KEY);
+  });
+
+  it("the name colour as profile_page gives it: only with supporter, only one of the list", async () => {
+    for (const [page, want] of [
+      [{ ...PAGE, supporter: true, name_colour: 'teal' }, 'teal'],
+      [{ ...PAGE, supporter: false, name_colour: 'teal' }, null],
+      [{ ...PAGE, supporter: true, name_colour: 'red' }, null],
+      [PAGE, null],
+    ] as const) {
+      network((path) => ({ status: 200, body: path.endsWith('/profile_page') ? page : [BEST] }));
+      expect((await loadOgData('me_1'))?.nameColour).toBe(want);
+    }
   });
 
   it('an unknown player is null; a failed read throws, never taken as unknown', async () => {

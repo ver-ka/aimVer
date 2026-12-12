@@ -5,12 +5,16 @@ import {
   LIGHT_THEME_KEY,
   MODE_KEY,
   MODE_SCRIPT,
+  DARK_THEMES,
+  LIGHT_THEMES,
   nextMode,
   parseDarkTheme,
   parseLightTheme,
   parseMode,
   shownTheme,
   subscribeMode,
+  SUPPORTER_HINT_KEY,
+  SUPPORTER_THEMES,
   themeAttr,
 } from './mode';
 
@@ -52,11 +56,32 @@ describe('themes', () => {
   });
 
   it('shows the light pick on light and the dark pick on dark', () => {
-    expect(shownTheme(true, 'ember', 'paper')).toBe('paper');
-    expect(shownTheme(false, 'ember', 'paper')).toBe('ember');
+    expect(shownTheme(true, 'ember', 'paper', false)).toBe('paper');
+    expect(shownTheme(false, 'ember', 'paper', false)).toBe('ember');
     expect(themeAttr('ice')).toBeNull();
     expect(themeAttr('frost')).toBeNull();
     expect(themeAttr('moss')).toBe('moss');
+  });
+
+  it('the supporter themes, nebula (dark) and sand (light), close each side', () => {
+    expect(SUPPORTER_THEMES).toEqual(['nebula', 'sand']);
+    expect(DARK_THEMES.at(-1)).toBe('nebula');
+    expect(LIGHT_THEMES.at(-1)).toBe('sand');
+    expect(parseDarkTheme('nebula')).toBe('nebula');
+    expect(parseLightTheme('sand')).toBe('sand');
+    expect(parseLightTheme('nebula')).toBe('frost');
+    expect(themeAttr('nebula')).toBe('nebula');
+    expect(SUPPORTER_HINT_KEY).toBe('aimver.supporter.v1');
+  });
+
+  it("a supporter theme shows only for a supporter; anyone else sees that side's default", () => {
+    expect(shownTheme(false, 'nebula', 'frost', false)).toBe('ice');
+    expect(shownTheme(false, 'nebula', 'frost', true)).toBe('nebula');
+    expect(shownTheme(true, 'ice', 'sand', false)).toBe('frost');
+    expect(shownTheme(true, 'ice', 'sand', true)).toBe('sand');
+    // the other side's supporter pick does not matter
+    expect(shownTheme(true, 'nebula', 'paper', false)).toBe('paper');
+    expect(shownTheme(false, 'moss', 'sand', false)).toBe('moss');
   });
 
   /** Runs the pre-paint script over a stored mode and picks and the system's preference; answers the marks it leaves on <html>. */
@@ -89,6 +114,26 @@ describe('themes', () => {
     expect(attrs['data-theme']).toBe(wantTheme);
   });
 
+  it.each([
+    ['dark', 'nebula', NONE, '1', NONE, 'nebula'],
+    ['dark', 'nebula', NONE, '0', NONE, NONE],
+    ['dark', 'nebula', NONE, NONE, NONE, NONE],
+    ['light', NONE, 'sand', '1', 'light', 'sand'],
+    ['light', NONE, 'sand', '0', 'light', NONE],
+    ['light', NONE, 'sand', 'yes', 'light', NONE],
+    // the hint opens the supporter themes only: the others mark as before
+    ['dark', 'moss', NONE, '0', NONE, 'moss'],
+    ['light', 'nebula', 'mint', '1', 'light', 'mint'],
+  ] as const)('the pre-paint script marks a supporter theme only under the supporter hint: mode %s, dark %s, light %s, hint %s', (mode, dark, light, hint, wantMode, wantTheme) => {
+    const stored: Record<string, string> = { [MODE_KEY]: mode };
+    if (dark) stored[DARK_THEME_KEY] = dark;
+    if (light) stored[LIGHT_THEME_KEY] = light;
+    if (hint) stored[SUPPORTER_HINT_KEY] = hint;
+    const attrs = prePaint(stored, false);
+    expect(attrs['data-mode']).toBe(wantMode);
+    expect(attrs['data-theme']).toBe(wantTheme);
+  });
+
   it('the pre-paint script marks nothing, and does not throw, when storage throws', () => {
     const attrs = prePaint({}, true, () => {
       throw new Error('denied');
@@ -97,7 +142,7 @@ describe('themes', () => {
   });
 
   it('the pre-paint script embeds only the listed names', () => {
-    for (const k of [MODE_KEY, DARK_THEME_KEY, LIGHT_THEME_KEY]) expect(MODE_SCRIPT).toContain(JSON.stringify(k));
+    for (const k of [MODE_KEY, DARK_THEME_KEY, LIGHT_THEME_KEY, SUPPORTER_HINT_KEY]) expect(MODE_SCRIPT).toContain(JSON.stringify(k));
     expect(MODE_SCRIPT).not.toContain('neon');
   });
 });
@@ -270,6 +315,66 @@ describe('theme picks', () => {
     t.storage(DARK_THEME_KEY);
     expect(m.readDarkTheme()).toBe('moss');
     expect(t.attrs.get('data-theme')).toBe('moss');
+    off();
+  });
+
+  it('applyMode shows a stored supporter theme only under the hint, and never rewrites the pick', async () => {
+    const m = await fresh();
+    const t = stub({ [DARK_THEME_KEY]: 'nebula', [LIGHT_THEME_KEY]: 'sand', [SUPPORTER_HINT_KEY]: '1' });
+    m.applyMode('dark');
+    expect(t.attrs.get('data-theme')).toBe('nebula');
+    m.applyMode('light');
+    expect(t.attrs.get('data-theme')).toBe('sand');
+    t.items.set(SUPPORTER_HINT_KEY, '0');
+    m.applyMode('light');
+    expect(t.attrs.get('data-mode')).toBe('light');
+    expect(t.attrs.has('data-theme')).toBe(false);
+    m.applyMode('dark');
+    expect(t.attrs.has('data-theme')).toBe(false);
+    t.items.delete(SUPPORTER_HINT_KEY);
+    m.applyMode('dark');
+    expect(t.attrs.has('data-theme')).toBe(false);
+    // the picks are kept, and come back with the hint
+    expect(t.items.get(DARK_THEME_KEY)).toBe('nebula');
+    expect(t.items.get(LIGHT_THEME_KEY)).toBe('sand');
+    expect(m.readDarkTheme()).toBe('nebula');
+    t.items.set(SUPPORTER_HINT_KEY, '1');
+    m.applyMode('dark');
+    expect(t.attrs.get('data-theme')).toBe('nebula');
+  });
+
+  it('refreshMode re-applies after the supporter status settles, and notifies', async () => {
+    const m = await fresh();
+    const t = stub({ [MODE_KEY]: 'dark', [DARK_THEME_KEY]: 'nebula' });
+    const seen = vi.fn();
+    const off = m.subscribeMode(seen);
+    m.applyMode('dark');
+    expect(t.attrs.has('data-theme')).toBe(false);
+    // the account answers: a supporter (useSupporter writes the hint)
+    t.items.set(SUPPORTER_HINT_KEY, '1');
+    m.refreshMode();
+    expect(t.attrs.get('data-theme')).toBe('nebula');
+    expect(seen).toHaveBeenCalledTimes(1);
+    // then not (lapsed or signed out): useSupporter removes the hint
+    t.items.delete(SUPPORTER_HINT_KEY);
+    m.refreshMode();
+    expect(t.attrs.has('data-theme')).toBe(false);
+    expect(seen).toHaveBeenCalledTimes(2);
+    expect(t.items.get(DARK_THEME_KEY)).toBe('nebula');
+    off();
+  });
+
+  it("another tab's write of the supporter hint re-applies and notifies", async () => {
+    const m = await fresh();
+    const t = stub({ [MODE_KEY]: 'dark', [DARK_THEME_KEY]: 'nebula', [SUPPORTER_HINT_KEY]: '1' });
+    const seen = vi.fn();
+    const off = m.subscribeMode(seen);
+    m.applyMode('dark');
+    expect(t.attrs.get('data-theme')).toBe('nebula');
+    t.items.delete(SUPPORTER_HINT_KEY); // that tab signed out: its useSupporter removed the hint
+    t.storage(SUPPORTER_HINT_KEY);
+    expect(t.attrs.has('data-theme')).toBe(false);
+    expect(seen).toHaveBeenCalledTimes(1);
     off();
   });
 

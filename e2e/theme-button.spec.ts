@@ -1,11 +1,13 @@
 import { expect, test, type Page } from '@playwright/test';
-import { DARK_THEME_KEY, DARK_THEMES, LIGHT_THEMES, MODE_KEY, themeLabel } from '../src/app/mode';
+import { DARK_THEME_KEY, DARK_THEMES, LIGHT_THEMES, MODE_KEY, isSupporterTheme, themeLabel, type Theme } from '../src/app/mode';
 import { noSentences, withoutDevIndicator } from './helpers';
 
 // The footer's palette button (ThemeButton.tsx): the theme on screen by name, and a panel of every theme
 // that switches the page at once, the mode with it.
 
 const ALL = [...DARK_THEMES, ...LIGHT_THEMES];
+/** An option's text: its name, and the supporter themes' tag. */
+const optionText = (t: Theme) => (isSupporterTheme(t) ? `${themeLabel(t)} supporter` : themeLabel(t));
 
 const button = (page: Page) => page.getByTestId('footer-theme');
 const panel = (page: Page) => page.getByTestId('theme-pop');
@@ -33,7 +35,7 @@ test('the footer palette button shows the theme and picks one', async ({ page })
   const options = panel(page).locator('.theme-opt');
   await expect(options).toHaveCount(ALL.length);
   expect(await options.evaluateAll((els) => els.map((e) => e.getAttribute('data-testid')))).toEqual(ALL.map((t) => `theme-pop-${t}`));
-  await expect(options).toHaveText(ALL.map(themeLabel));
+  await expect(options).toHaveText(ALL.map(optionText));
   await expect(panel(page).getByRole('group', { name: 'dark', exact: true }).locator('.theme-opt')).toHaveCount(DARK_THEMES.length);
   await expect(panel(page).getByRole('group', { name: 'light', exact: true }).locator('.theme-opt')).toHaveCount(LIGHT_THEMES.length);
   for (const t of ALL) await expect(page.getByTestId(`theme-pop-${t}`).locator('.theme-strip > i')).toHaveCount(6);

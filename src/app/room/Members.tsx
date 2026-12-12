@@ -5,9 +5,10 @@ import type { Reaction } from '../../rooms/live';
 import { Avatar } from '../components/Avatar';
 import { Button, IconButton } from '../components/Button';
 import { CrossIcon, CrownIcon } from '../components/icons';
+import { nameClass, nameColourStyle } from '../components/nameColour';
 import type { MemberRow } from './logic';
 
-// The room's members (memberRows): avatar, handle, the host's crown, ready / not ready / watching (not
+// The room's members (memberRows): avatar, handle (in the member's name colour while a supporter), the host's crown, ready / not ready / watching (not
 // on the results view, where ready means nothing), the online dot, and a reaction bubble beside the row
 // while it shows. The host gets `make host` and `kick` on the others' rows, a gap apart. A kick is final
 // for the room, so it asks first (owner, 2026-12-09): the first click arms that row, its control becoming
@@ -66,7 +67,7 @@ export function Members({ rows, reactions, muted, controls, states = true, pendi
             <span className={m.online ? 'rm-dot on' : 'rm-dot'} role="img" aria-label={m.online ? 'online' : 'away'} />
             <Avatar handle={m.handle} url={m.avatarUrl} size={28} />
             <span className="rm-who">
-              <span className="rm-handle" data-player>
+              <span className={`rm-handle ${nameClass(m.nameColour)}`.trim()} style={nameColourStyle(m.nameColour)} data-player>
                 {m.handle}
               </span>
               {m.host && (

@@ -1,7 +1,7 @@
 import { DEFAULT_SETTINGS, type Settings, type SoundSlot } from '../store/settings';
-import { PUBLIC_GAINS } from './gains';
-import { PUBLIC_FILES, type LocalManifest, type LocalSoundId, type SoundChoice, type SoundId } from './library';
-import { SYNTHS, type SynthSoundId } from './synths';
+import { PUBLIC_GAINS, SUPPORTER_GAINS } from './gains';
+import { PUBLIC_FILES, isSupporterSound, type LocalManifest, type LocalSoundId, type SoundChoice, type SoundId, type SupporterSoundId } from './library';
+import { SUPPORTER_SYNTHS, SYNTHS, type SynthSoundId } from './synths';
 
 export type SfxName = 'hit' | 'move' | 'confirm' | 'back';
 export type SoundEvent = 'hit' | 'miss' | 'track';
@@ -14,8 +14,11 @@ export interface RunSound {
 export interface Sfx extends RunSound {
   /** 'hit' fires the hit event; the others play their UI sound. */
   play(name: SfxName): void;
-  /** Plays the slot's chosen sound once, at its level (after its file arrives, if it is still loading). */
-  preview(slot: SoundSlot): void;
+  /**
+   * Plays the slot's chosen sound once, or `choice` in its place (a sound tried, not picked), at the
+   * slot's level (after its file arrives, if it is still loading).
+   */
+  preview(slot: SoundSlot, choice?: SoundChoice): void;
   /** Takes the choices, levels, volume and mute from the settings (copied, not kept). */
   apply(sound: Settings['sound']): void;
   /** The local sounds whose files loaded. */
@@ -53,11 +56,13 @@ export function gainFor(volume: number, muted: boolean): number {
  */
 const rendered = new Map<string, Float32Array>();
 
-function synthSamples(id: SynthSoundId, rate: number): Float32Array {
+type SynthId = SynthSoundId | SupporterSoundId;
+
+function synthSamples(id: SynthId, rate: number): Float32Array {
   const key = `${id}@${rate}`;
   let samples = rendered.get(key);
   if (samples === undefined) {
-    samples = SYNTHS[id](rate);
+    samples = isSupporterSound(id) ? SUPPORTER_SYNTHS[id](rate) : SYNTHS[id](rate);
     rendered.set(key, samples);
   }
   return samples;
@@ -119,9 +124,9 @@ interface Sample {
 /**
  * `opts.ui` names the UI sounds fetched from /sfx (default all; any other, or one that fails, is
  * synthesized). The public files and each `opts.local` file are fetched too, in the background.
- * The Sfx is ready at once: the sounds made in code are already buffers (rendered once per sample
- * rate), and so are stand-ins for 'tone' and the UI sounds, so playing any sound only starts a
- * buffer source. A file's sound joins when it decodes. One that fails stays unavailable, except
+ * The Sfx is ready at once: the sounds made in code (the public synths, and the supporter sounds
+ * glass, arcade and soft) are already buffers (rendered once per sample rate), and so are stand-ins
+ * for 'tone' and the UI sounds, so playing any sound only starts a buffer source. A file's sound joins when it decodes. One that fails stays unavailable, except
  * 'tone', which keeps its stand-in.
  */
 export async function createSfx(
@@ -148,6 +153,11 @@ export async function createSfx(
   const samples = new Map<SoundId, Sample>();
   for (const id of Object.keys(SYNTHS) as SynthSoundId[]) {
     samples.set(id, { buffer: toBuffer(ctx, synthSamples(id, ctx.sampleRate)), gain: PUBLIC_GAINS[id] });
+  }
+  // The supporter sounds (glass, arcade, soft): made in code like the public synths. Whether a player
+  // may hear one is decided before apply() (effectiveSound), so here they are like any other sound.
+  for (const id of Object.keys(SUPPORTER_SYNTHS) as SupporterSoundId[]) {
+    samples.set(id, { buffer: toBuffer(ctx, synthSamples(id, ctx.sampleRate)), gain: SUPPORTER_GAINS[id] });
   }
   samples.set('tone', { buffer: synthesize(ctx, HIT), gain: 1 });
   const local: LocalSoundId[] = [];
@@ -209,8 +219,8 @@ export async function createSfx(
     src.start();
   }
 
-  function playSlot(slot: SoundSlot): void {
-    const id = resolveChoice(slot, choices[slot], has);
+  function playSlot(slot: SoundSlot, choice: SoundChoice = choices[slot]): void {
+    const id = resolveChoice(slot, choice, has);
     if (id !== null) start(slot, id, levels[slot]);
   }
 
@@ -241,11 +251,10 @@ export async function createSfx(
       src.connect(out);
       src.start();
     },
-    preview(slot) {
+    preview(slot, choice = choices[slot]) {
       // A preview of a file sound still loading waits for it; a run's fire() never does.
-      const choice = choices[slot];
-      if (!settled && choice !== 'off' && !has(choice)) void loaded.then(() => playSlot(slot));
-      else playSlot(slot);
+      if (!settled && choice !== 'off' && !has(choice)) void loaded.then(() => playSlot(slot, choice));
+      else playSlot(slot, choice);
     },
     apply(sound) {
       choices = { hit: sound.hit, kill: sound.kill, miss: sound.miss, track: sound.track };

@@ -19,8 +19,8 @@ vi.mock('next/link', async () => {
 
 const { BoardTable } = await import('./BoardTable');
 
-function row(rank: number, badge: BoardRow['badge'] = null): BoardRow {
-  return { rank, userId: `u${rank}`, handle: `p${rank}`, avatarUrl: null, country: null, runId: `r${rank}`, score: 1000 - rank, accuracy: 0.9, cm360: 34, at: '2026-12-01T10:00:00.000Z', hasLog: true, badge };
+function row(rank: number, badge: BoardRow['badge'] = null, badgeTier: BoardRow['badgeTier'] = null): BoardRow {
+  return { rank, userId: `u${rank}`, handle: `p${rank}`, avatarUrl: null, country: null, runId: `r${rank}`, score: 1000 - rank, accuracy: 0.9, cm360: 34, at: '2026-12-01T10:00:00.000Z', hasLog: true, badge, nameColour: null, badgeTier };
 }
 
 function table(rs: BoardRow[], own: { row: BoardRow; total: number } | null = null): HTMLElement {
@@ -65,6 +65,20 @@ describe('the board table', () => {
       expect(b.querySelectorAll('.bdg.bdg-small')).toHaveLength(1);
       expect(b.querySelectorAll('svg')).toHaveLength(1);
     }
+  });
+});
+
+describe('the board table, supporter badges', () => {
+  it('a supporter row draws its tier: as many rings as the tier, its tip naming the months', () => {
+    const el = table([row(1, 'supporter', 1), row(2, 'supporter', 2), row(3, 'supporter', 3), row(4, 'beta')]);
+    const badges = [...el.querySelectorAll('[data-testid=lb-badge]')];
+    expect(badges.map((b) => [b.getAttribute('data-badge'), b.getAttribute('aria-label'), b.querySelector('.bdg')!.getAttribute('data-tier'), b.querySelectorAll('.bdg-ring').length])).toEqual([
+      ['supporter', 'supporter badge', '1', 1],
+      ['supporter', 'supporter badge', '2', 2],
+      ['supporter', 'supporter badge', '3', 3],
+      ['beta', 'beta tester badge', null, 1],
+    ]);
+    expect(badges.map((b) => b.querySelector('.lb-tip-name')!.textContent)).toEqual(['supporter · 1+ months', 'supporter · 6+ months', 'supporter · 24+ months', 'beta tester']);
   });
 });
 

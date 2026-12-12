@@ -37,7 +37,7 @@ const ID = '00000000-0000-4000-8000-000000000001';
 const best: BestRow = { board: { drill: 'gridshot', durationMs: 30000 }, rank: 3, total: 40, runId: '00000000-0000-4000-8000-000000000002', score: 8750, accuracy: 0.9, cm360: 34, at: '2026-12-01T00:00:00.000Z', hasLog: false };
 const initial: ProfileInitial = {
   page: {
-    profile: { id: ID, handle: 'demo', avatarUrl: null, bio: '', country: null, socials: {}, setup: null, finder: null, createdAt: '2025-10-21T00:00:00.000Z' },
+    profile: { id: ID, handle: 'demo', avatarUrl: null, bio: '', country: null, socials: {}, setup: null, finder: null, createdAt: '2025-10-21T00:00:00.000Z', supporter: false, supporterTier: 0, nameColour: null, banner: null },
     runs: 30,
     playedMs: 1_000_000,
     drills: 5,

@@ -225,14 +225,16 @@ async function recordStarts(page: Page): Promise<() => Promise<number[]>> {
 /** This machine has a real local manifest: unless a test wants one, there is none. */
 const noLocal = (page: Page) => page.route('**/sfx/local/manifest.json', (r) => r.fulfill({ status: 404 }));
 
-const SOUND_OPTIONS = ['thock', 'tone', 'click', 'snap', 'blop', 'punch', 'chime', 'boom', 'zip', 'osu hit', 'osu clap', 'osu tick', 'osu break', 'off'];
+// the free sounds and off, then the supporter group's (their own tests are in supporter.spec.ts)
+const SOUND_OPTIONS = ['thock', 'tone', 'click', 'snap', 'blop', 'punch', 'chime', 'boom', 'zip', 'osu hit', 'osu clap', 'osu tick', 'osu break', 'off', 'glass', 'arcade', 'soft'];
 
-test('each sound slot lists the public sounds and off, previews a choice once and keeps it across a reload', async ({ page }) => {
+test('each sound slot lists the public sounds, off and the supporter group, previews a choice once and keeps it across a reload', async ({ page }) => {
   await noLocal(page);
   const starts = await recordStarts(page);
   await page.goto('/settings?tab=sound');
   for (const slot of ['hit', 'kill', 'miss', 'track']) {
     await expect(page.getByTestId(`choice-${slot}`).locator('option')).toHaveText(SOUND_OPTIONS);
+    await expect(page.getByTestId(`supporter-${slot}`)).toHaveAttribute('label', 'supporter');
   }
   await expect(page.getByTestId('choice-hit')).toHaveValue('thock');
   await expect(page.getByTestId('choice-kill')).toHaveValue('off');
@@ -300,8 +302,8 @@ test('in development, a local manifest adds a local group, and its sound plays',
   await page.route('**/sfx/local/vice.ogg', (r) => r.fulfill({ body: bytes, contentType: 'audio/ogg' }));
   const starts = await recordStarts(page);
   await page.goto('/settings?tab=sound');
-  const group = page.getByTestId('choice-hit').locator('optgroup');
-  await expect(group).toHaveAttribute('label', 'local');
+  const group = page.getByTestId('choice-hit').locator('optgroup[label="local"]');
+  await expect(group).toHaveCount(1);
   await expect(group.locator('option')).toHaveText(['vice']);
   await page.getByTestId('choice-hit').selectOption('vice');
   await expect.poll(starts).toHaveLength(1);

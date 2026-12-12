@@ -4,7 +4,7 @@ import type { RunSummary } from '../../store';
 import type { Res } from '../backend';
 import { badgesDue, rankAwards, ruleRunOf } from '../badgeRules';
 import { BOARDS, type Board } from '../boards';
-import { awardAll, awardFor, awardRanksAt, banPlayer, hideRun, liveBadges } from './badges';
+import { awardAll, awardFor, awardRanksAt, banPlayer, grantFakeSupporter, hideRun, liveBadges } from './badges';
 import { FakeBackend } from './backend';
 import { FAKE_STATE_KEY } from '../client';
 import { FIXTURE_NOW, fixtureState } from './fixtures';
@@ -18,6 +18,22 @@ const AFTER_BETA = '2027-02-01T00:00:00.000Z';
 
 let ids = 0;
 const uid = () => `00000000-0000-4000-8000-${String(++ids).padStart(12, '0')}`;
+
+const emptyProfile = (id: string, handle: string): FakeState['profiles'][number] => ({
+  id,
+  handle,
+  avatarUrl: null,
+  bio: '',
+  country: null,
+  socials: {},
+  setup: null,
+  finder: null,
+  createdAt: '2026-11-01T00:00:00.000Z',
+  showSetup: true,
+  showFinder: true,
+  handleChangedAt: null,
+  banned: false,
+});
 
 function runOf(userId: string, board: Board, over: Partial<RunSummary> = {}, flags: Partial<FakeRun> = {}): FakeRun {
   const summary: RunSummary = {
@@ -220,5 +236,33 @@ describe('fake badges', () => {
     // January has not ended: ps[4] holds first, no podium.
     expect(Object.keys(held(after, ps[4]))).toEqual(['first']);
     expect(podiums(awardRanksAt(s, Date.parse('2027-02-01T00:00:00.000Z')))).toEqual([...[0, 1, 2].map((i) => [ps[i], [dec[i].summary.id]]), [ps[4], [jan.summary.id]]].sort());
+  });
+
+  it('grantFakeSupporter stacks time from the end or from now, adds months, and gives the badge at 1 month to a player who is not banned', () => {
+    const [a, b, ghost] = [uid(), uid(), uid()];
+    const profile = (id: string, handle: string, banned = false) => ({ ...emptyProfile(id, handle), banned });
+    const base: FakeState = { ...emptyState(), skewMs: NOW - Date.now(), profiles: [profile(a, 'grant_a'), profile(b, 'grant_b', true)] };
+    const DAY = 86_400_000;
+    const at = (s: FakeState, id: string) => Date.parse(s.profiles.find((p) => p.id === id)!.supporterUntil!);
+    const near = (got: number, want: number) => expect(Math.abs(got - want)).toBeLessThan(5000);
+
+    // A 0 month comp: time, no badge.
+    let s = grantFakeSupporter(base, a, 7, 0);
+    near(at(s, a), NOW + 7 * DAY);
+    expect(s.profiles.find((p) => p.id === a)!.supporterMonths).toBe(0);
+    expect(s.badges ?? []).toEqual([]);
+    // A month more stacks from the end, and gives the badge once.
+    s = grantFakeSupporter(grantFakeSupporter(s, a, 30, 1), a, 30, 1);
+    near(at(s, a), NOW + 67 * DAY);
+    expect(s.profiles.find((p) => p.id === a)!.supporterMonths).toBe(2);
+    expect((s.badges ?? []).filter((x) => x.userId === a).map((x) => x.badge)).toEqual(['supporter']);
+    // Lapsed: the next grant starts from now.
+    s = { ...s, profiles: s.profiles.map((p) => (p.id === a ? { ...p, supporterUntil: new Date(NOW - 5 * DAY).toISOString() } : p)) };
+    near(at(grantFakeSupporter(s, a, 30, 1), a), NOW + 30 * DAY);
+    // Banned: the time, no badge. No profile: nothing.
+    s = grantFakeSupporter(s, b, 30, 1);
+    near(at(s, b), NOW + 30 * DAY);
+    expect((s.badges ?? []).filter((x) => x.userId === b)).toEqual([]);
+    expect(grantFakeSupporter(s, ghost, 30, 1)).toBe(s);
   });
 });

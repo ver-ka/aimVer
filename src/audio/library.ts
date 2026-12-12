@@ -1,16 +1,23 @@
 // The hit, kill and miss sounds a player can pick. No imports, so scripts/sfx.mts can read it too.
-// Public ids ship with the app; local ids are other games' sounds, made on the owner's machine by
-// scripts/sfx.mts --tmack into the git-ignored public/sfx/local/ and never committed.
+// Public ids ship with the app; supporter ids ship with it too (synthesized in src/audio/synth.ts),
+// but play only for a supporter (effectiveSound in src/store/settings.ts); local ids are other games'
+// sounds, made on the owner's machine by scripts/sfx.mts --tmack into the git-ignored
+// public/sfx/local/ and never committed. Any slot can pick any of them.
 
 export const PUBLIC_SOUNDS = ['thock', 'tone', 'click', 'snap', 'blop', 'punch', 'chime', 'boom', 'zip', 'osu-hit', 'osu-clap', 'osu-tick', 'osu-break'] as const;
+export const SUPPORTER_SOUNDS = ['glass', 'arcade', 'soft'] as const;
 export const LOCAL_SOUNDS = ['vice', 'body', 'pop', 'bell', 'tok', 'perc', 'confirmed', 'kick', 'ricochet'] as const;
 
 export type PublicSoundId = (typeof PUBLIC_SOUNDS)[number];
+export type SupporterSoundId = (typeof SUPPORTER_SOUNDS)[number];
 export type LocalSoundId = (typeof LOCAL_SOUNDS)[number];
-export type SoundId = PublicSoundId | LocalSoundId;
+export type SoundId = PublicSoundId | SupporterSoundId | LocalSoundId;
 export type SoundChoice = SoundId | 'off';
 
-export const SOUND_CHOICES: readonly SoundChoice[] = [...PUBLIC_SOUNDS, ...LOCAL_SOUNDS, 'off'];
+export const SOUND_CHOICES: readonly SoundChoice[] = [...PUBLIC_SOUNDS, ...SUPPORTER_SOUNDS, ...LOCAL_SOUNDS, 'off'];
+
+/** Whether a choice is a supporter sound, which only a supporter can pick and hear. */
+export const isSupporterSound = (v: SoundChoice): v is SupporterSoundId => SUPPORTER_SOUNDS.some((s) => s === v);
 
 /** The file each public sound loads from public/sfx/; the synthesized sounds (src/audio/synths.ts) have none. */
 export const PUBLIC_FILES: Record<'tone' | 'osu-hit' | 'osu-clap' | 'osu-tick' | 'osu-break', string> = {

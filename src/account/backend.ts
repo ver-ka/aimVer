@@ -10,9 +10,12 @@ import type { RoomAction, RoomActError, RoomPeek, RoomRead } from '../rooms/stat
 import type { DrillId } from '../sim';
 import type { RunSummary } from '../store';
 import type { BadgeId, EarnedBadge } from './badges';
+import type { BannerError } from './bannerUpload';
 import type { Board } from './boards';
+import type { NameColourId } from './nameColours';
 import type { Inhuman } from './plausibility';
 import type { OwnProfile, ProfilePatch, PublicProfile } from './profile';
+import type { SupporterTier } from './supporter';
 import type { BadShape, Ineligible } from './verify';
 
 export type Provider = 'discord' | 'google' | 'x';
@@ -66,8 +69,12 @@ export function overlapCursor(cursor: string | null, ms: number): string | null 
   const t = Date.parse(`${date}T${time}.${(frac + '000').slice(0, 3)}${z}`);
   return Number.isFinite(t) ? `${new Date(t - ms).toISOString()}${cursor.slice(bar)}` : cursor;
 }
-/** `badge`: the one badge the row shows, the player's pick while earned, else null (shownBadge). */
-export interface BoardRow { rank: number; userId: string; handle: string; avatarUrl: string | null; country: string | null; runId: string; score: number; accuracy: number; cm360: number; at: string; hasLog: boolean; badge: BadgeId | null }
+/**
+ * `badge`: the one badge the row shows, the player's pick while earned, else null (shownBadge).
+ * `nameColour`: the player's name colour while they are a supporter, else null (none on a daily's rows).
+ * `badgeTier`: the supporter badge's tier (1 to 3, from the months ever) when that is the badge shown, else null.
+ */
+export interface BoardRow { rank: number; userId: string; handle: string; avatarUrl: string | null; country: string | null; runId: string; score: number; accuracy: number; cm360: number; at: string; hasLog: boolean; badge: BadgeId | null; nameColour: NameColourId | null; badgeTier: SupporterTier | null }
 export interface BestRow { board: Board; rank: number; total: number; runId: string; score: number; accuracy: number; cm360: number; at: string; hasLog: boolean }
 export interface RecentRow { runId: string; board: Board; score: number; accuracy: number; cm360: number; at: string; hasLog: boolean; held: boolean }
 /**
@@ -288,6 +295,18 @@ export interface Backend {
    * None stored is no error. `too_fast` within 30 s of an upload or removal.
    */
   removeAvatar(): Promise<Res<null, 'too_fast'>>;
+  /**
+   * Stores the supporter's custom banner through the server (POST /api/banner), replacing theirs (one
+   * file a player), and answers its URL. The file is checked and re-encoded first (bannerUpload.ts
+   * checkBanner: scaled to fit 1500 × 500, a WebP, no metadata): `invalid` when it is no PNG, JPEG or
+   * WebP by its bytes, does not decode, or the browser writes no WebP; `too_large` past 8 MiB or 6000
+   * pixels a side. `not_supporter` while the player is no supporter; `too_fast` past the rate limit
+   * (once every 30 s, 20 a UTC day). Refused for a player with no handle, banned, or whose banner is
+   * hidden (`failed`).
+   */
+  uploadBanner(file: Blob): Promise<Res<{ url: string }, BannerError>>;
+  /** Removes the player's custom banner (DELETE /api/banner), supporter or not; none stored is no error. `too_fast` within 30 s of an upload or removal. */
+  removeBanner(): Promise<Res<null, 'too_fast'>>;
   exportAll(): Promise<Res<AccountExport>>;
   /** Deletes the account and everything it holds, then signs out. */
   deleteAccount(): Promise<Res<null>>;

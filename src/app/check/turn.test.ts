@@ -15,7 +15,7 @@ class CountingInput extends FakeInput {
 
 function engine(input: FakeInput, frames = new FrameStats()): Engine {
   const arena = { render() {}, setTargets() {}, setMarker() {}, pop() {}, resize() {}, setRenderScale() {}, setVerticalFov() {}, setDisplay() {}, drawInfo: (out: unknown) => out, needsRender: () => true, gpuMs: () => null, desynchronized: () => false, dispose() {} } as unknown as Arena;
-  return { arena, input, running: null, audio: null, sfx: null, starting: false, runId: 1, frames };
+  return { arena, input, running: null, audio: null, sfx: null, supporter: false, starting: false, runId: 1, frames };
 }
 
 const el = () => ({ textContent: '' }) as HTMLElement;

@@ -2,6 +2,7 @@ import type { Page } from '@playwright/test';
 import { randomUUID } from 'node:crypto';
 import { gzipSync } from 'node:zlib';
 import { FAKE_FLAG_KEY, FAKE_STATE_KEY } from '../src/account/client';
+import { grantFakeSupporter } from '../src/account/fake/badges';
 import { fixtureState } from '../src/account/fake/fixtures';
 import { PROVIDER_USERS, emptyState, type FakeRun, type FakeState, type StoredProfile } from '../src/account/fake/state';
 import { encodeLog } from '../src/account/wire';
@@ -30,9 +31,10 @@ export async function useFake(page: Page, state?: Partial<FakeState>): Promise<v
 /**
  * A player with this handle and profile (over a plain one), signed in as the fake's discord user, so
  * signing out and in again with discord returns to the same player. An avatar is stored as the
- * database would, normalised to its href.
+ * database would, normalised to its href. `seed.supporter` grants them supporter time as the owner's
+ * script would (grantFakeSupporter): `days` from now and `months` (the badge at 1 month or more).
  */
-export function signedIn(handle: string, over: Partial<StoredProfile> = {}): Partial<FakeState> {
+export function signedIn(handle: string, over: Partial<StoredProfile> = {}, seed: { supporter?: { days: number; months: number } } = {}): Partial<FakeState> {
   const avatarUrl = over.avatarUrl ? new URL(over.avatarUrl).href : null;
   const profile: StoredProfile = {
     id: PROVIDER_USERS.discord,
@@ -50,7 +52,10 @@ export function signedIn(handle: string, over: Partial<StoredProfile> = {}): Par
     avatarUrl,
     banned: false,
   };
-  return { session: profile.id, users: [{ id: profile.id, avatarUrl }], profiles: [profile] };
+  const state: Partial<FakeState> = { session: profile.id, users: [{ id: profile.id, avatarUrl }], profiles: [profile] };
+  if (seed.supporter === undefined) return state;
+  const { profiles, badges } = grantFakeSupporter({ ...emptyState(), ...state }, profile.id, seed.supporter.days, seed.supporter.months);
+  return { ...state, profiles, badges };
 }
 
 /** The fake's state as the page holds it. */
@@ -65,7 +70,7 @@ export function fixture(): FakeState {
 }
 
 /**
- * `handle` also given early supporter, as only SQL grants it: the fixtures give demo beta tester alone,
+ * `handle` also given supporter, as only SQL grants it: the fixtures give demo beta tester alone,
  * and the badge tests want a player holding more than one badge to pick from.
  */
 export function withSupporter(state: FakeState, handle: string): FakeState {

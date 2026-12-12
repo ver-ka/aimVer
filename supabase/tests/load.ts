@@ -16,6 +16,9 @@ import type { Db } from './harness';
  * fake's awards (badges and badge_runs, `at` as it is) as the revoke triggers leave them (revoked: a
  * run-bound badge without its hidden runs, a banned player's run-bound ones gone, their other badges
  * kept). Before it, neither: the tables and the column are not there yet.
+ *
+ * From 20261204000024_supporter.sql on (profiles.name_colour exists), also each profile's supporter_until,
+ * supporter_months and name_colour as the fake holds them (no grant rows: the reads take the cached columns).
  */
 export async function loadState(db: Db, state: FakeState): Promise<void> {
   const users = state.users.map((u) => ({ id: u.id }));
@@ -34,6 +37,9 @@ export async function loadState(db: Db, state: FakeState): Promise<void> {
     banned: p.banned,
     created_at: p.createdAt,
     badge: p.badgeChoice ?? null,
+    supporter_until: p.supporterUntil ?? null,
+    supporter_months: p.supporterMonths ?? 0,
+    name_colour: p.nameColour ?? null,
   }));
   const players = new Set(state.profiles.map((p) => p.id));
   const awards = (revoked(state).badges ?? []).filter((b) => players.has(b.userId));
@@ -155,6 +161,16 @@ export async function loadState(db: Db, state: FakeState): Promise<void> {
       await db.sql(
         `update public.profiles p set badge = x.badge from jsonb_to_recordset($1::jsonb) as x(id uuid, badge text) where p.id = x.id and x.badge is not null`,
         [JSON.stringify(profiles.map(({ id, badge }) => ({ id, badge })))],
+      );
+    }
+    const [{ withSupporter }] = await db.sql<{ withSupporter: boolean }>(
+      `select exists (select 1 from information_schema.columns where table_schema = 'public' and table_name = 'profiles' and column_name = 'name_colour') as "withSupporter"`,
+    );
+    if (withSupporter) {
+      await db.sql(
+        `update public.profiles p set supporter_until = x.supporter_until, supporter_months = x.supporter_months, name_colour = x.name_colour
+         from jsonb_to_recordset($1::jsonb) as x(id uuid, supporter_until timestamptz, supporter_months integer, name_colour text) where p.id = x.id`,
+        [JSON.stringify(profiles.map(({ id, supporter_until, supporter_months, name_colour }) => ({ id, supporter_until, supporter_months, name_colour })))],
       );
     }
     await db.sql(

@@ -3,6 +3,7 @@ import { RULES_VERSION } from '../../sim';
 import type { RunSummary } from '../../store';
 import { dailyFor } from '../../daily/def';
 import { resolveRoomSettings, type StoredRoomSettings } from '../../rooms/settings';
+import { storageBannerUrl } from '../bannerUpload';
 import {
   avatarOf,
   bestRowOf,
@@ -38,6 +39,7 @@ import {
 const ID = '11111111-1111-4111-8111-111111111111';
 const RUN = '22222222-2222-4222-8222-222222222222';
 const AVATAR = 'https://cdn.discordapp.com/avatars/1/a.png';
+const ORIGIN = 'https://abcdefghijklmnopqrst.supabase.co';
 
 const PROFILE_ROW = {
   id: ID,
@@ -94,13 +96,40 @@ describe('profileOfRow', () => {
       showSetup: false,
       showFinder: true,
       handleChangedAt: '2026-12-01T10:00:00.123Z',
+      supporterUntil: null,
+      supporterMonths: 0,
+      nameColourChoice: null,
+      bannerSet: false,
+      bannerUrl: null,
+      bannerHidden: false,
     });
   });
 
-  it('ignores the banner columns a database may still send', () => {
-    const row = { ...PROFILE_ROW, banner: 'custom', banner_hidden: true, banner_ext: 'webp', banner_at: '2026-12-04T06:00:00.123+00:00', banner_file: { ext: 'png', v: 1 } };
-    const own = profileOfRow(row)!;
-    for (const key of ['banner', 'bannerChoice', 'bannerUpload', 'bannerHidden', 'bannerFile']) expect(key in own, key).toBe(false);
+  it('own profile supporter facts and name colour pick, as stored', () => {
+    const row = { ...PROFILE_ROW, supporter_until: '2027-01-09T10:00:00.5+00:00', supporter_months: 7, name_colour: 'teal' };
+    expect(profileOfRow(row)).toMatchObject({ supporterUntil: '2027-01-09T10:00:00.500Z', supporterMonths: 7, nameColourChoice: 'teal' });
+    // A lapsed time is kept as it is: the owner's row holds the facts, not the verdict.
+    expect(profileOfRow({ ...row, supporter_until: '2020-01-01T00:00:00+00:00' })?.supporterUntil).toBe('2020-01-01T00:00:00.000Z');
+    // Unknown or missing values (a database before the columns): none.
+    for (const name_colour of [null, undefined, 'red', 'Teal', 7]) expect(profileOfRow({ ...row, name_colour })?.nameColourChoice).toBeNull();
+    for (const supporter_months of [undefined, -1, 1.5, '7']) expect(profileOfRow({ ...row, supporter_months })?.supporterMonths).toBe(0);
+    for (const supporter_until of [undefined, null, 'soon']) expect(profileOfRow({ ...row, supporter_until })?.supporterUntil).toBeNull();
+  });
+
+  it('own banner: the stamp and format as the stored file\'s URL under the project\'s origin, shown or not, and the owner\'s flag', () => {
+    const row = { ...PROFILE_ROW, banner_hidden: false, banner_at: '2026-12-04T06:00:00.123+00:00', banner_ext: 'webp' };
+    const v = Date.parse('2026-12-04T06:00:00.123Z');
+    expect(profileOfRow(row, ORIGIN)).toMatchObject({ bannerSet: true, bannerUrl: storageBannerUrl(ORIGIN, ID, 'webp', v), bannerHidden: false });
+    expect(profileOfRow({ ...row, banner_ext: 'jpg' }, ORIGIN)).toMatchObject({ bannerSet: true, bannerUrl: storageBannerUrl(ORIGIN, ID, 'jpg', v) });
+    // A format off the list: the stamp is known, there is no URL to build.
+    for (const banner_ext of ['png', null, undefined]) expect(profileOfRow({ ...row, banner_ext }, ORIGIN)).toMatchObject({ bannerSet: true, bannerUrl: null });
+    // Without the origin there is no URL to build; the stamp is still known.
+    expect(profileOfRow(row)).toMatchObject({ bannerSet: true, bannerUrl: null });
+    expect(profileOfRow({ ...row, banner_hidden: true, banner_at: null }, ORIGIN)).toMatchObject({ bannerSet: false, bannerUrl: null, bannerHidden: true });
+    for (const banner_at of [undefined, 'soon', 7]) expect(profileOfRow({ ...row, banner_at }, ORIGIN)).toMatchObject({ bannerSet: false, bannerUrl: null });
+    // The removed banner columns are no field of the profile.
+    const own = profileOfRow({ ...row, banner: 'custom', banner_file: { ext: 'png', v: 1 } }, ORIGIN)!;
+    for (const key of ['banner', 'bannerChoice', 'bannerUpload', 'bannerFile']) expect(key in own, key).toBe(false);
   });
 
   it('never carries the banned flag', () => {
@@ -149,6 +178,10 @@ describe('publicProfileOfJson', () => {
         setup: null,
         finder: { state: 'found', cm360: 34 },
         createdAt: '2026-11-01T00:00:00.000Z',
+        supporter: false,
+        supporterTier: 0,
+        nameColour: null,
+        banner: null,
       },
       runs: 3,
       playedMs: 180000,
@@ -157,12 +190,38 @@ describe('publicProfileOfJson', () => {
     });
   });
 
-  it('ignores the banner keys profile_page still sends', () => {
+  it('profile supporter facts: as profile_page decides them, a colour only of the list and only with supporter', () => {
     const { id, handle, created_at } = PROFILE_ROW;
-    const p = publicProfileOfJson({ id, handle, created_at, runs: 0, played_ms: 0, drills: 0, banner: 'custom', banner_file: { ext: 'png', v: 1 } })?.profile;
-    expect(p).toBeDefined();
-    expect('banner' in p!).toBe(false);
-    expect('bannerFile' in p!).toBe(false);
+    const of = (v: Record<string, unknown>) => {
+      const p = publicProfileOfJson({ id, handle, created_at, runs: 0, played_ms: 0, drills: 0, ...v })!.profile;
+      return [p.supporter, p.supporterTier, p.nameColour];
+    };
+    expect(of({ supporter: true, supporter_tier: 2, name_colour: 'violet' })).toEqual([true, 2, 'violet']);
+    expect(of({ supporter: false, supporter_tier: 3, name_colour: null })).toEqual([false, 3, null]);
+    // A colour sent without supporter is not shown; an unknown colour is none.
+    expect(of({ supporter: false, supporter_tier: 1, name_colour: 'violet' })).toEqual([false, 1, null]);
+    expect(of({ supporter: true, supporter_tier: 1, name_colour: 'red' })).toEqual([true, 1, null]);
+    // Off-list tiers and a supporter that is not true read as none; so does a database before the keys.
+    expect(of({ supporter: 'yes', supporter_tier: 4 })).toEqual([false, 0, null]);
+    expect(of({ supporter_tier: '2' })).toEqual([false, 0, null]);
+    expect(of({})).toEqual([false, 0, null]);
+  });
+
+  it('profile banner: profile_page\'s path for this player as a URL under the project\'s origin; anything else none', () => {
+    const { id, handle, created_at } = PROFILE_ROW;
+    const of = (v: Record<string, unknown>, origin: string | null = ORIGIN) =>
+      publicProfileOfJson({ id, handle, created_at, runs: 0, played_ms: 0, drills: 0, supporter: true, ...v }, origin)!.profile;
+    expect(of({ banner: `${ID}/banner.webp?v=17` }).banner).toBe(storageBannerUrl(ORIGIN, ID, 'webp', 17));
+    expect(of({ banner: `${ID}/banner.jpg?v=17` }).banner).toBe(storageBannerUrl(ORIGIN, ID, 'jpg', 17));
+    // The removed choice and file keys, another player's path, a path of another shape, no origin: none.
+    expect(of({ banner: 'custom', banner_file: { ext: 'png', v: 1 } }).banner).toBeNull();
+    expect(of({ banner: `${RUN}/banner.webp?v=17` }).banner).toBeNull();
+    expect(of({ banner: `${ID}/banner.png?v=17` }).banner).toBeNull();
+    expect(of({ banner: `${ID}/banner.jpeg?v=17` }).banner).toBeNull();
+    expect(of({ banner: `${RUN}/banner.jpg?v=17` }).banner).toBeNull();
+    expect(of({ banner: `${ID}/banner.webp?v=17` }, null).banner).toBeNull();
+    expect(of({}).banner).toBeNull();
+    expect('bannerFile' in of({ banner_file: { ext: 'png', v: 1 } })).toBe(false);
   });
 
   it('profile badges: dropped when unreadable, sorted, missing → []', () => {
@@ -183,6 +242,16 @@ describe('publicProfileOfJson', () => {
     expect(badges(undefined)).toEqual([]);
     expect(badges(null)).toEqual([]);
     expect(badges({ first })).toEqual([]);
+  });
+
+  it('profile badges: the supporter entry keeps its tier (1 to 3); off the list or missing, no tier; other entries never carry one', () => {
+    const { id, handle, created_at } = PROFILE_ROW;
+    const badges = (v: unknown) => publicProfileOfJson({ id, handle, created_at, runs: 0, played_ms: 0, drills: 0, badges: v })?.badges;
+    const supporter = { id: 'supporter', at: '2026-12-05T00:00:00+00:00', backfill: false, boards: [] };
+    for (const tier of [1, 2, 3] as const) expect(badges([{ ...supporter, tier }])).toEqual([{ id: 'supporter', at: '2026-12-05T00:00:00.000Z', backfill: false, boards: [], tier }]);
+    // A database before the tiers (no key), or a tier off the list: the badge still reads, with none (drawn as the first).
+    for (const tier of [undefined, null, 0, 4, '2', 1.5]) expect(badges([{ ...supporter, tier }])).toEqual([{ id: 'supporter', at: '2026-12-05T00:00:00.000Z', backfill: false, boards: [] }]);
+    expect(badges([{ id: 'beta', at: '2026-12-05T00:00:00+00:00', backfill: false, boards: [], tier: 2 }])).toEqual([{ id: 'beta', at: '2026-12-05T00:00:00.000Z', backfill: false, boards: [] }]);
   });
 
   it('null for null or counts that are no numbers', () => {
@@ -266,7 +335,7 @@ describe('public reads', () => {
   const BOARD = { rank: 2, total: 9, user_id: ID, handle: 'someone', avatar_url: null, country: 'se', run_id: RUN, score: 101, accuracy: 0.5, cm360: 30, at: '2026-01-01T00:00:01.5+00:00', has_log: true };
 
   it('a board row', () => {
-    expect(boardRowOf(BOARD)).toEqual({ rank: 2, userId: ID, handle: 'someone', avatarUrl: null, country: 'se', runId: RUN, score: 101, accuracy: 0.5, cm360: 30, at: '2026-01-01T00:00:01.500Z', hasLog: true, badge: null });
+    expect(boardRowOf(BOARD)).toEqual({ rank: 2, userId: ID, handle: 'someone', avatarUrl: null, country: 'se', runId: RUN, score: 101, accuracy: 0.5, cm360: 30, at: '2026-01-01T00:00:01.500Z', hasLog: true, badge: null, nameColour: null, badgeTier: null });
     expect(boardRowOf({ ...BOARD, rank: '2' })).toBeNull();
     expect(boardRowOf({ ...BOARD, at: 'then' })).toBeNull();
   });
@@ -278,6 +347,20 @@ describe('public reads', () => {
     for (const badge of [null, 'nope', 7, 'Podium', 'top10']) expect(boardRowOf({ ...BOARD, badge })?.badge).toBeNull();
     // A database before the badges has no column: the row still reads.
     expect(boardRowOf(BOARD)?.badge).toBeNull();
+  });
+
+  it('board row badge tier: 1 to 3 only when the badge is supporter; a supporter with none or one off the list is the first', () => {
+    for (const badge_tier of [1, 2, 3]) expect(boardRowOf({ ...BOARD, badge: 'supporter', badge_tier })?.badgeTier).toBe(badge_tier);
+    for (const badge_tier of [undefined, null, 0, 4, '2']) expect(boardRowOf({ ...BOARD, badge: 'supporter', badge_tier })?.badgeTier).toBe(1);
+    for (const badge of ['beta', 'dev', null, 'nope']) expect(boardRowOf({ ...BOARD, badge, badge_tier: 2 })?.badgeTier).toBeNull();
+    expect(boardRowOf(BOARD)?.badgeTier).toBeNull();
+  });
+
+  it('board row name colour: known id, unknown → null, missing → null', () => {
+    expect(boardRowOf({ ...BOARD, name_colour: 'gold' })?.nameColour).toBe('gold');
+    for (const name_colour of [null, 'nope', 7, 'Gold']) expect(boardRowOf({ ...BOARD, name_colour })?.nameColour).toBeNull();
+    // A database before the column, or a daily's row: the row still reads, with none.
+    expect(boardRowOf(BOARD)?.nameColour).toBeNull();
   });
 
   it('a season row: month yyyy-mm-01 becomes yyyy-mm; a board, a place 1 to 3, a player and a finite score', () => {
@@ -576,9 +659,11 @@ describe('the daily', () => {
     expect(dailyMeOf({ row: null, streak: STREAK })).toEqual({ own: null, streak: { best: 4, lastDay: 34, lastRun: 2 } });
     expect(dailyMeOf({ row: null, streak: { best: 0, last_day: null, last_run: 0 } })).toEqual({ own: null, streak: { best: 0, lastDay: null, lastRun: 0 } });
     expect(dailyMeOf({ row: ROW, streak: STREAK })).toEqual({
-      own: { row: { rank: 2, userId: ID, handle: 'someone', avatarUrl: null, country: 'se', runId: RUN, score: 101, accuracy: 0.5, cm360: 30, at: '2026-12-05T10:00:00.500Z', hasLog: false, badge: null }, total: 9 },
+      own: { row: { rank: 2, userId: ID, handle: 'someone', avatarUrl: null, country: 'se', runId: RUN, score: 101, accuracy: 0.5, cm360: 30, at: '2026-12-05T10:00:00.500Z', hasLog: false, badge: null, nameColour: null, badgeTier: null }, total: 9 },
       streak: { best: 4, lastDay: 34, lastRun: 2 },
     });
+    // daily_me's row carries the name colour (000024), as a board row does.
+    expect(dailyMeOf({ row: { ...ROW, name_colour: 'teal' }, streak: STREAK })?.own?.row.nameColour).toBe('teal');
     // A missing streak, a streak that does not read, a row that does not read: null (the read failed, not "not on the board").
     expect(dailyMeOf({ row: null })).toBeNull();
     expect(dailyMeOf({ row: null, streak: null })).toBeNull();
@@ -618,7 +703,7 @@ describe('rooms', () => {
     settings,
     match: 1,
     phase: 'round',
-    members: [member(ID, { ready_at: T + 1 }), member(P2, { handle: null, watching: true })],
+    members: [member(ID, { ready_at: T + 1, name_colour: 'teal' }), member(P2, { handle: null, watching: true })],
     round: { round: 2, match: 1, config: settings.config, seed: SEED, twist: 'tiny', go_at: T + 5000, deadline: T + 55000, roster: [ID, P2], closed: false },
     results: [
       { round: 1, user_id: ID, handle: 'hme', avatar_url: null, status: 'ok', score: 12.5, hits: 10, shots: 12, accuracy: 10 / 12, place: 1, points: 1 },
@@ -640,8 +725,8 @@ describe('rooms', () => {
         match: 1,
         phase: 'round',
         members: [
-          { userId: ID, handle: `h${ID.slice(0, 4)}`, avatarUrl: null, readyAt: T + 1, watching: false, joinedAt: T, seenAt: T + 5 },
-          { userId: P2, handle: '', avatarUrl: null, readyAt: null, watching: true, joinedAt: T, seenAt: T + 5 },
+          { userId: ID, handle: `h${ID.slice(0, 4)}`, avatarUrl: null, nameColour: 'teal', readyAt: T + 1, watching: false, joinedAt: T, seenAt: T + 5 },
+          { userId: P2, handle: '', avatarUrl: null, nameColour: null, readyAt: null, watching: true, joinedAt: T, seenAt: T + 5 },
         ],
         round: { round: 2, match: 1, config: settings.config, seed: SEED, twist: 'tiny', goAt: T + 5000, deadline: T + 55000, roster: [ID, P2], closed: false },
         results: [
@@ -656,6 +741,11 @@ describe('rooms', () => {
     expect(roomReadOf({ ...full, round: { ...full.round, seed: null } })).toMatchObject({ kind: 'in', state: { round: { seed: null } } });
     // A host gone (deleted) is null.
     expect(roomReadOf({ ...full, host: null })).toMatchObject({ kind: 'in', state: { host: null } });
+    // A name colour the app does not know, or none (a database before it), is none; the member still reads.
+    for (const name_colour of ['red', 7, undefined]) {
+      const v = roomReadOf({ ...full, members: [member(ID, { name_colour })] });
+      expect(v).toMatchObject({ kind: 'in', state: { members: [{ userId: ID, nameColour: null }] } });
+    }
   });
 
   it('roomReadOf maps an outside answer', () => {

@@ -1,6 +1,8 @@
 import { activeMouse, type Settings } from '../store';
 import { theme } from '../theme';
 import type { BadgeId } from './badges';
+import type { NameColourId } from './nameColours';
+import type { SupporterTier } from './supporter';
 import { isStorageAvatar } from './avatarUpload';
 import type { Socials } from './socials';
 
@@ -25,9 +27,24 @@ export interface PublicProfile {
   setup: SetupCard | null;
   finder: FinderCard | null;
   createdAt: string;
+  /** The player is a supporter now (supporter_until ahead), as the database decides it on the read. */
+  supporter: boolean;
+  /** The supporter badge's tier from the months ever supported (supporterTier); kept after the time lapses. */
+  supporterTier: SupporterTier;
+  /** The name colour shown: the player's pick while they are a supporter, else null. */
+  nameColour: NameColourId | null;
+  /**
+   * The custom banner shown: its URL (`?v=` its upload time) while the player is a supporter, has one
+   * stored and the owner has not hidden it, else null. Built from the project's origin and the
+   * player's id alone (storageBannerUrl), never from anything a player wrote.
+   */
+  banner: string | null;
 }
-/** The profile as its owner holds it. */
-export interface OwnProfile extends PublicProfile {
+/**
+ * The profile as its owner holds it: the stored supporter facts in place of what the public reads
+ * decide from them (isActive, supporterTier and the pick give those).
+ */
+export interface OwnProfile extends Omit<PublicProfile, 'supporter' | 'supporterTier' | 'nameColour' | 'banner'> {
   showSetup: boolean;
   showFinder: boolean;
   handleChangedAt: string | null;
@@ -37,8 +54,23 @@ export interface OwnProfile extends PublicProfile {
   avatarHidden: boolean;
   /** The stored badge pick (profiles.badge), earned or not; null is no badge. Rows show it only while earned. */
   badgeChoice: BadgeId | null;
+  /** When the supporter time ends (profiles.supporter_until, ISO); null with none. Past is lapsed. */
+  supporterUntil: string | null;
+  /** The months ever supported (profiles.supporter_months), the badge's tier's count. */
+  supporterMonths: number;
+  /** The stored name colour pick (profiles.name_colour), kept whether supporter or not; null is none. */
+  nameColourChoice: NameColourId | null;
+  /** A custom banner is stored (profiles.banner_at, the server's stamp), shown or not (it shows only while a supporter). */
+  bannerSet: boolean;
+  /** The stored banner's URL, shown or not; null with none (or when it cannot be built). */
+  bannerUrl: string | null;
+  /** The owner has hidden the player's banner (profiles.banner_hidden): no new upload while it is set. */
+  bannerHidden: boolean;
 }
-export type ProfilePatch = Partial<Pick<OwnProfile, 'handle' | 'bio' | 'country' | 'socials' | 'setup' | 'finder' | 'showSetup' | 'showFinder' | 'badgeChoice'>>;
+/** `nameColour` saves the pick (OwnProfile.nameColourChoice). */
+export type ProfilePatch = Partial<
+  Pick<OwnProfile, 'handle' | 'bio' | 'country' | 'socials' | 'setup' | 'finder' | 'showSetup' | 'showFinder' | 'badgeChoice'> & { nameColour: NameColourId | null }
+>;
 
 /**
  * The bio to store: format characters (bidi overrides, zero-width characters) removed, then each run

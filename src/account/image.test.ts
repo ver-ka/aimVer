@@ -149,4 +149,13 @@ describe('encodeDrawn: the browser\'s re-encoding', () => {
     expect(await encodeDrawn(blob('x'), plan, 0.85)).toEqual(new Uint8Array([1]));
     expect(calls).toEqual(['fillStyle #1b2230', 'fillRect 0 0 10 10', 'drawImage', 'convert image/jpeg']);
   });
+
+  it('asked for WebP (a banner), it draws on a clear canvas and encodes WebP; a browser that writes none answers null', async () => {
+    const calls = browser(['image/webp']);
+    expect(await encodeDrawn(blob('x'), plan, 0.85, 'image/webp')).toEqual(new Uint8Array([1]));
+    expect(calls).toEqual(['drawImage', 'convert image/webp']);
+    vi.unstubAllGlobals();
+    browser(['image/jpeg']);
+    expect(await encodeDrawn(blob('x'), plan, 0.85, 'image/webp')).toBeNull();
+  });
 });

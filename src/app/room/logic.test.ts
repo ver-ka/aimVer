@@ -9,7 +9,7 @@ import { heldRound, hostButtons, liveRows, memberRows, presentPlayers, ReloadRul
 const NOW = 1_000_000_000;
 
 function member(userId: string, over: Partial<RoomMember> = {}): RoomMember {
-  return { userId, handle: userId + '_h', avatarUrl: null, readyAt: null, watching: false, joinedAt: NOW - 100000, seenAt: NOW, ...over };
+  return { userId, handle: userId + '_h', avatarUrl: null, nameColour: null, readyAt: null, watching: false, joinedAt: NOW - 100000, seenAt: NOW, ...over };
 }
 
 function settings(drill: DrillId = 'gridshot', match: RoomMatch = 'one') {
@@ -86,6 +86,10 @@ describe('present: in presence while the bus is up, or seen within 45 s', () => 
     expect(presentPlayers(stale, none, NOW, true).map((m) => m.userId)).toEqual(['a']);
     expect(memberRows(stale, 'a', none, NOW, true).map((r) => r.online)).toEqual([true, false]);
   });
+  it("a member row carries the member's name colour", () => {
+    const s = state({ members: [member('a', { nameColour: 'teal' }), member('b')] });
+    expect(memberRows(s, 'a', none, NOW, true).map((r) => r.nameColour)).toEqual(['teal', null]);
+  });
   it('bus up: a member in presence with an old seenAt is present', () => {
     const old = state({ members: [member('a', { seenAt: NOW }), member('b', { seenAt: NOW - 300000 })] });
     expect(presentPlayers(old, new Set(['b']), NOW, true).map((m) => m.userId)).toEqual(['a', 'b']);
@@ -117,7 +121,7 @@ describe('memberRows', () => {
     });
     const rows = memberRows(s, 'a', new Set(['a', 'c']), NOW, true);
     expect(rows.map((r) => r.userId)).toEqual(['c', 'a', 'b']);
-    expect(rows[0]).toEqual({ userId: 'c', handle: 'c_h', avatarUrl: null, host: true, ready: false, watching: false, online: true, me: false });
+    expect(rows[0]).toEqual({ userId: 'c', handle: 'c_h', avatarUrl: null, nameColour: null, host: true, ready: false, watching: false, online: true, me: false });
     expect(rows[1]).toMatchObject({ host: false, watching: true, online: true, me: true });
     expect(rows[2]).toMatchObject({ ready: true, online: false, me: false });
   });

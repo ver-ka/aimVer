@@ -4,12 +4,15 @@ import {
   CLICK_S,
   SYNTH_PEAK,
   THOCK_S,
+  renderArcade,
   renderBlop,
   renderBoom,
   renderChime,
   renderClick,
+  renderGlass,
   renderPunch,
   renderSnap,
+  renderSoft,
   renderThock,
   renderZip,
 } from './synth';
@@ -75,6 +78,54 @@ describe('tone colour', () => {
     const d = renderThock(48000);
     const third = Math.floor(d.length / 3);
     expect(peakOf(d.slice(-third))).toBeLessThan(peakOf(d.slice(0, third)) * 0.15);
+  });
+});
+
+// The supporter sounds (perk 3).
+const packRenders: [string, (rate: number) => Float32Array][] = [
+  ['glass hit', renderGlass],
+  ['arcade hit', renderArcade],
+  ['soft hit', renderSoft],
+];
+
+describe.each(packRenders)('%s', (_name, render) => {
+  it.each([8000, 44100, 48000])('is finite, non-silent, at most the peak and at most 0.25 s at %i Hz', (rate) => {
+    const d = render(rate);
+    expect(d.length).toBeGreaterThan(0);
+    expect(d.length).toBeLessThanOrEqual(Math.round(0.25 * rate));
+    expect(d.every(Number.isFinite)).toBe(true);
+    const peak = peakOf(d);
+    expect(peak).toBeLessThanOrEqual(SYNTH_PEAK + 1e-6);
+    expect(peak).toBeGreaterThan(SYNTH_PEAK * 0.5);
+  });
+
+  it('starts and ends at silence', () => {
+    const d = render(48000);
+    expect(Math.abs(d[0])).toBeLessThan(0.01);
+    expect(Math.abs(d[d.length - 1])).toBe(0);
+    expect(peakOf(d.slice(-48))).toBeLessThan(0.05);
+  });
+
+  it('renders the same samples every time', () => {
+    expect(render(48000)).toEqual(render(48000));
+  });
+});
+
+describe('pack character', () => {
+  const rate = 16000;
+  it('glass is bright, soft is muted, arcade sits between them', () => {
+    const c = (d: Float32Array) => centroid(d, rate);
+    expect(c(renderGlass(rate))).toBeGreaterThan(1500);
+    expect(c(renderSoft(rate))).toBeLessThan(500);
+    expect(c(renderArcade(rate))).toBeGreaterThan(c(renderSoft(rate)));
+    expect(c(renderArcade(rate))).toBeLessThan(c(renderGlass(rate)));
+  });
+
+  it('arcade is a square wave: its samples sit mostly on a few flat levels', () => {
+    const d = renderArcade(48000);
+    let flat = 0;
+    for (let i = 1; i < d.length; i++) if (d[i] === d[i - 1]) flat++;
+    expect(flat / d.length).toBeGreaterThan(0.5);
   });
 });
 
@@ -399,5 +450,37 @@ describe('zip', () => {
 
   it.each(RATES)('keeps its noise under 8 kHz: the energy above 8 kHz is at most -25 dB of the whole at %i Hz', (rate) => {
     expect(10 * Math.log10(shareAbove(renderZip(rate), rate, 8000))).toBeLessThanOrEqual(-25);
+  });
+});
+
+// The supporter sounds keep the rules every sound made in code shares (no lead-in, a silent end, the
+// same length and pitch at every rate, within 3 dB of thock's loudness before gain); they have no row
+// in the design table, so no length, decay or pitch target.
+describe.each(packRenders)('%s, by the shared rules', (_name, render) => {
+  it.each(RATES)('renders the same samples every time at %i Hz', (rate) => {
+    expect(render(rate)).toEqual(render(rate));
+  });
+
+  it.each(RATES)('starts audible at once (within 0.25 ms) and ends at zero at %i Hz', (rate) => {
+    const d = render(rate);
+    expect(peakOf(d.subarray(0, Math.round((0.25 * rate) / 1000)))).toBeGreaterThanOrEqual(fromDb(-50));
+    expect(Math.abs(d[d.length - 1])).toBe(0);
+  });
+
+  it('lasts as long and sits at the same pitch at every rate', () => {
+    const [ref, ...others] = RATES.map((rate) => {
+      const d = render(rate);
+      return { rate, ms: msOf(d.length, rate), hz: strongestHz(d, rate, 0, 20, LOW_HZ, HIGH_HZ) };
+    });
+    for (const o of others) {
+      expect(Math.abs(o.ms - ref.ms), `length at ${o.rate} Hz`).toBeLessThanOrEqual(0.1);
+      expect(Math.abs(o.hz - ref.hz), `strongest component at ${o.rate} Hz`).toBeLessThanOrEqual(Math.max(10, 0.02 * ref.hz));
+    }
+  });
+
+  it.each(RATES)("its loudest 10 ms is within 3 dB of thock's or louder at %i Hz", (rate) => {
+    const loud = loudestRms(render(rate), rate);
+    const thock = loudestRms(renderThock(rate), rate);
+    expect(20 * Math.log10(loud / thock)).toBeGreaterThanOrEqual(-3);
   });
 });

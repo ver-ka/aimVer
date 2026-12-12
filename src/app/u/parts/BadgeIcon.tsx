@@ -1,5 +1,6 @@
 import type { CSSProperties, ReactElement, ReactNode } from 'react';
-import { badgeDef, type BadgeFamily, type BadgeId } from '../../../account/badges';
+import { badgeDef, drawnTier, type BadgeFamily, type BadgeId } from '../../../account/badges';
+import type { SupporterTier } from '../../../account/supporter';
 import { MARK_VIEWBOX, MarkPaths } from '../../components/icons';
 import { badgeColour, badgeColourOf } from './badgeColour';
 
@@ -7,7 +8,8 @@ import { badgeColour, badgeColourOf } from './badgeColour';
 // ends, currentColor), framed by a crosshair ring, decorative (the holder's label or tip carries the
 // badge), each family in its own colour (BADGE_COLOUR). The dev badge is the aimVer cat instead of a
 // glyph. The flask, heart and crown are Lucide's shapes (ISC licence) redrawn to this grid; the
-// rest are drawn here.
+// rest are drawn here. The supporter badge's tier (1+, 6+, 24+ months) is drawn as that many rings,
+// nested inside the crosshair's (TIERS), in the same colour.
 
 // every family but dev, which draws the cat (Ring)
 const GLYPHS: Readonly<Record<Exclude<BadgeFamily, 'dev'>, ReactNode>> = {
@@ -30,20 +32,38 @@ const GLYPHS: Readonly<Record<Exclude<BadgeFamily, 'dev'>, ReactNode>> = {
 };
 
 /**
- * the ring on a 32 grid: a circle with a tick at each quarter, the family's glyph (or the cat) inside.
- * `small` thickens every line so the 16 px cut on a leaderboard row stays legible.
+ * Each tier's rings (radii on the 32 grid, the crosshair's first) and the glyph's box (its side, centred),
+ * at each size. The glyph shrinks as rings close in, so a ring never touches it; the 16 px cut spaces
+ * its rings wider and its glyph smaller, so they stay apart there too.
  */
-function Ring({ family, small }: { family: BadgeFamily; small: boolean }): ReactNode {
+const TIERS: Readonly<Record<1 | 2 | 3, Readonly<Record<'tile' | 'small', { rings: readonly number[]; glyph: number }>>>> = {
+  1: { tile: { rings: [13], glyph: 13 }, small: { rings: [13], glyph: 13 } },
+  2: { tile: { rings: [13, 10.25], glyph: 12 }, small: { rings: [13, 9.5], glyph: 10 } },
+  3: { tile: { rings: [13, 10.25, 7.5], glyph: 9 }, small: { rings: [13, 9.5, 6], glyph: 6 } },
+};
+
+/**
+ * the ring on a 32 grid: a circle with a tick at each quarter, the family's glyph (or the cat) inside;
+ * the supporter badge's tier adds a ring inside it for each tier past the first. `small` thickens every
+ * line so the 16 px cut on a leaderboard row stays legible.
+ */
+function Ring({ family, small, tier }: { family: BadgeFamily; small: boolean; tier: 1 | 2 | 3 }): ReactNode {
+  const { rings, glyph } = TIERS[tier][small ? 'small' : 'tile'];
+  const at = 16 - glyph / 2;
+  // the glyph's lines keep their drawn width at any box (its grid is 16)
+  const line = (small ? 1.95 : 1.38) / (glyph / 16);
   return (
     <>
-      <circle className="bdg-ring" cx="16" cy="16" r="13" strokeWidth={small ? 2 : 1.25} />
+      {rings.map((r, i) => (
+        <circle key={r} className="bdg-ring" cx="16" cy="16" r={r} strokeWidth={small ? (i === 0 ? 2 : 1.5) : 1.25} />
+      ))}
       <path d="M16 1v4M16 27v4M1 16h4M27 16h4" strokeWidth={small ? 2 : 1.5} />
       {family === 'dev' ? (
         <svg x="8.75" y="9.6" width="14.5" height="13.2" viewBox={MARK_VIEWBOX}>
           <MarkPaths weight={small ? 1.45 : 1} />
         </svg>
       ) : (
-        <g transform="translate(9.5 9.5) scale(0.8125)" strokeWidth={small ? 2.4 : 1.7}>
+        <g transform={`translate(${at} ${at}) scale(${glyph / 16})`} strokeWidth={Number(line.toFixed(2))}>
           {GLYPHS[family]}
         </g>
       )}
@@ -54,15 +74,25 @@ function Ring({ family, small }: { family: BadgeFamily; small: boolean }): React
 /**
  * A badge as drawn: `tile` (the profile and the picker) its ring at 32 px; `small` (a leaderboard row)
  * at 16 px. Decorative: the holder says what it is. One `.bdg` whose `--bdg-c` is the family's colour.
+ * `tier` is the supporter badge's (none, or 0, draws the first; `data-tier` says which); other badges
+ * ignore it.
  */
-export function BadgeIcon({ id, size = 'tile' }: { id: BadgeId; size?: 'tile' | 'small' }): ReactElement {
+export function BadgeIcon({ id, size = 'tile', tier }: { id: BadgeId; size?: 'tile' | 'small'; tier?: SupporterTier | null }): ReactElement {
   const def = badgeDef(id);
   const small = size === 'small';
   const px = small ? 16 : 32;
+  const drawn = drawnTier(id, tier);
   return (
-    <span className={`bdg bdg-${size}`} data-family={def.family} data-colour={badgeColourOf(id)} style={{ '--bdg-c': badgeColour(id) } as CSSProperties} aria-hidden="true">
+    <span
+      className={`bdg bdg-${size}`}
+      data-family={def.family}
+      data-colour={badgeColourOf(id)}
+      data-tier={drawn ?? undefined}
+      style={{ '--bdg-c': badgeColour(id) } as CSSProperties}
+      aria-hidden="true"
+    >
       <svg width={px} height={px} viewBox="0 0 32 32" fill="none" stroke="currentColor" strokeLinecap="round" strokeLinejoin="round" aria-hidden="true" focusable="false">
-        <Ring family={def.family} small={small} />
+        <Ring family={def.family} small={small} tier={drawn ?? 1} />
       </svg>
     </span>
   );

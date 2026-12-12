@@ -230,6 +230,15 @@ describe('badgeTip', () => {
     expect(badgeTip({ id: 'first', at: AT, boards: [GRID30], backfill: true })).toBe('#1 · on gridshot 30 s · earned by 2026-12-09');
   });
 
+  it('the supporter badge names its tier: 1+, 6+ or 24+ months; without one (or 0), the first', () => {
+    const s = { id: 'supporter' as const, at: AT, boards: [], backfill: false };
+    expect(badgeLines({ ...s, tier: 1 })).toEqual(['supporter · 1+ months', 'helped keep aimVer running', 'earned 2026-12-09']);
+    expect(badgeTip({ ...s, tier: 2 })).toBe('supporter · 6+ months · helped keep aimVer running · earned 2026-12-09');
+    expect(badgeLines({ ...s, tier: 3 })[0]).toBe('supporter · 24+ months');
+    expect(badgeLines(s)[0]).toBe('supporter · 1+ months');
+    expect(badgeLines({ ...s, tier: 0 })[0]).toBe('supporter · 1+ months');
+  });
+
   it('a #1 with no board read says what it is for', () => {
     expect(badgeLines({ id: 'first', at: AT, boards: [], backfill: false })[1]).toBe('on an all-time board');
   });

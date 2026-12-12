@@ -1,5 +1,6 @@
 import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest';
-import { DEFAULT_DISPLAY, DEFAULT_SETTINGS, START_MODES, activeMouse, hasStoredSettings, loadSettings, saveSettings } from './settings';
+import { SUPPORTER_SOUNDS } from '../audio/library';
+import { DEFAULT_DISPLAY, DEFAULT_SETTINGS, START_MODES, activeMouse, effectiveSound, effectiveSounds, hasStoredSettings, loadSettings, saveSettings } from './settings';
 
 const KEY = 'aimver.settings.v1';
 
@@ -112,6 +113,41 @@ describe('settings', () => {
     store.set(KEY, JSON.stringify({ sound: { hit: 'vice', kill: 'vice', miss: 'ricochet', track: 'kick' } }));
     const s = loadSettings().sound;
     expect([s.hit, s.kill, s.miss, s.track]).toEqual(['vice', 'vice', 'ricochet', 'kick']);
+  });
+
+  it('a supporter sound is kept in every slot, whoever reads it (the gate is effectiveSound, not the store)', () => {
+    store.set(KEY, JSON.stringify({ sound: { hit: 'glass', kill: 'arcade', miss: 'soft', track: 'glass' } }));
+    const s = loadSettings().sound;
+    expect([s.hit, s.kill, s.miss, s.track]).toEqual(['glass', 'arcade', 'soft', 'glass']);
+    store.set(KEY, JSON.stringify({ sound: { volume: 0.5, muted: false, hit: 'glass' } })); // the supporter branch's older shape
+    expect(loadSettings().sound).toEqual({ ...DEFAULT_SETTINGS.sound, volume: 0.5, hit: 'glass' });
+  });
+
+  it('effectiveSound: a supporter sound plays only for a supporter, else the slot default; the rest for anyone', () => {
+    for (const id of SUPPORTER_SOUNDS) {
+      expect(effectiveSound('hit', id, false)).toBe('thock');
+      for (const slot of ['kill', 'miss', 'track'] as const) expect(effectiveSound(slot, id, false)).toBe('off');
+      for (const slot of ['hit', 'kill', 'miss', 'track'] as const) expect(effectiveSound(slot, id, true)).toBe(id);
+    }
+    for (const id of ['thock', 'tone', 'click', 'snap', 'blop', 'punch', 'chime', 'boom', 'zip', 'osu-tick', 'vice', 'off'] as const) {
+      for (const slot of ['hit', 'kill', 'miss', 'track'] as const) {
+        expect(effectiveSound(slot, id, false)).toBe(id);
+        expect(effectiveSound(slot, id, true)).toBe(id);
+      }
+    }
+  });
+
+  it('effectiveSounds gates a supporter sound in a non-hit slot for a non-supporter and leaves the stored settings alone', () => {
+    const stored = { ...DEFAULT_SETTINGS.sound, hit: 'click' as const, kill: 'glass' as const, miss: 'soft' as const, track: 'arcade' as const, levels: { hit: 1, kill: 0.5, miss: 0.4, track: 0.3 } };
+    const before = JSON.stringify(stored);
+    const out = effectiveSounds(stored, false);
+    expect(out).toEqual({ ...stored, kill: 'off', miss: 'off', track: 'off' });
+    expect(out.levels).not.toBe(stored.levels);
+    expect(JSON.stringify(stored)).toBe(before);
+    expect(effectiveSounds(stored, true)).toEqual(stored);
+    expect(saveSettings({ ...DEFAULT_SETTINGS, sound: stored })).toBe(true);
+    effectiveSounds(loadSettings().sound, false);
+    expect(loadSettings().sound).toEqual(stored);
   });
 
   it('a stored new sound id is kept for every slot', () => {

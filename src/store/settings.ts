@@ -1,8 +1,29 @@
-import { SOUND_CHOICES, type SoundChoice } from '../audio/library';
+import { SOUND_CHOICES, isSupporterSound, type SoundChoice } from '../audio/library';
 
 /** The four moments that can each play a sound. */
 export type SoundSlot = 'hit' | 'kill' | 'miss' | 'track';
 export const SOUND_SLOTS: readonly SoundSlot[] = ['hit', 'kill', 'miss', 'track'];
+
+/**
+ * What a slot plays for this player: a supporter sound only for a supporter, else the slot's default
+ * (hit: thock; kill, miss, tracking: off). The stored choice is never rewritten, so it plays again
+ * when the player supports again.
+ */
+export function effectiveSound(slot: SoundSlot, choice: SoundChoice, supporter: boolean): SoundChoice {
+  return !supporter && isSupporterSound(choice) ? DEFAULT_SETTINGS.sound[slot] : choice;
+}
+
+/** The sound settings with every slot through effectiveSound: what a run's Sfx is given (a copy). */
+export function effectiveSounds(sound: Settings['sound'], supporter: boolean): Settings['sound'] {
+  return {
+    ...sound,
+    hit: effectiveSound('hit', sound.hit, supporter),
+    kill: effectiveSound('kill', sound.kill, supporter),
+    miss: effectiveSound('miss', sound.miss, supporter),
+    track: effectiveSound('track', sound.track, supporter),
+    levels: { ...sound.levels },
+  };
+}
 
 /**
  * How a run starts once the mouse is locked: the player aims freely with the clock stopped, then the

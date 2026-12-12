@@ -44,6 +44,14 @@ backendContract('fake', async () => {
     signInAs: (n) => backend.signIn(PLAYERS[n]),
     signOut: () => backend.signOut(),
     elapse: async (ms) => backend.control.advance(ms),
+    supporter: async (n, days, months) => {
+      const s = backend.control.get();
+      const uid = PROVIDER_USERS[PLAYERS[n]];
+      const until = new Date(Date.now() + s.skewMs + days * 86_400_000).toISOString();
+      const held = (s.badges ?? []).some((x) => x.userId === uid && x.badge === 'supporter');
+      const badges = months >= 1 && !held ? [...(s.badges ?? []), { userId: uid, badge: 'supporter' as const, at: new Date(Date.now() + s.skewMs).toISOString(), runs: [], backfill: false }] : s.badges;
+      backend.control.set({ profiles: s.profiles.map((p) => (p.id === uid ? { ...p, supporterUntil: until, supporterMonths: months } : p)), badges });
+    },
   };
 });
 
@@ -138,6 +146,8 @@ describe('fake backend', () => {
       submit: () => b.submit({} as never, ticket, new Uint8Array()),
       uploadAvatar: () => b.uploadAvatar(new Blob([new Uint8Array(webpOf(256, 256))])),
       removeAvatar: () => b.removeAvatar(),
+      uploadBanner: () => b.uploadBanner(new Blob([new Uint8Array(webpOf(1500, 500))])),
+      removeBanner: () => b.removeBanner(),
       exportAll: () => b.exportAll(),
       deleteAccount: () => b.deleteAccount(),
       roomCreate: () => b.roomCreate({ drill: 'gridshot', durationMs: 30000, twist: null, match: 'one' }),

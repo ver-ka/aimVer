@@ -19,6 +19,10 @@
 // - A ban outlives the account (20261204000018_ban_identities.sql): deleting a banned player keeps
 //   their sign-in identity (the server store's keepBan), and a claim by a user with a kept identity
 //   starts banned.
+// - A supporter's custom banner is written by the server's core (src/server/banner.ts) alone, as POST
+//   and DELETE /api/banner are, after the client's own check (checkBanner). profile shows it (the
+//   stored file as a data: URL, FakeState.banners) only while the player is a supporter, the stamp is
+//   set and the owner has not hidden it (profile_page).
 // - Badges are awarded by the server store alone (badges.ts, as the database's award functions). A
 //   profile lists the player's live badges (liveBadges: as the revoke triggers leave them), and a
 //   board row shows one (shownBadge: the pick while earned, else none).
@@ -33,6 +37,9 @@
 // session, in every call (the tab's own player); the stored session is left as it was.
 
 import { isBadgeId, shownBadge } from '../badges';
+import { bannerResOf, checkBanner, encodeBanner, type BannerError, type EncodeBanner } from '../bannerUpload';
+import { isNameColourId } from '../nameColours';
+import { badgeTierOf, supporterTier } from '../supporter';
 import { avatarResOf, checkAvatar, encodeAvatar, isStorageAvatar, type EncodeAvatar } from '../avatarUpload';
 import { setRunStatus, type RunStatus } from '../../sync/hooks';
 import { BOARDS, PAGE_SIZE, isBoard, type Board, type RankedRun } from '../boards';
@@ -77,12 +84,13 @@ import type { RunSummary } from '../../store';
 import type { DailyToday } from '../../daily/def';
 import { streakOf } from '../../daily/streak';
 import { dailyDaysFor, dailyRanked, dailyStreakFor } from './daily';
-import { FAKE_STORAGE_ORIGIN, PROVIDER_USERS, avatarShown, counted, emptyState, identityOf, onBoard, publicAvatarShown, ranked, seasonStandings, shown, type FakeRun, type FakeState, type StoredProfile } from './state';
+import { FAKE_STORAGE_ORIGIN, PROVIDER_USERS, avatarShown, bannerFileUrl, counted, emptyState, identityOf, onBoard, publicAvatarShown, ranked, seasonStandings, shown, supporterActive, type FakeRun, type FakeState, type StoredProfile } from './state';
 import { boardsOf, liveBadges, liveIds, revoked } from './badges';
 import { fakeDeps } from './server';
 import type { ServerDeps } from '../../server/store';
 import { handleDelete } from '../../server/account';
 import { handleAvatar, handleAvatarDelete } from '../../server/avatar';
+import { handleBanner, handleBannerDelete } from '../../server/banner';
 import { handleDailyToday } from '../../server/daily';
 import { handleSubmit } from '../../server/runs';
 import { handleTickets } from '../../server/tickets';
@@ -349,6 +357,12 @@ function ownOf(s: FakeState, p: StoredProfile): OwnProfile {
     setup: p.setup,
     finder: p.finder,
     badgeChoice: p.badgeChoice ?? null,
+    supporterUntil: p.supporterUntil ?? null,
+    supporterMonths: p.supporterMonths ?? 0,
+    nameColourChoice: p.nameColour ?? null,
+    bannerSet: typeof p.bannerAt === 'number',
+    bannerUrl: bannerFileUrl(s, p),
+    bannerHidden: p.bannerHidden === true,
     createdAt: p.createdAt,
     showSetup: p.showSetup,
     showFinder: p.showFinder,
@@ -368,7 +382,7 @@ const isObjectOrNull = (v: unknown) => v === null || (typeof v === 'object' && !
  */
 function patched(s: FakeState, p: StoredProfile, patch: ProfilePatch, now: number): StoredProfile | 'taken' | 'invalid' | 'cooldown' {
   const next = { ...p };
-  const { handle, bio, country, socials, setup, finder, showSetup, showFinder, badgeChoice } = patch;
+  const { handle, bio, country, socials, setup, finder, showSetup, showFinder, badgeChoice, nameColour } = patch;
   if (handle !== undefined && handle !== p.handle) {
     const e = typeof handle === 'string' ? handleError(handle) : 'invalid';
     if (e === 'taken') return 'taken';
@@ -406,6 +420,11 @@ function patched(s: FakeState, p: StoredProfile, patch: ProfilePatch, now: numbe
   if (badgeChoice !== undefined) {
     if (badgeChoice !== null && !isBadgeId(badgeChoice)) return 'invalid';
     next.badgeChoice = badgeChoice;
+  }
+  // Any of the 12, supporter or not (profiles_name_colour_check); the reads show it only while one.
+  if (nameColour !== undefined) {
+    if (nameColour !== null && !isNameColourId(nameColour)) return 'invalid';
+    next.nameColour = nameColour;
   }
   if (next.handle !== p.handle && handleTaken(s, next.handle, p.id)) return 'taken';
   return next;
@@ -491,8 +510,13 @@ function withinQuota<T>(rows: readonly T[], bytes: (row: T) => number, max: numb
   return rows.length <= max && rows.reduce((t, r) => t + bytes(r), 0) <= bytesMax;
 }
 
-/** What anyone sees of a profile: setup and finder only when the player shows them. */
-function publicOf(s: FakeState, p: StoredProfile): PublicProfile {
+/**
+ * What anyone sees of a profile at `now`: setup and finder only when the player shows them; the name
+ * colour and the custom banner only while a supporter (profile_page), the tier from the months whether
+ * or not.
+ */
+function publicOf(s: FakeState, p: StoredProfile, now: number): PublicProfile {
+  const supporter = supporterActive(p, now);
   return {
     id: p.id,
     handle: p.handle,
@@ -503,19 +527,36 @@ function publicOf(s: FakeState, p: StoredProfile): PublicProfile {
     setup: p.showSetup ? p.setup : null,
     finder: p.showFinder ? p.finder : null,
     createdAt: p.createdAt,
+    supporter,
+    supporterTier: supporterTier(p.supporterMonths ?? 0),
+    nameColour: supporter ? (p.nameColour ?? null) : null,
+    banner: supporter && p.bannerHidden !== true ? bannerFileUrl(s, p) : null,
   };
 }
 
 const boardOf = (r: FakeRun): Board => ({ drill: r.summary.drill, durationMs: r.summary.durationMs });
 
-function boardRowOf(s: FakeState, players: Map<string, StoredProfile>, r: RankedRun): BoardRow {
+/**
+ * A board's row at `now`: the badge shown (shownBadge), with its tier when it is the supporter badge
+ * (badge_tier), and the name colour while its player is a supporter (board_page).
+ */
+function boardRowOf(s: FakeState, players: Map<string, StoredProfile>, r: RankedRun, now: number): BoardRow {
   const p = players.get(r.userId)!;
-  return { ...r, handle: p.handle, avatarUrl: publicAvatarShown(s, p.avatarUrl), country: p.country, badge: shownBadge(p.badgeChoice ?? null, liveIds(s, r.userId)) };
+  const badge = shownBadge(p.badgeChoice ?? null, liveIds(s, r.userId));
+  return {
+    ...r,
+    handle: p.handle,
+    avatarUrl: publicAvatarShown(s, p.avatarUrl),
+    country: p.country,
+    badge,
+    nameColour: supporterActive(p, now) ? (p.nameColour ?? null) : null,
+    badgeTier: badge === 'supporter' ? badgeTierOf(p.supporterMonths ?? 0) : null,
+  };
 }
 
-/** A daily board's row: no badge, as daily_page (20261204000021_daily.sql) has none. */
-function dailyRowOf(s: FakeState, players: Map<string, StoredProfile>, r: RankedRun): BoardRow {
-  return { ...boardRowOf(s, players, r), badge: null };
+/** A daily board's row at `now`: no badge (daily_page has none), the name colour while its player is a supporter (000024). */
+function dailyRowOf(s: FakeState, players: Map<string, StoredProfile>, r: RankedRun, now: number): BoardRow {
+  return { ...boardRowOf(s, players, r, now), badge: null, badgeTier: null };
 }
 
 /** Oldest first by `at` as an instant, then by id. */
@@ -538,6 +579,8 @@ function bytesOf(base64: string): Uint8Array {
 export interface FakeOptions {
   /** How the client crops and re-encodes an avatar before it goes up: encodeAvatar by default. */
   encodeAvatar?: EncodeAvatar;
+  /** How the client re-encodes a banner before it goes up: encodeBanner by default. */
+  encodeBanner?: EncodeBanner;
   /**
    * This tab's sessionStorage (e2e): a user id under FAKE_TAB_SESSION_KEY is this tab's session (see
    * tabbed). Such a tab never signs in or out: signOut would clear the stored session of every other tab
@@ -552,11 +595,13 @@ export class FakeBackend implements Backend {
   private readonly store: Store;
   private readonly listeners = new Set<(u: SessionUser | null) => void>();
   private readonly encodeAvatarFile: EncodeAvatar;
+  private readonly encodeBannerFile: EncodeBanner;
 
   constructor(shared: Store, options: FakeOptions = {}) {
     const storage = tabbed(shared, options.tab);
     this.store = storage;
     this.encodeAvatarFile = options.encodeAvatar ?? encodeAvatar;
+    this.encodeBannerFile = options.encodeBanner ?? encodeBanner;
     this.control = {
       get: () => load(storage),
       // A hide or a ban set here revokes at once, as the database's triggers do.
@@ -646,7 +691,7 @@ export class FakeBackend implements Backend {
   }
 
   profile(handle: string): Promise<Res<ProfilePage | null>> {
-    return result(this.store, (s) => {
+    return result(this.store, (s, now) => {
       if (failing(s, 'profile')) return FAILED;
       const h = handle.toLowerCase();
       const p = s.profiles.find((x) => x.handle === h);
@@ -654,12 +699,16 @@ export class FakeBackend implements Backend {
       // The counts take every run of the player, verified or not.
       const mine = s.runs.filter((r) => r.userId === p.id);
       return ok({
-        profile: publicOf(s, p),
+        profile: publicOf(s, p, now),
         runs: mine.length,
         // played_ms is an integer column: each run's played time rounded, as the database stores it.
         playedMs: mine.reduce((t, r) => t + Math.round(r.summary.endedAtMs ?? r.summary.durationMs), 0),
         drills: new Set(mine.map((r) => r.summary.drill)).size,
-        badges: liveBadges(s, p.id).map((b) => ({ id: b.badge, at: b.at, backfill: b.backfill, boards: boardsOf(b) })),
+        // the supporter badge with its tier from the months (badges_of)
+        badges: liveBadges(s, p.id).map((b) => {
+          const e = { id: b.badge, at: b.at, backfill: b.backfill, boards: boardsOf(b) };
+          return b.badge === 'supporter' ? { ...e, tier: badgeTierOf(p.supporterMonths ?? 0) } : e;
+        }),
       });
     });
   }
@@ -732,23 +781,23 @@ export class FakeBackend implements Backend {
 
   async board(board: Board, since: string | null, page: number): Promise<Res<{ rows: BoardRow[]; total: number }>> {
     while (stalledOn(this.store, 'board')) await new Promise((r) => setTimeout(r, HELD_POLL_MS));
-    return result(this.store, (s) => {
+    return result(this.store, (s, now) => {
       counted1(s, 'board');
       if (failing(s, 'board') || !sinceOk(since) || !Number.isInteger(page) || page < 1) return FAILED;
       const all = ranked(counted(s), board, since);
       const players = shown(s);
-      const rows = all.slice((page - 1) * PAGE_SIZE, page * PAGE_SIZE).map((r) => boardRowOf(s, players, r));
+      const rows = all.slice((page - 1) * PAGE_SIZE, page * PAGE_SIZE).map((r) => boardRowOf(s, players, r, now));
       return ok({ rows, total: all.length });
     });
   }
 
   boardRank(board: Board, since: string | null, userId: string): Promise<Res<{ row: BoardRow; total: number } | null>> {
-    return result(this.store, (s) => {
+    return result(this.store, (s, now) => {
       counted1(s, 'boardRank');
       if (failing(s, 'boardRank') || !sinceOk(since)) return FAILED;
       const all = ranked(counted(s), board, since);
       const own = all.find((r) => r.userId === userId);
-      return ok(own ? { row: boardRowOf(s, shown(s), own), total: all.length } : null);
+      return ok(own ? { row: boardRowOf(s, shown(s), own, now), total: all.length } : null);
     });
   }
 
@@ -792,25 +841,25 @@ export class FakeBackend implements Backend {
 
   async dailyBoard(day: number, page: number): Promise<Res<{ rows: BoardRow[]; total: number }>> {
     while (stalledOn(this.store, 'dailyBoard')) await new Promise((r) => setTimeout(r, HELD_POLL_MS));
-    return result(this.store, (s) => {
+    return result(this.store, (s, now) => {
       counted1(s, 'dailyBoard');
       if (failing(s, 'dailyBoard') || !dailyDayOk(day) || !Number.isInteger(page) || page < 1) return FAILED;
       const all = dailyRanked(s, day);
       const players = shown(s);
-      return ok({ rows: all.slice((page - 1) * PAGE_SIZE, page * PAGE_SIZE).map((r) => dailyRowOf(s, players, r)), total: all.length });
+      return ok({ rows: all.slice((page - 1) * PAGE_SIZE, page * PAGE_SIZE).map((r) => dailyRowOf(s, players, r, now)), total: all.length });
     });
   }
 
   async dailyMe(day: number, userId: string): Promise<Res<DailyMe>> {
     while (stalledOn(this.store, 'dailyMe')) await new Promise((r) => setTimeout(r, HELD_POLL_MS));
-    return result(this.store, (s) => {
+    return result(this.store, (s, now) => {
       counted1(s, 'dailyMe');
       if (failing(s, 'dailyMe') || !dailyDayOk(day)) return FAILED;
       const all = dailyRanked(s, day);
       const own = all.find((r) => r.userId === userId);
       // The streak is the caller's alone (daily_me): another player's, or anyone's signed out, reads as none.
       const streak = s.session === userId ? dailyStreakFor(s, userId) : streakOf([]);
-      return ok({ own: own ? { row: dailyRowOf(s, shown(s), own), total: all.length } : null, streak });
+      return ok({ own: own ? { row: dailyRowOf(s, shown(s), own, now), total: all.length } : null, streak });
     });
   }
 
@@ -968,6 +1017,36 @@ export class FakeBackend implements Backend {
   removeAvatar(): Promise<Res<null, 'too_fast'>> {
     return served(this.store, async (deps, session) => {
       const reply = await handleAvatarDelete(deps, session);
+      if (reply.status === 429) return fail('too_fast');
+      return reply.status === 200 ? ok(null) : FAILED;
+    });
+  }
+
+  /** The client's check, then the server's handleBanner, as POST /api/banner; the answer is the stored file as a data: URL. */
+  async uploadBanner(file: Blob): Promise<Res<{ url: string }, BannerError>> {
+    let checked: Awaited<ReturnType<typeof checkBanner>>;
+    try {
+      checked = await checkBanner(file, this.encodeBannerFile);
+    } catch {
+      return FAILED;
+    }
+    if (typeof checked === 'string') return fail(checked);
+    const { bytes } = checked;
+    return served(this.store, async (deps, session) => {
+      const reply = await handleBanner(deps, session, bytes);
+      const res = bannerResOf(reply.status, reply.body);
+      if (!res.ok) return res;
+      const after = load(this.store);
+      const own = after.profiles.find((p) => p.id === session);
+      const url = own === undefined ? null : bannerFileUrl(after, own);
+      return url === null ? FAILED : ok({ url });
+    });
+  }
+
+  /** The server's handleBannerDelete, as DELETE /api/banner. */
+  removeBanner(): Promise<Res<null, 'too_fast'>> {
+    return served(this.store, async (deps, session) => {
+      const reply = await handleBannerDelete(deps, session);
       if (reply.status === 429) return fail('too_fast');
       return reply.status === 200 ? ok(null) : FAILED;
     });

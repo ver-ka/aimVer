@@ -769,6 +769,7 @@ describe('schema', () => {
         'rooms',
         'runs',
         'submissions',
+        'supporter_grants',
         'ticket_mints',
         'ticket_reuses',
       ].map((relname) => ({ relname, relrowsecurity: true })),

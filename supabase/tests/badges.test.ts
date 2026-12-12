@@ -475,10 +475,11 @@ describe('badges', () => {
     // None: an empty list.
     await player(AFTER_BETA, 'reads_none');
     expect((await pageOf('reads_none'))!.badges).toEqual([]);
-    // The rest of the page is as before.
+    // The rest of the page is as before (000024's four supporter keys aside).
     const page = (await pageOf('reads_one'))!;
     expect(Object.keys(page).sort()).toEqual(
-      ['badges', 'avatar_url', 'bio', 'country', 'created_at', 'drills', 'finder', 'handle', 'id', 'played_ms', 'runs', 'setup', 'socials'].sort(),
+      ['badges', 'avatar_url', 'bio', 'country', 'created_at', 'drills', 'finder', 'handle', 'id', 'played_ms', 'runs', 'setup', 'socials',
+        'supporter', 'supporter_tier', 'name_colour', 'banner'].sort(),
     );
     // Banned: no page at all (guard), and the beta kept does not show anywhere.
     await run(u);
@@ -506,9 +507,9 @@ describe('badges', () => {
     // No pick: none, though b holds two.
     await db.sql(`update public.profiles set badge = null where id = $1`, [b]);
     expect((await boardBadges(GRID30, [b])).rank).toEqual([[b, null]]);
-    // The rows are still in rank order with the 12 columns first, then badge.
+    // The rows are still in rank order with the 12 columns first, then badge (then 000024's name_colour and badge_tier).
     const [row] = await anon(`select * from public.board_page('gridshot', 30000, null, 1, 1)`);
-    expect(Object.keys(row)).toEqual(['rank', 'total', 'user_id', 'handle', 'avatar_url', 'country', 'run_id', 'score', 'accuracy', 'cm360', 'at', 'has_log', 'badge']);
+    expect(Object.keys(row)).toEqual(['rank', 'total', 'user_id', 'handle', 'avatar_url', 'country', 'run_id', 'score', 'accuracy', 'cm360', 'at', 'has_log', 'badge', 'name_colour', 'badge_tier']);
     expect([Number(row.rank), row.user_id]).toEqual([2, b]);
   });
 

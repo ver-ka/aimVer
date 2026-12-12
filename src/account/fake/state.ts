@@ -3,10 +3,13 @@
 
 import type { Doc, Provider, RunRow, SubmitResult } from '../backend';
 import type { BadgeId } from '../badges';
+import type { NameColourId } from '../nameColours';
 import { BOARDS, isBoard, rankRuns, type Board, type RankableRun, type RankedRun } from '../boards';
 import { AVATAR_TYPES, avatarOfPath, isStorageAvatar } from '../avatarUpload';
+import { bannerPath, isBannerExt, type BannerExt } from '../bannerUpload';
 import { finishedSeasons, seasonWindow } from '../periods';
 import type { OwnProfile } from '../profile';
+import { isActive } from '../supporter';
 import type { DailyRow } from '../../server/store';
 import type { TwistId } from '../../daily/twists';
 import type { RoomStatus } from '../../rooms/score';
@@ -31,16 +34,34 @@ export const FAKE_STORAGE_ORIGIN = 'https://fakefakefakefakefake.supabase.co';
 /**
  * A profile as the database row holds it: `avatarHidden` and the avatar slot's columns are the avatar's
  * (avatar_hidden, avatar_busy_until, avatar_day, avatar_day_count), absent false and free; a custom
- * avatar is `avatarUrl` pointing at its file in FakeState.avatars.
+ * avatar is `avatarUrl` pointing at its file in FakeState.avatars. The banner's likewise: `bannerAt`
+ * the server's stamp (banner_at, ms; absent or null none), its file in FakeState.banners.
  */
-export type StoredProfile = Omit<OwnProfile, 'avatarCustom' | 'avatarHidden' | 'badgeChoice'> & {
+export type StoredProfile = Omit<
+  OwnProfile,
+  'avatarCustom' | 'avatarHidden' | 'badgeChoice' | 'supporterUntil' | 'supporterMonths' | 'nameColourChoice' | 'bannerSet' | 'bannerUrl' | 'bannerHidden'
+> & {
   banned: boolean;
   /** The badge pick (profiles.badge), stored whether earned or not; absent is null (none). */
   badgeChoice?: BadgeId | null;
+  /** When the supporter time ends (profiles.supporter_until, ISO); absent is null (none). */
+  supporterUntil?: string | null;
+  /** The months ever supported (profiles.supporter_months); absent is 0. */
+  supporterMonths?: number;
+  /** The name colour pick (profiles.name_colour), stored whether supporter or not; absent is null (none). */
+  nameColour?: NameColourId | null;
   avatarHidden?: boolean;
   avatarBusyUntil?: number;
   avatarDay?: string;
   avatarDayCount?: number;
+  /** The custom banner's stamp (profiles.banner_at), ms, and its file's format (banner_ext), set and cleared together; absent or null is none. */
+  bannerAt?: number | null;
+  bannerExt?: BannerExt | null;
+  bannerHidden?: boolean;
+  /** The banner slot (banner_busy_until, ms), the UTC day of the last counted upload (banner_day) and that day's uploads (banner_day_count); absent is free and none. */
+  bannerBusyUntil?: number;
+  bannerDay?: string;
+  bannerDayCount?: number;
   /** When the account's allowance counts from (the database's quota_from, ISO); absent reads as createdAt. */
   quotaFrom?: string;
 };
@@ -60,6 +81,21 @@ export function avatarShown(s: FakeState, url: string | null): string | null {
 /** avatarShown for a public read: a storage avatar only, as avatar_shown and publicAvatarOf; a provider's picture is none. */
 export function publicAvatarShown(s: FakeState, url: string | null): string | null {
   return url !== null && isStorageAvatar(url, FAKE_STORAGE_ORIGIN) ? avatarShown(s, url) : null;
+}
+
+/**
+ * The banner a player's stamp names (its format, bannerExt) as a data: URL of its bytes, of the type it
+ * was stored as (the fake has no server to serve them); null with no stamp or no file there.
+ */
+export function bannerFileUrl(s: FakeState, p: StoredProfile): string | null {
+  if (typeof p.bannerAt !== 'number' || !isBannerExt(p.bannerExt)) return null;
+  const file = (s.banners ?? {})[bannerPath(p.id, p.bannerExt)];
+  return file ? `data:${file.type};base64,${file.data}` : null;
+}
+
+/** supporter_active: the player's supporter time runs past `now` (the fake's clock, ms). */
+export function supporterActive(p: StoredProfile, now: number): boolean {
+  return isActive(p.supporterUntil ?? null, new Date(now));
 }
 
 /** A row of room_members (20261204000022_rooms.sql); times are the fake's clock, ms. Current: not kicked and `leftAt` null. */
@@ -149,6 +185,8 @@ export interface FakeState {
   logsAt: Record<string, number>;
   /** The avatars bucket: path (`<user id>/avatar.<ext>`) → the object. */
   avatars: Record<string, FakeAvatar>;
+  /** The banners bucket: path (`<user id>/banner.<webp|jpg>`) → the object, as an avatar's. */
+  banners: Record<string, FakeAvatar>;
   /** The database's submissions, `at` and `claimedAt` (the pending claim's lease start) in ms. */
   submissions: { ticketId: string; userId: string; runId: string; at: number; claimedAt: number; outcome: SubmitResult | null; detail: unknown }[];
   /** Refused ticket reuses (the database's ticket_reuses), `at` in ms: they count toward the submission limits. */
@@ -204,7 +242,7 @@ export interface FakeState {
 }
 
 export function emptyState(): FakeState {
-  return { session: null, users: [], profiles: [], runs: [], docs: [], logs: {}, logsAt: {}, avatars: {}, submissions: [], reuses: [], mints: [], offline: false, delayMs: 0, skewMs: 0, pageCap: 1000, failing: [] };
+  return { session: null, users: [], profiles: [], runs: [], docs: [], logs: {}, logsAt: {}, avatars: {}, banners: {}, submissions: [], reuses: [], mints: [], offline: false, delayMs: 0, skewMs: 0, pageCap: 1000, failing: [] };
 }
 
 /**

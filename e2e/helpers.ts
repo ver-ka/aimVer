@@ -4,7 +4,7 @@ import { expect, type APIRequestContext, type Locator, type Page } from '@playwr
 import { stepConfig, type Preset } from '../src/preset';
 import { labelCaseOk } from '../src/app/copy';
 import { cssBlocks } from '../src/app/cssBlocks';
-import { DARK_THEME_KEY, DARK_THEMES, LIGHT_THEME_KEY, LIGHT_THEMES, MODE_KEY, type Theme } from '../src/app/mode';
+import { DARK_THEME_KEY, DARK_THEMES, LIGHT_THEME_KEY, LIGHT_THEMES, MODE_KEY, isSupporterTheme, type Theme } from '../src/app/mode';
 import { degPerCount } from '../src/sens';
 import { anglesTo, Run } from '../src/sim';
 import { DEFAULT_SETTINGS, SETTINGS_KEY } from '../src/store';
@@ -236,10 +236,14 @@ export async function withoutDevIndicator(page: Page): Promise<void> {
   });
 }
 
-/** Every theme with its side: the five dark, then the three light. */
+/**
+ * Every theme open to anyone with its side, the dark then the light. The supporter themes (nebula, sand)
+ * show only on a supporter's page, which these suites' screens (signed out, claiming, other players) are
+ * not: supporter.spec.ts reads them as a supporter.
+ */
 export const THEMES: readonly { theme: Theme; mode: 'dark' | 'light' }[] = [
-  ...DARK_THEMES.map((theme) => ({ theme, mode: 'dark' as const })),
-  ...LIGHT_THEMES.map((theme) => ({ theme, mode: 'light' as const })),
+  ...DARK_THEMES.filter((t) => !isSupporterTheme(t)).map((theme) => ({ theme, mode: 'dark' as const })),
+  ...LIGHT_THEMES.filter((t) => !isSupporterTheme(t)).map((theme) => ({ theme, mode: 'light' as const })),
 ];
 
 /** The two themes the owner sheet is shot in: the dark default and the light default. */

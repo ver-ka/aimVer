@@ -46,6 +46,12 @@ const profile: OwnProfile = {
   showSetup: true,
   showFinder: false,
   handleChangedAt: null,
+  supporterUntil: null,
+  supporterMonths: 0,
+  nameColourChoice: null,
+  bannerSet: false,
+  bannerUrl: null,
+  bannerHidden: false,
 };
 
 const edit = (over: Partial<EditorForm>): EditorForm => ({ ...formOf(profile), ...over });
@@ -64,6 +70,7 @@ describe('formOf', () => {
       showSetup: true,
       showFinder: false,
       badge: null,
+      nameColour: null,
     });
     expect(formOf({ ...profile, country: null }).country).toBe('');
     expect(formOf(profile)).not.toHaveProperty('banner');
@@ -82,6 +89,14 @@ describe('patchOf', () => {
     expect(patchOf(edit({ badge: 'beta' }), profile)).toEqual({ ok: true, patch: { badgeChoice: 'beta' } });
     // back to none is null
     expect(patchOf({ ...formOf(picked), badge: null }, picked)).toEqual({ ok: true, patch: { badgeChoice: null } });
+  });
+
+  it('formOf/patchOf carry the name colour pick; unchanged sends nothing; none clears it', () => {
+    const picked = { ...profile, nameColourChoice: 'teal' as const };
+    expect(formOf(picked).nameColour).toBe('teal');
+    expect(patchOf(formOf(picked), picked)).toEqual({ ok: true, patch: {} });
+    expect(patchOf(edit({ nameColour: 'rose' }), profile)).toEqual({ ok: true, patch: { nameColour: 'rose' } });
+    expect(patchOf({ ...formOf(picked), nameColour: null }, picked)).toEqual({ ok: true, patch: { nameColour: null } });
   });
 
   it('a changed bio is the bio alone, cleaned', () => {

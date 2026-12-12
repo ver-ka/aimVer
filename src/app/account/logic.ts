@@ -1,6 +1,7 @@
 import { COUNTRY_CODES } from '../../account/countries';
 import { HANDLE_RE, normaliseHandle } from '../../account/handle';
 import type { BadgeId } from '../../account/badges';
+import type { NameColourId } from '../../account/nameColours';
 import { utcDay } from '../../account/periods';
 import { cleanBio, type OwnProfile, type ProfilePatch } from '../../account/profile';
 import { PLATFORMS, parseSocial, type Platform, type Socials } from '../../account/socials';
@@ -33,13 +34,22 @@ export function claimReturnTo(v: string | null): string | null {
   return path === '/rooms' || /^\/room\/[^/]+$/.test(path) ? to : null;
 }
 
-/** The editor's fields as typed: a missing social or no country is an empty string; a null badge is none. */
-export interface EditorForm { handle: string; bio: string; country: string; socials: Record<Platform, string>; showSetup: boolean; showFinder: boolean; badge: BadgeId | null }
+/** The editor's fields as typed: a missing social or no country is an empty string; a null badge or name colour is none. */
+export interface EditorForm {
+  handle: string;
+  bio: string;
+  country: string;
+  socials: Record<Platform, string>;
+  showSetup: boolean;
+  showFinder: boolean;
+  badge: BadgeId | null;
+  nameColour: NameColourId | null;
+}
 export type EditorField = 'handle' | 'bio' | 'country' | Platform;
 
 export function formOf(p: OwnProfile): EditorForm {
   const socials = Object.fromEntries(PLATFORMS.map((k) => [k, p.socials[k] ?? ''])) as Record<Platform, string>;
-  return { handle: p.handle, bio: p.bio, country: p.country ?? '', socials, showSetup: p.showSetup, showFinder: p.showFinder, badge: p.badgeChoice };
+  return { handle: p.handle, bio: p.bio, country: p.country ?? '', socials, showSetup: p.showSetup, showFinder: p.showFinder, badge: p.badgeChoice, nameColour: p.nameColourChoice };
 }
 
 /**
@@ -89,6 +99,8 @@ export function patchOf(form: EditorForm, p: OwnProfile): { ok: true; patch: Pro
   if (form.showFinder !== p.showFinder) patch.showFinder = form.showFinder;
   // Any badge of the list may be stored: a row shows it only while it is earned.
   if (form.badge !== p.badgeChoice) patch.badgeChoice = form.badge;
+  // The name colour is stored whether or not the player is a supporter: the reads show it only while they are.
+  if (form.nameColour !== p.nameColourChoice) patch.nameColour = form.nameColour;
   return { ok: true, patch };
 }
 

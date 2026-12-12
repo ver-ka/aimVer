@@ -5,7 +5,7 @@ Licence: CC0 (stated on the itch.io page title and in the pack's own README.txt)
 
 The app loads `hit.ogg`, `move.ogg`, `confirm.ogg`, `back.ogg` from this folder. A missing file falls back to a synthesized low thud.
 
-`hit.ogg` is the `tone` hit sound in settings. The default hit sound, `thock`, and `click`, `snap`, `blop`, `punch`, `chime`, `boom` and `zip` are synthesized in code (src/audio/synth.ts): original, no source files, and none here.
+`hit.ogg` is the `tone` hit sound in settings. The default hit sound, `thock`, and `click`, `snap`, `blop`, `punch`, `chime`, `boom` and `zip` are synthesized in code (src/audio/synth.ts): original, no source files, and none here. So are the supporter sounds `glass`, `arcade` and `soft` (src/audio/synths.ts, `SUPPORTER_SYNTHS`).
 
 ## Installed
 
@@ -31,7 +31,7 @@ The ids `vice`, `body`, `pop`, `bell`, `tok`, `perc`, `confirmed`, `kick` and `r
 
 ## Gains
 
-`scripts/sfx.mts` writes `src/audio/gains.ts`. Each sound's gain is the loudest 10 ms RMS of thock divided by that of the sound as written (the synthesized sounds from their renders, `tone` from `hit.ogg`, an osu! sound from its committed file unless `--osu` rebuilds it), capped at 1; the script prints how many dB a capped sound stays short.
+`scripts/sfx.mts` writes `src/audio/gains.ts`. Each sound's gain is the loudest 10 ms RMS of thock divided by that of the sound as written (the synthesized sounds, public and supporter, from their renders, `tone` from `hit.ogg`, an osu! sound from its committed file unless `--osu` rebuilds it), capped at 1; the script prints how many dB a capped sound stays short.
 
 ## Shortlist (swap candidates)
 

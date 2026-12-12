@@ -29,12 +29,13 @@ export function footerShown(path: string): boolean {
 }
 
 export interface FooterLink {
-  href: '/convert' | '/privacy';
-  label: 'convert' | 'privacy';
+  href: '/convert' | '/privacy' | '/supporter';
+  label: 'convert' | 'privacy' | 'supporter';
 }
 
-/** The footer's links, in order. */
+/** The footer's links, in order: supporter last, quiet, the one way to it for a visitor signed out. */
 export const FOOTER_LINKS: readonly FooterLink[] = [
   { href: '/convert', label: 'convert' },
   { href: '/privacy', label: 'privacy' },
+  { href: '/supporter', label: 'supporter' },
 ];

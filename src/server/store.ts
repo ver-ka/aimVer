@@ -5,6 +5,7 @@
 
 import type { RunRow, SubmitResult } from '../account/backend';
 import type { Board } from '../account/boards';
+import type { BannerExt } from '../account/bannerUpload';
 import type { RoomStatus } from '../rooms/score';
 import type { RoundConfig, StoredRoomSettings } from '../rooms/settings';
 
@@ -12,10 +13,11 @@ export interface ServerStore {
   /** The user a session token belongs to, or null. */
   userOf(token: string): Promise<string | null>;
   /**
-   * The player's profile, or null when the player has not claimed a handle; `avatarHidden` is the
-   * owner's flag on their custom avatar.
+   * The player's profile, or null when the player has not claimed a handle; `avatarHidden` and
+   * `bannerHidden` are the owner's flags on their custom avatar and banner, `supporterUntil` when their
+   * supporter time ends (ISO; null for none).
    */
-  profileOf(userId: string): Promise<{ handle: string; banned: boolean; avatarHidden: boolean } | null>;
+  profileOf(userId: string): Promise<{ handle: string; banned: boolean; avatarHidden: boolean; bannerHidden: boolean; supporterUntil: string | null } | null>;
   /**
    * Whether the player may be given `count` more tickets of `board` (mint_guard): 'too_fast' past 30
    * a board in a rolling hour or 300 in all in a rolling day, recording nothing; else the grant is
@@ -59,7 +61,7 @@ export interface ServerStore {
   /** The player's all-time rank on the board and the board's size, or null when they are not on it. */
   rankOf(userId: string, board: Board): Promise<{ rank: number; total: number } | null>;
   /**
-   * Deletes the player: their stored logs and custom avatar, then their user, whose rows (profile,
+   * Deletes the player: their custom banner, custom avatar and stored logs, then their user, whose rows (profile,
    * runs, docs, submissions, ticket mints and reuses) go with it by cascade. False when there is no
    * such user.
    */
@@ -121,6 +123,33 @@ export interface ServerStore {
   hiddenAvatars(limit: number): Promise<string[]>;
   /** Clears the avatar_url of these players, whatever it holds. */
   clearAvatarUrls(userIds: readonly string[]): Promise<void>;
+  /**
+   * Claims the player's banner slot (banner_claim, 20261204000024_supporter.sql), atomically: an upload
+   * only while the player is a supporter ('not_supporter' else, nothing recorded), at most once every
+   * BANNER_GAP_MS and BANNER_DAY_MAX times a UTC day; a removal, supporter or not, not counted; either
+   * holds the slot for BANNER_GAP_MS, so an upload and a removal of one player never overlap.
+   * 'too_fast' while the slot is held or the day's uploads are spent, recording nothing; 'no_profile'
+   * for a player with no profile.
+   */
+  claimBanner(userId: string, upload: boolean): Promise<'ok' | 'too_fast' | 'no_profile' | 'not_supporter'>;
+  /** Stores a banner at `path` in the public banners bucket as `type` (the sniffed one), over one already there, cached 300 s; false when it fails. */
+  putBanner(path: string, bytes: Uint8Array, type: string): Promise<boolean>;
+  /** Deletes objects of the banners bucket; the paths no longer stored afterwards (a path already gone counts). */
+  removeBanners(paths: readonly string[]): Promise<string[]>;
+  /** Sets the player's banner stamp (profiles.banner_at, `at` in ms) and its file's format (banner_ext) together, or clears both for null; false when the player has no profile. */
+  stampBanner(userId: string, stamp: { at: number; ext: BannerExt } | null): Promise<boolean>;
+  /** Clears the banner stamps (and formats) of these players. */
+  clearBannerStamps(userIds: readonly string[]): Promise<void>;
+  /** The paths the banner stamps of `userIds` name (bannerPath of the id and banner_ext), shown or not. */
+  stampedBanners(userIds: readonly string[]): Promise<string[]>;
+  /** One page of the banners bucket's objects whose path starts with `prefix`, as listLogs pages the logs bucket. */
+  listBanners(prefix: string, cursor: string | null, limit: number): Promise<{ banners: { path: string; at: number }[]; next: string | null }>;
+  /**
+   * Players whose banner goes (banner_lapsed_owners, 20261204000024_supporter.sql), who have a file in
+   * the banners bucket or a stamp: banned, hidden, or whose supporter time ended before `before` (ms)
+   * or who have none; in id order, `limit` at most.
+   */
+  lapsedBanners(before: number, limit: number): Promise<string[]>;
   /**
    * Awards the player every badge due (award_badges, 20261204000020_badges.sql), and, when `place`
    * is a counted run of theirs ranked 1 on its all-time board, first for the run.

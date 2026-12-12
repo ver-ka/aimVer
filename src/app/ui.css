@@ -45,6 +45,7 @@ footer.foot a:hover, footer.foot a:focus-visible, footer.foot a.on { color: var(
 .theme-side { padding: 0 2px 2px; color: var(--dim); }
 .theme-pop .theme-opt { font: inherit; line-height: 1; width: 100%; padding: 7px 10px; text-align: left; }
 .theme-pop .theme-opt .opt-check { margin-left: auto; }
+.theme-pop .theme-perk { padding: 0 2px; color: var(--blue); }
 /* a narrow screen: the button on its own line above the links, its panel centred over it */
 @media (max-width: 520px) {
   footer.foot { grid-template-columns: minmax(0, 1fr); justify-items: center; }
@@ -81,6 +82,9 @@ body > main.page { flex: 1 0 auto; width: 100%; }
 .theme-in { position: absolute; opacity: 0; width: 1px; height: 1px; margin: 0; pointer-events: none; }
 .theme-opt:has(.theme-in:focus-visible) { outline: 1px solid var(--blue); outline-offset: 2px; }
 .theme-strip { display: inline-flex; gap: 2px; flex: none; }
+/* A supporter theme's tag after its name; under the options, the perk link and a lapsed pick's note (as the sound tab's). */
+.theme-tag { font-size: 12px; color: var(--dim); }
+.theme-pick { display: grid; gap: 8px; min-width: 0; }
 .theme-strip > i { display: block; width: 12px; height: 12px; border: 1px solid var(--edge); border-radius: 2px; }
 .tabs button { font: inherit; border: 0; background: transparent; color: var(--dim); padding: 5px 14px; border-radius: 5px; cursor: pointer; }
 .tabs button.on { color: var(--blue); background: var(--bg3); }
@@ -199,6 +203,10 @@ html[data-session] .wk-slot:empty { height: 83px; margin: 0 0 16px; background: 
   [data-tip]:hover::after { opacity: 1; visibility: visible; }
 }
 .btns { display: flex; flex-wrap: wrap; gap: 8px; }
+/* A sound row of the sound tab (Sound.tsx): under its controls, a non-supporter's link to /supporter and a lapsed pick's note. */
+.snd-pick { display: grid; gap: 8px; min-width: 0; }
+.snd-aux, .theme-aux { display: flex; flex-wrap: wrap; align-items: baseline; gap: 6px 14px; font-size: 13px; }
+.snd-aux a, .theme-aux a { color: var(--blue); }
 .field input[type='checkbox'] { accent-color: var(--blue); justify-self: start; }
 .st-check { justify-self: start; text-decoration: none; }
 .preview { width: 120px; height: 120px; background: var(--bg); border: 1px solid var(--line); border-radius: 8px; position: relative; }
@@ -833,6 +841,13 @@ input[aria-invalid='true']:focus, input[aria-invalid='true']:focus-visible { out
 .ac-av-acts { padding-bottom: 0; }
 .ac-file.btn:hover { border-color: var(--dim); color: var(--hi); }
 .ac-file.btn.off:hover { border-color: var(--line); color: var(--fg); }
+/* The banner picker: the stored banner (or an empty strip) at the profile's shape, beside upload and remove; locked, dimmed. */
+.ac-bn-row { display: grid; grid-template-columns: minmax(150px, 300px) minmax(0, 1fr); align-items: center; gap: 12px 20px; padding-bottom: 12px; }
+.ac-bn-art { position: relative; display: block; aspect-ratio: 3 / 1; overflow: hidden; border-radius: 6px; background: var(--bg); border: 1px solid var(--line); }
+.ac-bn-art img { position: absolute; inset: 0; width: 100%; height: 100%; object-fit: cover; }
+.ac-bn-empty { border-style: dashed; }
+.ac-bn-locked .ac-bn-art { opacity: 0.5; }
+.ac-bn-acts { padding-bottom: 0; }
 .ac-save { display: flex; align-items: center; gap: 16px; margin-top: 10px; padding-top: 18px; border-top: 1px solid var(--line); }
 .ac-acts { justify-self: stretch; max-width: 720px; display: flex; flex-wrap: wrap; align-items: center; gap: 12px 20px; padding: 0 20px; }
 .ac-acts .btn { white-space: nowrap; }
@@ -857,6 +872,7 @@ input[aria-invalid='true']:focus, input[aria-invalid='true']:focus-visible { out
   .ac-a { grid-area: a; justify-content: flex-end; }
   .ac-acts { padding: 0; gap: 10px; }
   .ac-pick-acts { padding: 0 6px; }
+  .ac-bn-row { grid-template-columns: minmax(0, 1fr); }
 }
 
 /* Profile (/u/<handle>): the head card, bests beside the setup card, the year's activity, progress and recent runs, each a card. */
@@ -895,6 +911,17 @@ input[aria-invalid='true']:focus, input[aria-invalid='true']:focus-visible { out
 .pf-place { display: grid; gap: 4px; margin-left: 4px; padding-left: 36px; border-left: 1px solid var(--line); }
 .pf-place .pf-label { order: -1; white-space: nowrap; }
 .pf-place b { font-size: 44px; line-height: 1; font-weight: 500; color: var(--hi); font-variant-numeric: tabular-nums; white-space: nowrap; }
+/*
+ * A supporter's custom banner: behind the hero, bled to the card's edges, cropped to fill, under a scrim
+ * that darkens towards the foot. The handle and the numbers each sit on a solid panel of the card's
+ * colour, so their text reads on any picture (white included); the avatar wears a ring of the card's colour.
+ */
+.pf-banner { position: absolute; inset: -28px -32px -24px; z-index: -2; overflow: hidden; border-radius: 10px 10px 0 0; background: var(--bg); }
+.pf-banner img { position: absolute; inset: 0; width: 100%; height: 100%; object-fit: cover; }
+.pf-banner::after { content: ''; position: absolute; inset: 0; border-radius: inherit; background: linear-gradient(to bottom, color-mix(in srgb, var(--bg2) 10%, transparent), color-mix(in srgb, var(--bg2) 45%, transparent) 75%, color-mix(in srgb, var(--bg2) 90%, transparent)); }
+.pf-has-banner :is(.pf-who, .pf-nums) { position: relative; }
+.pf-has-banner :is(.pf-who, .pf-nums)::before { content: ''; position: absolute; inset: -12px -14px; z-index: -1; border-radius: 10px; background: var(--bg2); }
+.pf-has-banner .pf-id > .av { box-shadow: 0 0 0 4px var(--bg2); }
 .pf-about { position: relative; display: flex; flex-wrap: wrap; align-items: center; justify-content: space-between; gap: 14px 32px; margin-top: 24px; padding-top: 20px; border-top: 1px solid var(--line); }
 .pf-bio { margin: 0; color: var(--fg); font-size: 15px; overflow-wrap: anywhere; }
 .pf-socials { display: flex; flex-wrap: wrap; align-items: center; gap: 6px 18px; }
@@ -1032,6 +1059,8 @@ a.pf-score:hover { color: var(--blue); }
   .pf-head { padding: 20px; }
   .pf-top { grid-template-columns: minmax(0, 1fr); gap: 28px; min-height: 0; }
   .pf-id { gap: 16px; }
+  .pf-banner { inset: -20px -20px -20px; }
+  .pf-has-banner :is(.pf-who, .pf-nums)::before { inset: -10px -12px; }
   /* a long handle stays whole: the flag goes under it first */
   .pf-handle { font-size: 22px; }
   .pf-nums { flex-wrap: wrap; gap: 16px 28px; }
@@ -1416,6 +1445,53 @@ td.lb-date { color: var(--fg); }
 .pv ul { margin: 0 0 8px; padding-left: 20px; }
 .pv a { color: var(--blue); text-decoration: none; }
 .pv a:hover, .pv a:focus-visible { text-decoration: underline; }
+/* The supporter page (app/supporter/page.tsx): a reading column of labels; each perk its small preview
+   beside a line, the packs as three cards, the terms a plain list. */
+.sp { max-width: 760px; }
+.sp-title { margin: 0 0 10px; font-size: 28px; font-weight: 500; color: var(--hi); }
+.sp p, .sp li { line-height: 1.6; color: var(--fg); font-size: 14px; }
+.sp > p { margin: 0 0 6px; }
+.sp .sp-lede { color: var(--hi); font-size: 16px; }
+.sp .sp-status { margin: 14px 0 0; color: var(--hi); }
+.sp section { margin: 32px 0 0; }
+.sp h2 { margin: 0 0 14px; font-size: 16px; font-weight: 500; color: var(--hi); }
+.sp ul { margin: 0; padding: 0; list-style: none; }
+.sp-perks { display: grid; gap: 18px; }
+.sp-perk { display: grid; grid-template-columns: 290px minmax(0, 1fr); align-items: center; gap: 20px; }
+.sp-perk h3 { margin: 0 0 2px; font-size: 14px; font-weight: 500; color: var(--hi); }
+.sp-perk p { margin: 0; }
+.sp-art { display: flex; align-items: center; min-height: 44px; }
+.sp-small { font-size: 12px; color: var(--dim); }
+.sp-badges, .sp-themes { display: flex; flex-wrap: wrap; gap: 14px; }
+.sp-badge, .sp-theme { display: inline-flex; align-items: center; gap: 6px; }
+.sp-colours { display: grid; grid-template-columns: repeat(6, 16px); gap: 6px; }
+.sp-colours > i { display: block; width: 16px; height: 16px; border-radius: 50%; }
+.sp-banner { position: relative; display: block; width: 180px; aspect-ratio: 3 / 1; border-radius: 6px; border: 1px dashed var(--edge); background: linear-gradient(120deg, color-mix(in srgb, var(--blue) 22%, var(--bg2)), color-mix(in srgb, var(--purple) 22%, var(--bg2))); }
+.sp-banner-av { position: absolute; left: 12px; bottom: 10px; width: 20px; height: 20px; border-radius: 50%; background: var(--bg3); border: 2px solid var(--bg2); }
+.sp-banner-line { position: absolute; left: 40px; bottom: 16px; width: 56px; height: 6px; border-radius: 3px; background: var(--bg3); }
+.sp-packs { display: grid; grid-template-columns: repeat(3, minmax(0, 1fr)); gap: 12px; }
+.sp-pack { display: grid; justify-items: start; gap: 4px; padding: 18px; background: var(--bg2); border-radius: 10px; }
+.sp-pack-name { color: var(--fg); }
+.sp-pack-price { font-size: 24px; color: var(--hi); font-variant-numeric: tabular-nums; }
+.sp-pack-days { font-size: 13px; color: var(--dim); }
+.sp-pack .sp-buy { margin-top: 10px; }
+/* buying is not open yet: the disabled button's label stays readable (no half opacity) */
+.sp-pack .sp-buy:disabled { opacity: 1; }
+.sp-terms { display: grid; gap: 6px; }
+.sp-terms li { position: relative; padding-left: 16px; }
+.sp-terms li::before { content: '–'; position: absolute; left: 0; color: var(--dim); }
+@media (max-width: 640px) {
+  .sp-perks { gap: 26px; }
+  .sp-perk { grid-template-columns: minmax(0, 1fr); gap: 8px; }
+  .sp-packs { grid-template-columns: minmax(0, 1fr); }
+}
+/* The account page's supporter status, above the editor: the line, then its links. */
+.ac-sp { display: flex; flex-wrap: wrap; align-items: center; gap: 8px 18px; }
+.ac-sp-line { color: var(--fg); }
+.ac-sp-ending { color: var(--hi); }
+.ac-sp a { color: var(--blue); text-decoration: none; }
+.ac-sp a:hover, .ac-sp a:focus-visible { text-decoration: underline; }
+
 /* A quiet link under a card or in the account menu. */
 
 /* the public sens converter at /convert: the inputs on one line, the two figures large, a quiet table of every game */
@@ -1510,3 +1586,53 @@ td.lb-date { color: var(--fg); }
   .fb-note { grid-area: note; font-size: 13px; }
   .fb-best { grid-area: best; }
 }
+
+/*
+ * A supporter's name colour (nameColour.ts): each preset's value for the dark themes and for the light,
+ * NAME_COLOURS of src/account/nameColours.ts (nameColour.test.ts holds the two equal; nameColours.test.ts
+ * holds each value to 4.5:1 on every ground of its mode). A named element sets --name to one of these and
+ * takes .is-named; on the board's own row it wins over the row's board colour.
+ */
+:root {
+  --name-rose: #f28ba8;
+  --name-coral: #f4917a;
+  --name-peach: #f5ab84;
+  --name-amber: #f2b350;
+  --name-gold: #e8cf5a;
+  --name-lime: #b4dc5c;
+  --name-mint: #6fe0b0;
+  --name-teal: #4fd2cc;
+  --name-sky: #6cc4ff;
+  --name-ice: #a8dcff;
+  --name-violet: #b49cff;
+  --name-lilac: #dca4f0;
+}
+[data-mode='light'] {
+  --name-rose: #b02f55;
+  --name-coral: #a83e25;
+  --name-peach: #9a4a1a;
+  --name-amber: #8c5300;
+  --name-gold: #766000;
+  --name-lime: #476e00;
+  --name-mint: #0f6f4a;
+  --name-teal: #096c68;
+  --name-sky: #11669e;
+  --name-ice: #3a6688;
+  --name-violet: #6340c8;
+  --name-lilac: #8a3fa8;
+}
+.is-named, .lb-me .lb-handle.is-named { color: var(--name); }
+/* the editor's name colour picker (NameColourPicker.tsx): none, then a chip per preset, its swatch and name */
+.ac-ncs { margin: 0; padding: 0; border: 0; min-width: 0; }
+.ac-ncs > legend { width: 100%; margin-bottom: 14px; padding: 14px 0 0; }
+.ac-nc-list { display: flex; flex-wrap: wrap; align-items: center; gap: 8px; }
+.ac-nc { position: relative; display: inline-flex; align-items: center; gap: 8px; min-height: 44px; box-sizing: border-box; padding: 6px 10px; font-size: 13px; line-height: 18px; color: var(--fg); white-space: nowrap; }
+.ac-nc.on { color: var(--hi); }
+.ac-nc-in { position: absolute; opacity: 0; width: 1px; height: 1px; margin: 0; pointer-events: none; }
+.ac-nc:has(.ac-nc-in:focus-visible) { outline: 1px solid var(--blue); outline-offset: 2px; }
+.ac-nc:has(.ac-nc-in:disabled) { cursor: not-allowed; }
+.ac-nc:has(.ac-nc-in:disabled):hover { border-color: var(--edge); }
+.ac-nc:has(.ac-nc-in:disabled):not(.on) .ac-nc-name { color: var(--dim); }
+.ac-nc-dot { width: 14px; height: 14px; flex: none; border-radius: 50%; background: var(--name); }
+.ac-nc-aux { display: flex; flex-wrap: wrap; align-items: baseline; gap: 6px 14px; margin-top: 12px; font-size: 13px; }
+.ac-nc-aux a { color: var(--blue); }

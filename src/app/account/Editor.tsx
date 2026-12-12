@@ -6,6 +6,7 @@ import { COUNTRY_CODES, countryName } from '../../account/countries';
 import { handleChangeAllowedAt } from '../../account/handle';
 import { utcDay } from '../../account/periods';
 import { BIO_MAX, type OwnProfile } from '../../account/profile';
+import { isActive } from '../../account/supporter';
 import { PLATFORMS } from '../../account/socials';
 import { emitLocal } from '../../sync/hooks';
 import { PLATFORM_LABEL } from '../copy';
@@ -15,6 +16,8 @@ import { Button } from '../components/Button';
 import { refreshAccount, signOut } from '../components/useAccount';
 import { AvatarPicker } from './AvatarPicker';
 import { BadgePicker } from './BadgePicker';
+import { BannerPicker } from './BannerPicker';
+import { NameColourPicker } from './NameColourPicker';
 import { ERROR_TEXT, exportFileName, formOf, patchOf, type EditorField, type EditorForm } from './logic';
 import { DASH } from '../components/dash';
 
@@ -54,6 +57,8 @@ function ProfileForm({ profile, onEdit }: { profile: OwnProfile; onEdit: () => v
   const [busy, setBusy] = useState(false);
   // When the page opened: the handle stays locked until its cooldown ends, read again on the next visit.
   const [openedAt] = useState(() => Date.now());
+  // Whether the player is a supporter (the name colour's presets open), as of the profile read.
+  const active = isActive(profile.supporterUntil, new Date(openedAt));
   const id = useId();
 
   const allowedAt = handleChangeAllowedAt(profile.handleChangedAt);
@@ -183,7 +188,11 @@ function ProfileForm({ profile, onEdit }: { profile: OwnProfile; onEdit: () => v
 
       <AvatarPicker handle={profile.handle} url={profile.avatarUrl} custom={profile.avatarCustom} hidden={profile.avatarHidden} />
 
+      <BannerPicker url={profile.bannerUrl} set={profile.bannerSet} hidden={profile.bannerHidden} active={active} />
+
       <BadgePicker handle={profile.handle} value={form.badge} onPick={(v) => edit({ badge: v })} />
+
+      <NameColourPicker value={form.nameColour} active={active} onPick={(v) => edit({ nameColour: v })} />
 
       <div className="ac-save">
         <Button type="submit" kind="primary" disabled={busy || !dirty}>

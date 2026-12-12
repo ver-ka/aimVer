@@ -1,6 +1,8 @@
 import { afterAll, beforeAll, beforeEach, describe, expect, it } from 'vitest';
 import type { BestRow, BoardRow, ProfilePage, PublicRun, RecentRow, Res } from '../../src/account/backend';
 import { isBadgeId, type BadgeId } from '../../src/account/badges';
+import type { NameColourId } from '../../src/account/nameColours';
+import type { SupporterTier } from '../../src/account/supporter';
 import { BOARDS, PAGE_SIZE, type Board } from '../../src/account/boards';
 import { FAKE_STATE_KEY } from '../../src/account/client';
 import { awardFor, awardRanksAt, banPlayer, hideRun, liveBadges } from '../../src/account/fake/badges';
@@ -87,6 +89,8 @@ const SERVICE_CALLS = [
   [`select * from public.stale_logs(now(), 10)`],
   [`select public.clear_log_paths('[]')`],
   [`select public.avatar_claim($1, true)`, 'uid'],
+  [`select public.banner_claim($1, true)`, 'uid'],
+  [`select * from public.banner_lapsed_owners(now(), 10)`],
   [`select public.prune_submissions(10)`],
   [`select * from public.hidden_avatar_owners(10)`],
   [`select * from public.client_footprints(10)`],
@@ -106,6 +110,8 @@ const SERVICE_CALLS = [
   [`select public.room_round($1, 'ABCD')`, 'uid'],
   [`select public.room_submit($1, $1, 1, '{}')`, 'uid'],
   [`select public.rooms_cleanup()`],
+  [`select public.supporter_add($1, '1m', 30, 1, null)`, 'uid'],
+  [`select public.supporter_revoke($1, 'owner')`, 'uid'],
 ] as const;
 /** Functions nobody calls through the API: the trigger functions (the service role keeps Supabase's default grant on them) and the internal ones. */
 const TRIGGER_FUNCTIONS = ['docs_keep_newest()', 'docs_quota()', 'profiles_handle()', 'runs_quota()', 'stamp_updated_at()'];
@@ -139,12 +145,15 @@ const INTERNAL_FUNCTIONS = [
   'room_tidy(uuid)',
   'season_podiums_at(timestamp with time zone)',
   'shown(uuid)',
+  'supporter_active(uuid)',
 ];
 const SERVICE_FUNCTIONS = [
   'avatar_claim(uuid,boolean)',
   'award_badges(uuid,uuid,integer)',
   'award_ranks(timestamp with time zone)',
   'award_sweep(uuid,integer)',
+  'banner_claim(uuid,boolean)',
+  'banner_lapsed_owners(timestamp with time zone,integer)',
   'best_score(uuid,text,integer,timestamp with time zone)',
   'clear_log_paths(jsonb)',
   'client_footprints(integer)',
@@ -168,6 +177,8 @@ const SERVICE_FUNCTIONS = [
   'stale_logs(timestamp with time zone,integer)',
   'submit_finish(uuid,jsonb,jsonb)',
   'submit_guard(uuid,uuid,uuid)',
+  'supporter_add(uuid,text,integer,integer,text)',
+  'supporter_revoke(uuid,text)',
   'top_score(text,integer)',
 ];
 
@@ -199,6 +210,8 @@ const boardRowOf = (r: Row): BoardRow => ({
   at: iso(r.at),
   hasLog: r.has_log as boolean,
   badge: (r.badge ?? null) as BadgeId | null,
+  nameColour: (r.name_colour ?? null) as NameColourId | null,
+  badgeTier: (r.badge_tier ?? null) as SupporterTier | null,
 });
 
 const bestRowOf = (r: Row): BestRow => ({
@@ -237,6 +250,10 @@ function profilePageOf(v: Row | null): ProfilePage | null {
       setup: v.setup as ProfilePage['profile']['setup'],
       finder: v.finder as ProfilePage['profile']['finder'],
       createdAt: iso(v.created_at),
+      supporter: v.supporter as boolean,
+      supporterTier: v.supporter_tier as SupporterTier,
+      nameColour: (v.name_colour ?? null) as NameColourId | null,
+      banner: (v.banner ?? null) as string | null,
     },
     runs: v.runs as number,
     playedMs: v.played_ms as number,
@@ -246,24 +263,28 @@ function profilePageOf(v: Row | null): ProfilePage | null {
       at: iso(b.at),
       backfill: b.backfill as boolean,
       boards: (b.boards as Row[]).map((x) => ({ drill: x.drill as Board['drill'], durationMs: x.duration_ms as number })),
+      ...(b.tier === undefined ? {} : { tier: b.tier as SupporterTier }),
     })),
   };
 }
 
 /**
- * The fixtures with two badge picks: demo, also given supporter by hand (as only SQL grants it), picks
- * an earned badge that is not their rarest (rows show it), and the gridshot 30 s #2 picks dev, which
- * they have not earned (rows show none).
+ * The fixtures with three badge picks: demo, also given supporter by hand (as only SQL grants it; with
+ * no months, so its tier reads as the first), picks an earned badge that is not their rarest (rows show
+ * it), and the gridshot 30 s #2 picks dev, which they have not earned (rows show none); the active
+ * supporter (7 months) is given the badge too and picks it (rows show it, tier 2).
  */
 function withPicks(fixtures: FakeState): FakeState {
   const demo = fixtures.profiles.find((p) => p.handle === 'demo')!;
-  const supporter = { userId: demo.id, badge: 'supporter' as const, at: new Date(FIXTURE_NOW).toISOString(), runs: [], backfill: false };
-  const base: FakeState = { ...fixtures, badges: [...(fixtures.badges ?? []), supporter] };
+  const fan = fixtures.profiles.find((p) => p.nameColour === 'teal')!;
+  const supporter = (userId: string) => ({ userId, badge: 'supporter' as const, at: new Date(FIXTURE_NOW).toISOString(), runs: [], backfill: false });
+  const base: FakeState = { ...fixtures, badges: [...(fixtures.badges ?? []), supporter(demo.id), supporter(fan.id)] };
   const second = ranked(counted(base), GRID30, null)[1].userId;
   const demoPick = liveBadges(base, demo.id).at(-1)!.badge;
+  const pickOf = (id: string) => (id === demo.id ? demoPick : id === second ? 'dev' : id === fan.id ? 'supporter' : undefined);
   return {
     ...base,
-    profiles: base.profiles.map((p) => (p.id === demo.id ? { ...p, badgeChoice: demoPick } : p.id === second ? { ...p, badgeChoice: 'dev' } : p)),
+    profiles: base.profiles.map((p) => (pickOf(p.id) === undefined ? p : { ...p, badgeChoice: pickOf(p.id) })),
   };
 }
 
@@ -367,6 +388,24 @@ describe('functions', () => {
           }
         }
       }
+      // Supporters: the pages and rows agree, and only the active supporter's stored colour shows.
+      const picked = state.profiles.filter((p) => p.nameColour);
+      const shownColours: (string | null)[] = [];
+      for (const p of picked) {
+        const page = data(await fake.profile(p.handle));
+        expect(profilePageOf(await one(ANON, `select public.profile_page($1) as v`, [p.handle]))).toEqual(page);
+        const want = data(await fake.boardRank(GRID30, null, p.id));
+        expect((await sqlRank(GRID30, null, p.id)).map((r) => ({ row: boardRowOf(r), total: Number(r.total) }))).toEqual(want === null ? [] : [want]);
+        shownColours.push(page!.profile.nameColour, want!.row.nameColour);
+      }
+      expect(shownColours).toEqual(['teal', 'teal', null, null, null, null]);
+      // The supporter badge's tier: on the active supporter's row (picked, 7 months) and page; demo's (no months) the first.
+      const fan = state.profiles.find((p) => p.nameColour === 'teal')!;
+      expect((await sqlRank(GRID30, null, fan.id)).map((r) => [r.badge, r.badge_tier])).toEqual([['supporter', 2]]);
+      expect(data(await fake.boardRank(GRID30, null, fan.id))!.row).toMatchObject({ badge: 'supporter', badgeTier: 2 });
+      expect(data(await fake.profile(fan.handle))!.badges.find((b) => b.id === 'supporter')?.tier).toBe(2);
+      expect(profilePageOf(await one(ANON, `select public.profile_page($1) as v`, ['demo']))!.badges.find((b) => b.id === 'supporter')?.tier).toBe(1);
+      expect(data(await fake.profile('demo'))!.badges.find((b) => b.id === 'supporter')?.tier).toBe(1);
       // Not vacuous: demo has a page, a best on every board, ten recent runs and a series.
       const demo = byHandle('demo').id;
       // Badges: demo's rows show the earned pick, not their rarest; the dev pick (not earned) shows none.
@@ -626,7 +665,7 @@ describe('functions', () => {
     const uid = await db.addUser();
     for (const [text, arg] of PUBLIC_CALLS) await as(ANON, text, arg ? [uid] : []);
     for (const t of ['profiles', 'runs', 'docs', 'submissions', 'reserved_handles', 'ticket_reuses', 'ticket_mints', 'badges', 'badge_runs', 'daily_runs', 'rooms',
-      'room_members', 'room_limits', 'room_rounds', 'room_results']) {
+      'room_members', 'room_limits', 'room_rounds', 'room_results', 'supporter_grants']) {
       await expect(as(ANON, `select * from public.${t}`)).rejects.toThrow(DENIED);
     }
   });
@@ -1185,7 +1224,7 @@ describe('functions', () => {
     expect(ms, 'daily_days').toBeLessThan(1500);
   }, 600_000);
 
-  it('the logs bucket exists and is private; the avatars bucket is public; the banners bucket is left to scripts/purge-banners.mts (migration 000023 runs no storage statement)', async () => {
+  it('the logs bucket exists and is private; the avatars bucket is public; the banners bucket is public, 000024 sets it (migration 000023 runs no storage statement)', async () => {
     expect(await db.sql(`select id, name, public, file_size_limit from storage.buckets order by id`)).toEqual([
       { id: 'avatars', name: 'avatars', public: true, file_size_limit: 65536 },
       { id: 'banners', name: 'banners', public: true, file_size_limit: 524288 },

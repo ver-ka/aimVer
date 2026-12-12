@@ -11,8 +11,9 @@ import { PAGE_SIZE, isBoard, type Board } from './boards';
 import { gunzipCapped, gzip } from './gzip';
 import { FIRST_SEASON, PERIODS, periodStart, utcDay } from './periods';
 import { BADGES, BETA_BEFORE, isBadgeId } from './badges';
+import { NAME_COLOURS } from './nameColours';
 import { HOLD_OVER_TOP } from './plausibility';
-import { humanRun, humanRunUnder, jpegOf, runCfg, summaryFor, underTop, webpOf } from './testing';
+import { humanRun, humanRunUnder, jpegOf, pngOf, runCfg, summaryFor, underTop, webpOf, webpXOf } from './testing';
 import { MAX_LOG_BYTES, decodeLog, encodeLog } from './wire';
 import { dailyConfig, dailyFor, epochOf, utcDate, type DailyToday } from '../daily/def';
 import type { RoomSettingsInput } from '../rooms/settings';
@@ -30,6 +31,12 @@ export interface ContractRig {
   signOut(): Promise<void>;
   /** Moves the backend's clock on: the fake skips ahead, a real backend waits. */
   elapse(ms: number): Promise<void>;
+  /**
+   * Sets player `n`'s supporter time as the owner's grants would leave their profile: ending `days`
+   * days from now (0 or less: already lapsed), with `months` months ever, and the supporter badge
+   * once the months reach 1 (kept after). The player has a profile.
+   */
+  supporter(n: 1 | 2, days: number, months: number): Promise<void>;
 }
 
 /** A handle no earlier run of the suite used. */
@@ -215,6 +222,9 @@ export function backendContract(name: string, rig: () => Promise<ContractRig>, s
         for (const row of data(await b.board(board, null, 1)).rows) {
           if (!earned.has(row.userId)) earned.set(row.userId, await earnedBy(row.handle));
           expect(row.badge === null || earned.get(row.userId)!.includes(row.badge)).toBe(true);
+          // A tier only on a supporter badge.
+          if (row.badge === 'supporter') expect([1, 2, 3]).toContain(row.badgeTier);
+          else expect(row.badgeTier).toBeNull();
           // A player who earned none shows none (a badge is opt-in: earning one never shows it).
           if (earned.get(row.userId)!.length === 0) expect(row.badge).toBeNull();
         }
@@ -227,13 +237,106 @@ export function backendContract(name: string, rig: () => Promise<ContractRig>, s
       const beta = Date.now() < Date.parse(BETA_BEFORE);
       if (mineFirst) expect(mineEarned).toContain('first');
       if (beta) expect(mineEarned).toContain('beta');
-      expect(mine.badge).toBeNull();
+      expect([mine.badge, mine.badgeTier]).toEqual([null, null]);
       const pick = mineFirst ? 'first' : beta ? 'beta' : null;
       if (pick !== null) {
         await r.signInAs(1);
         data(await b.updateProfile({ badgeChoice: pick }));
-        expect(data(await b.boardRank(GRID15, null, me))!.row.badge).toBe(pick);
+        expect(data(await b.boardRank(GRID15, null, me))!.row).toMatchObject({ badge: pick, badgeTier: null });
       }
+    }, 60_000);
+
+    check('the supporter badge carries its tier from the months on the profile, and on a board row only when picked', async (ctx) => {
+      const r = await rig();
+      const b = r.backend;
+      const h = freshHandle();
+      await r.signInAs(1);
+      const me = data(await b.claimHandle(h)).id;
+      const [ticket] = data(await b.tickets(GRID15, 1));
+      const top = data(await b.board(GRID15, null, 1)).rows[0]?.score ?? null;
+      const run = humanRunUnder(runCfg(GRID15.drill, GRID15.durationMs, ticket.seed), top, 12);
+      if (run === null) return ctx.skip(`every honest run scores past ${HOLD_OVER_TOP} × the board's top of ${top}`);
+      await r.elapse(GRID15.durationMs);
+      expect(data(await b.submit(summaryFor(run), ticket, await gzip(encodeLog(run.log)!)))).toMatchObject({ status: 'verified' });
+      const shown = async () => {
+        const badge = data(await b.profile(h))!.badges.find((x) => x.id === 'supporter');
+        const row = data(await b.boardRank(GRID15, null, me))!.row;
+        return { profile: badge === undefined ? null : (badge.tier ?? null), row: [row.badge, row.badgeTier] };
+      };
+      // The owner's grants give the badge with the months.
+      await r.supporter(1, 30, 7);
+      expect(await shown()).toEqual({ profile: 2, row: [null, null] });
+      await r.signInAs(1);
+      data(await b.updateProfile({ badgeChoice: 'supporter' }));
+      expect(await shown()).toEqual({ profile: 2, row: ['supporter', 2] });
+      // Lapsed: the badge and its tier stay. A revoke that takes the months under 6: the first tier.
+      await r.supporter(1, 0, 7);
+      expect(await shown()).toEqual({ profile: 2, row: ['supporter', 2] });
+      await r.supporter(1, 30, 3);
+      expect(await shown()).toEqual({ profile: 1, row: ['supporter', 1] });
+      await r.supporter(1, 30, 24);
+      expect(await shown()).toEqual({ profile: 3, row: ['supporter', 3] });
+      // Another pick: the row shows it, with no tier.
+      data(await b.updateProfile({ badgeChoice: null }));
+      expect((await shown()).row).toEqual([null, null]);
+    }, 60_000);
+
+    check('stores a name colour pick: any of the 12 or null, nothing else; a fresh player is no supporter', async () => {
+      const r = await rig();
+      const b = r.backend;
+      const h = freshHandle();
+      await r.signInAs(1);
+      const fresh = data(await b.claimHandle(h));
+      expect([fresh.nameColourChoice, fresh.supporterUntil, fresh.supporterMonths]).toEqual([null, null, 0]);
+      for (const colour of [...NAME_COLOURS.map((c) => c.id), null]) {
+        expect(data(await b.updateProfile({ nameColour: colour })).nameColourChoice).toBe(colour);
+        expect(data(await b.ownProfile())?.nameColourChoice).toBe(colour);
+      }
+      data(await b.updateProfile({ nameColour: 'teal' }));
+      expect(await b.updateProfile({ nameColour: 'red' as never })).toEqual({ ok: false, error: 'invalid' });
+      expect(await b.updateProfile({ nameColour: 7 as never })).toEqual({ ok: false, error: 'invalid' });
+      expect(data(await b.ownProfile())?.nameColourChoice).toBe('teal');
+      // Stored, never shown: the player is no supporter.
+      const page = data(await b.profile(h))!;
+      expect([page.profile.supporter, page.profile.supporterTier, page.profile.nameColour]).toEqual([false, 0, null]);
+    });
+
+    check('the name colour shows on the profile and the board only while its player is a supporter', async (ctx) => {
+      const r = await rig();
+      const b = r.backend;
+      const h = freshHandle();
+      await r.signInAs(1);
+      const me = data(await b.claimHandle(h)).id;
+      const [ticket] = data(await b.tickets(GRID15, 1));
+      const top = data(await b.board(GRID15, null, 1)).rows[0]?.score ?? null;
+      const run = humanRunUnder(runCfg(GRID15.drill, GRID15.durationMs, ticket.seed), top, 12);
+      if (run === null) return ctx.skip(`every honest run scores past ${HOLD_OVER_TOP} × the board's top of ${top}`);
+      await r.elapse(GRID15.durationMs);
+      expect(data(await b.submit(summaryFor(run), ticket, await gzip(encodeLog(run.log)!)))).toMatchObject({ status: 'verified' });
+      data(await b.updateProfile({ nameColour: 'violet' }));
+      await r.signOut();
+      const shown = async () => {
+        const p = data(await b.profile(h))!.profile;
+        const row = data(await b.boardRank(GRID15, null, me))!.row;
+        const listed = data(await b.board(GRID15, null, 1)).rows.find((x) => x.userId === me);
+        return { supporter: p.supporter, tier: p.supporterTier, profile: p.nameColour, rank: row.nameColour, board: listed?.nameColour ?? null };
+      };
+      expect(await shown()).toEqual({ supporter: false, tier: 0, profile: null, rank: null, board: null });
+
+      await r.supporter(1, 30, 7);
+      const on = await shown();
+      expect(on).toMatchObject({ supporter: true, tier: 2, profile: 'violet', rank: 'violet' });
+      // On the first page only when the run ranks there.
+      if (data(await b.boardRank(GRID15, null, me))!.row.rank <= PAGE_SIZE) expect(on.board).toBe('violet');
+      await r.signInAs(1);
+      const own = data(await b.ownProfile())!;
+      expect([own.nameColourChoice, own.supporterMonths]).toEqual(['violet', 7]);
+      expect(Date.parse(own.supporterUntil!)).toBeGreaterThan(Date.now());
+
+      // Lapsed: nothing shows, the badge's tier stays and the pick is kept.
+      await r.supporter(1, 0, 7);
+      expect(await shown()).toEqual({ supporter: false, tier: 2, profile: null, rank: null, board: null });
+      expect(data(await b.ownProfile())?.nameColourChoice).toBe('violet');
     }, 60_000);
 
     check('a custom avatar: upload shows as the profile\'s own, a second within 30 s is too fast, removal clears it', async () => {
@@ -277,6 +380,80 @@ export function backendContract(name: string, rig: () => Promise<ContractRig>, s
       await r.signOut();
       expect(await b.uploadAvatar(new Blob([new Uint8Array(webpOf(256, 256))]))).toEqual({ ok: false, error: 'failed' });
       expect(await b.removeAvatar()).toEqual({ ok: false, error: 'failed' });
+    });
+
+    check('a custom banner: a supporter\'s alone; it shows while they are one, is kept on lapse, and they may still remove it', async () => {
+      const r = await rig();
+      const b = r.backend;
+      await r.signInAs(1);
+      const h = freshHandle();
+      data(await b.claimHandle(h));
+      const banner = () => new Blob([new Uint8Array(webpOf(1500, 500))], { type: 'image/png' });
+      expect(data(await b.ownProfile())).toMatchObject({ bannerSet: false, bannerUrl: null, bannerHidden: false });
+      expect(data(await b.profile(h))?.profile.banner).toBeNull();
+      // No supporter: refused, nothing stored, no slot taken.
+      expect(await b.uploadBanner(banner())).toEqual({ ok: false, error: 'not_supporter' });
+      expect(data(await b.ownProfile())?.bannerSet).toBe(false);
+
+      await r.supporter(1, 30, 1);
+      const first = data(await b.uploadBanner(banner()));
+      expect(data(await b.ownProfile())).toMatchObject({ bannerSet: true, bannerUrl: first.url });
+      expect(data(await b.profile(h))?.profile.banner).toBe(first.url);
+      await r.signOut();
+      expect(data(await b.profile(h))?.profile.banner).toBe(first.url);
+      await r.signInAs(1);
+      // One upload every 30 s; a removal waits too.
+      expect(await b.uploadBanner(banner())).toEqual({ ok: false, error: 'too_fast' });
+      expect(await b.removeBanner()).toEqual({ ok: false, error: 'too_fast' });
+
+      // Lapsed: it shows nowhere, the file is kept, and no new one goes up.
+      await r.supporter(1, 0, 1);
+      expect(data(await b.profile(h))?.profile.banner).toBeNull();
+      expect(data(await b.ownProfile())).toMatchObject({ bannerSet: true, bannerUrl: first.url });
+      await r.elapse(31_000);
+      expect(await b.uploadBanner(banner())).toEqual({ ok: false, error: 'not_supporter' });
+      // Back: the same banner shows again.
+      await r.supporter(1, 30, 2);
+      expect(data(await b.profile(h))?.profile.banner).toBe(first.url);
+      // A JPEG (a browser that writes no WebP) replaces it, as a JPEG.
+      await r.elapse(31_000);
+      const jpeg = data(await b.uploadBanner(new Blob([new Uint8Array(jpegOf(1500, 500))], { type: 'image/jpeg' })));
+      expect(jpeg.url).not.toBe(first.url);
+      expect(data(await b.ownProfile())).toMatchObject({ bannerSet: true, bannerUrl: jpeg.url });
+      expect(data(await b.profile(h))?.profile.banner).toBe(jpeg.url);
+      await r.elapse(31_000);
+      // Lapsed again, the player may still take it down.
+      await r.supporter(1, 0, 2);
+      expect(data(await b.removeBanner())).toBeNull();
+      expect(data(await b.ownProfile())).toMatchObject({ bannerSet: false, bannerUrl: null });
+      await r.supporter(1, 30, 3);
+      expect(data(await b.profile(h))?.profile.banner).toBeNull();
+      await r.elapse(31_000);
+      // None stored is no error.
+      expect(data(await b.removeBanner())).toBeNull();
+    });
+
+    check('a banner upload refuses what is no image, past 1500 × 500 once re-encoded, or animated; signed out it fails', async () => {
+      const r = await rig();
+      const b = r.backend;
+      await r.signInAs(1);
+      data(await b.claimHandle(freshHandle()));
+      await r.supporter(1, 30, 1);
+      const blob = (bytes: Uint8Array | string, type = 'image/webp') => new Blob([typeof bytes === 'string' ? bytes : new Uint8Array(bytes)], { type });
+      expect(await b.uploadBanner(blob('GIF89a\x01\x00\x01\x00\x00\x00\x00'))).toEqual({ ok: false, error: 'invalid' });
+      expect(await b.uploadBanner(blob('<svg xmlns="http://www.w3.org/2000/svg" width="10" height="10"/>'))).toEqual({ ok: false, error: 'invalid' });
+      expect(await b.uploadBanner(blob(new Uint8Array(0)))).toEqual({ ok: false, error: 'invalid' });
+      expect(await b.uploadBanner(blob(webpOf(6001, 100)))).toEqual({ ok: false, error: 'too_large' });
+      // Outside a browser nothing is re-encoded: the server's rule alone holds what goes up.
+      if (typeof createImageBitmap === 'undefined') {
+        expect(await b.uploadBanner(blob(webpOf(1501, 500)))).toEqual({ ok: false, error: 'too_large' });
+        expect(await b.uploadBanner(blob(webpXOf(100, 30, true)))).toEqual({ ok: false, error: 'invalid' });
+        expect(await b.uploadBanner(blob(pngOf(100, 30), 'image/png'))).toEqual({ ok: false, error: 'invalid' });
+      }
+      expect(data(await b.ownProfile())?.bannerSet).toBe(false);
+      await r.signOut();
+      expect(await b.uploadBanner(blob(webpOf(100, 30)))).toEqual({ ok: false, error: 'failed' });
+      expect(await b.removeBanner()).toEqual({ ok: false, error: 'failed' });
     });
 
     check('an update is checked column by column before the handle is found taken', async () => {

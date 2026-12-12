@@ -1,11 +1,11 @@
 import { afterEach, describe, expect, it, vi } from 'vitest';
 import type { Settings } from '../store/settings';
-import { PUBLIC_GAINS } from './gains';
+import { PUBLIC_GAINS, SUPPORTER_GAINS } from './gains';
 import type { LocalManifest } from './library';
-import { DEFAULT_SETTINGS } from '../store/settings';
+import { DEFAULT_SETTINGS, effectiveSounds } from '../store/settings';
 import { MAX_VOICES, STOP_FADE_S, createSfx, gainFor, resolveChoice } from './sfx';
-import { SYNTHS } from './synths';
-import { CLICK_S, THOCK_S, renderSnap, renderThock } from './synth';
+import { SUPPORTER_SYNTHS, SYNTHS } from './synths';
+import { CLICK_S, THOCK_S, renderArcade, renderGlass, renderSnap, renderSoft, renderThock } from './synth';
 
 interface FakeGain {
   gain: { value: number; setValueAtTime: ReturnType<typeof vi.fn>; linearRampToValueAtTime: ReturnType<typeof vi.fn> };
@@ -365,6 +365,57 @@ describe('fire', () => {
   });
 });
 
+describe('supporter sounds', () => {
+  const data = (s: FakeSource) => Array.from((s.buffer as { getChannelData(c: number): Float32Array }).getChannelData(0));
+  const renders = [['glass', renderGlass], ['arcade', renderArcade], ['soft', renderSoft]] as const;
+
+  it('glass, arcade and soft play synthesized at once, in any slot, at their matched gain times the level', async () => {
+    vi.stubGlobal('fetch', vi.fn(() => new Promise(() => {}))); // no file ever arrives: none is needed
+    const { ctx, gains, sources } = makeCtx();
+    const sfx = await createSfx(ctx, { ui: [] });
+    for (const [id, render] of renders) {
+      for (const slot of ['hit', 'kill', 'miss', 'track'] as const) {
+        sfx.apply(sound({ hit: 'off', [slot]: id }, { [slot]: 0.5 }));
+        sfx.fire(slot === 'hit' || slot === 'kill' ? 'hit' : slot);
+        const last = sources[sources.length - 1];
+        expect(data(last)).toEqual(Array.from(render(8000)));
+        expect(gains[gains.length - 1].gain.value).toBeCloseTo(SUPPORTER_GAINS[id] * 0.5);
+      }
+    }
+  });
+
+  it('through effectiveSounds, a non-supporter hears the slot default in place of a supporter sound', async () => {
+    missing();
+    const { ctx, sources } = makeCtx();
+    const sfx = await ready(ctx, { ui: [] });
+    const stored = sound({ hit: 'glass', kill: 'arcade', miss: 'soft', track: 'glass' });
+    sfx.apply(effectiveSounds(stored, false));
+    sfx.fire('hit');
+    expect(sources).toHaveLength(1); // the thock alone: the kill slot's default is off
+    expect(lengthOf(sources[0])).toBe(Math.round(THOCK_S * 8000));
+    sfx.fire('miss');
+    sfx.fire('track');
+    expect(sources).toHaveLength(1);
+    sfx.apply(effectiveSounds(stored, true));
+    sfx.fire('miss');
+    expect(data(sources[1])).toEqual(Array.from(renderSoft(8000)));
+  });
+
+  it('preview(slot, choice) plays the choice tried in place of the stored one, at the slot level, and keeps the choice', async () => {
+    missing();
+    const { ctx, gains, sources } = makeCtx();
+    const sfx = await ready(ctx, { ui: [] });
+    sfx.apply(sound({ miss: 'off' }, { miss: 0.25 }));
+    sfx.preview('miss', 'arcade');
+    expect(sources).toHaveLength(1);
+    expect(data(sources[0])).toEqual(Array.from(renderArcade(8000)));
+    expect(gains[gains.length - 1].gain.value).toBeCloseTo(SUPPORTER_GAINS.arcade * 0.25);
+    sfx.preview('miss'); // the stored choice is still off
+    sfx.fire('miss');
+    expect(sources).toHaveLength(1);
+  });
+});
+
 describe('the synthesized sounds', () => {
   it('each new sound plays at once, before any file loads, at its PUBLIC_GAINS gain times the slot level', async () => {
     for (const id of ['snap', 'blop', 'punch', 'chime', 'boom', 'zip'] as const) {
@@ -381,7 +432,10 @@ describe('the synthesized sounds', () => {
 
   it('renders each once per sample rate: a second createSfx at that rate renders nothing but still gets its own buffers', async () => {
     vi.stubGlobal('fetch', vi.fn(() => new Promise(() => {})));
-    const spies = (Object.keys(SYNTHS) as (keyof typeof SYNTHS)[]).map((id) => vi.spyOn(SYNTHS, id));
+    const spies = [
+      ...(Object.keys(SYNTHS) as (keyof typeof SYNTHS)[]).map((id) => vi.spyOn(SYNTHS, id)),
+      ...(Object.keys(SUPPORTER_SYNTHS) as (keyof typeof SUPPORTER_SYNTHS)[]).map((id) => vi.spyOn(SUPPORTER_SYNTHS, id)),
+    ];
     try {
       // Rates no other test in this file uses, so nothing is cached for them yet.
       await createSfx(makeCtx(22050).ctx);
