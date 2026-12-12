@@ -61,60 +61,124 @@ test('with no game, a new dpi keeps cm/360', async ({ page }) => {
   await expect(page.getByTestId('chip')).toHaveText('1600 dpi · 34.0 cm/360');
 });
 
-test('the crosshair preview follows the colour', async ({ page }) => {
-  await page.goto('/settings');
-  await page.getByRole('tab', { name: 'crosshair' }).click();
-  const fills = () => page.getByTestId('preview').locator('svg rect').evaluateAll((r) => r.map((e) => e.getAttribute('fill')));
-  await expect.poll(fills).toContain('#98c379');
-  await page.getByTestId('color').fill('#ff0000');
-  await expect.poll(fills).toContain('#ff0000');
-  expect(await fills()).not.toContain('#98c379');
+const PREVIEWS = ['preview', 'preview-map', 'preview-room', 'preview-target'];
+const fills = (page: Page, id = 'preview') => page.getByTestId(id).locator('svg rect').evaluateAll((r) => r.map((e) => e.getAttribute('fill')));
+
+test('the crosshair tab at 1440: the 8x preview beside the controls, three real-size tiles under it', async ({ page }) => {
+  await page.setViewportSize({ width: 1440, height: 900 });
+  await page.goto('/settings?tab=crosshair');
+  const big = (await page.getByTestId('preview-big').boundingBox())!;
+  expect(Math.round(big.width)).toBe(248);
+  expect(Math.round(big.height)).toBe(248);
+  await expect(page.getByTestId('crosshair-panel').getByText('8× · real size below')).toBeVisible();
+  const tiles = page.getByTestId('crosshair-panel').locator('figcaption');
+  await expect(tiles).toHaveText(['map', 'white room', 'target']);
+  const colour = (await page.getByTestId('color').boundingBox())!;
+  expect(colour.x).toBeGreaterThan(big.x + big.width);
+  for (const id of PREVIEWS) await expect(page.getByTestId(id)).toBeVisible();
+  // the 8x preview really is 8x: its crosshair's dot is 8 times the tile's
+  const dot = (id: string) => page.getByTestId(id).locator('svg rect').last().evaluate((e) => e.getBoundingClientRect().width);
+  expect(Math.round((await dot('preview')) / (await dot('preview-map')))).toBe(8);
 });
 
-test('the crosshair\'s parts are groups: each toggle a head over a rule, its numbers indented under it in short fields, at 1440 and 390', async ({ page }) => {
+test('the colour: the picker and the hex field set every preview; a bad hex changes nothing', async ({ page }) => {
+  await page.goto('/settings?tab=crosshair');
+  for (const id of PREVIEWS) await expect.poll(() => fills(page, id)).toContain('#98c379');
+  await page.getByTestId('color').fill('#ff0000');
+  for (const id of PREVIEWS) await expect.poll(() => fills(page, id)).toContain('#ff0000');
+  const hex = page.getByLabel('hex', { exact: true });
+  await expect(hex).toHaveValue('#ff0000');
+  await hex.fill('#e5c07b');
+  await hex.press('Enter');
+  await expect(page.getByTestId('color')).toHaveValue('#e5c07b');
+  for (const id of PREVIEWS) await expect.poll(() => fills(page, id)).toContain('#e5c07b');
+  await hex.fill('zz');
+  await hex.press('Enter');
+  await expect(hex).toHaveValue('#e5c07b');
+  await hex.fill('98C379');
+  await hex.blur();
+  await expect(page.getByTestId('color')).toHaveValue('#98c379');
+  await hex.fill('nope');
+  await hex.blur();
+  await expect(hex).toHaveValue('#98c379');
+  for (const id of PREVIEWS) await expect.poll(() => fills(page, id)).toContain('#98c379');
+});
+
+test('each part is a switch; off, it dims its rows and disables their fields and sliders; the switch stays on', async ({ page }) => {
+  await page.goto('/settings?tab=crosshair');
+  // dot starts off, the others on
+  for (const [part, checked] of [['inner', 'true'], ['dot', 'false'], ['outline', 'true']]) {
+    const sw = page.getByTestId(`${part}-on`);
+    await expect(sw).toHaveAttribute('role', 'switch');
+    await expect(sw).toHaveAttribute('aria-checked', checked);
+  }
+  const row = page.locator('[data-part="dot"] .xh-row').first();
+  const opacity = () => row.evaluate((e) => Number(getComputedStyle(e).opacity));
+  await expect(page.getByTestId('dot-on')).toBeEnabled();
+  await expect(page.getByTestId('dot-size')).toBeDisabled();
+  await expect(page.getByTestId('dot-opacity')).toBeDisabled();
+  await expect(page.getByRole('slider', { name: 'dot size slider' })).toBeDisabled();
+  await expect(page.getByRole('slider', { name: 'dot opacity slider' })).toBeDisabled();
+  await expect.poll(opacity).toBeLessThan(0.7);
+  const rects = () => page.getByTestId('preview').locator('svg rect').count();
+  const before = await rects();
+  await page.getByTestId('dot-on').click();
+  await expect(page.getByTestId('dot-on')).toHaveAttribute('aria-checked', 'true');
+  await expect(page.getByTestId('dot-size')).toBeEnabled();
+  await expect(page.getByRole('slider', { name: 'dot size slider' })).toBeEnabled();
+  await expect.poll(opacity).toBe(1);
+  expect(await rects()).toBeGreaterThan(before);
+  // switching inner off disables its rows and leaves the others alone
+  await page.getByTestId('inner-on').click();
+  await expect(page.getByTestId('inner-on')).toBeEnabled();
+  await expect(page.getByTestId('inner-length')).toBeDisabled();
+  await expect(page.getByRole('slider', { name: 'inner length slider' })).toBeDisabled();
+  await expect(page.getByTestId('dot-size')).toBeEnabled();
+});
+
+test('a slider and its number field stay in step, and the previews redraw', async ({ page }) => {
+  await page.goto('/settings?tab=crosshair');
+  const slider = page.getByRole('slider', { name: 'inner length slider' });
+  const num = page.getByTestId('inner-length');
+  const width = (id: string) => page.getByTestId(id).locator('svg rect').last().evaluate((e) => e.getAttribute('width'));
+  await slider.fill('20');
+  await expect(num).toHaveValue('20');
+  await expect.poll(() => width('preview')).not.toBeNull();
+  await num.fill('12');
+  await expect(slider).toHaveValue('12');
+  const lens = () => page.getByTestId('preview-room').locator('svg rect').evaluateAll((r) => r.map((e) => e.getAttribute('width')));
+  await expect.poll(lens).toContain('12');
+  await num.fill('99');
+  await expect(slider).toHaveValue('12');
+  await page.getByTestId('dot-on').click();
+  await page.getByRole('slider', { name: 'dot opacity slider' }).fill('0.5');
+  await expect(page.getByTestId('dot-opacity')).toHaveValue('0.5');
+});
+
+test('the crosshair\'s rows are 40 px high with the number then its slider, at 1440 and 390 with nothing sideways', async ({ page }) => {
   const groups = { inner: ['length', 'thickness', 'offset', 'opacity'], dot: ['size', 'opacity'], outline: ['thickness', 'opacity'] } as const;
-  /** A row's name: its text's left edge, and the middle of the name with its info mark (what a control is centred on). */
-  const labelText = (field: import('@playwright/test').Locator) =>
-    field.evaluate((e) => {
-      const name = e.querySelector('.fname')!;
-      const r = document.createRange();
-      r.selectNodeContents(name.firstChild!);
-      const b = name.getBoundingClientRect();
-      return { x: r.getBoundingClientRect().x, mid: b.y + b.height / 2 };
-    });
-  const mid = (b: { y: number; height: number }) => b.y + b.height / 2;
   for (const width of [1440, 390]) {
     await page.setViewportSize({ width, height: 900 });
     await page.goto('/settings?tab=crosshair');
-    const panel = page.getByTestId('crosshair-panel');
-    // the colour swatch beside its label too, in the checkboxes' column
-    const colour = (await page.getByTestId('color').boundingBox())!;
-    expect(Math.abs(mid(colour) - (await labelText(panel.locator('label.field').filter({ has: page.getByTestId('color') }))).mid)).toBeLessThanOrEqual(4);
-    const wide = width >= 820; // under 820 a row stacks: the control under its name
-    if (wide) expect(Math.abs(colour.x - (await page.getByTestId('inner-on').boundingBox())!.x)).toBeLessThanOrEqual(6);
+    expect(await page.evaluate(() => document.documentElement.scrollWidth)).toBeLessThanOrEqual(width);
+    if (width < 820) {
+      // the columns stack: the controls under the previews
+      expect((await page.getByTestId('color').boundingBox())!.y).toBeGreaterThan((await page.getByTestId('preview-big').boundingBox())!.y + 248);
+    }
     for (const [part, keys] of Object.entries(groups)) {
-      const head = panel.locator('.field').filter({ has: page.getByTestId(`${part}-on`) });
-      const box = (await page.getByTestId(`${part}-on`).boundingBox())!;
-      const headText = await labelText(head);
-      // the head: a rule above it, its checkbox on its label's line
-      expect(await head.evaluate((e) => getComputedStyle(e).borderTopStyle)).toBe('solid');
-      // beside its name, centred on it at 1440; at the end of the row under 820
-      expect(Math.abs(mid(box) - headText.mid)).toBeLessThanOrEqual(4);
-      expect(box.x).toBeGreaterThan(headText.x);
+      const head = await page.locator(`[data-part="${part}"] .xh-head`).boundingBox();
+      expect(Math.round(head!.height)).toBe(40);
+      const sw = (await page.getByTestId(`${part}-on`).boundingBox())!;
+      expect(sw.x + sw.width).toBeLessThanOrEqual(head!.x + head!.width + 1);
       for (const key of keys) {
-        const input = page.getByTestId(`${part}-${key}`);
-        const ib = (await input.boundingBox())!;
-        const text = await labelText(panel.locator('label.field').filter({ has: input }));
-        // indented under the head, the input in the checkbox's column beside its label, and short
-        if (wide) {
-          expect(text.x - headText.x).toBeGreaterThanOrEqual(12);
-          expect(Math.abs(ib.x - box.x)).toBeLessThanOrEqual(6);
-          expect(Math.abs(mid(ib) - text.mid)).toBeLessThanOrEqual(4);
-        } else {
-          expect(Math.abs(ib.x - text.x)).toBeLessThanOrEqual(6);
-          expect(mid(ib)).toBeGreaterThan(text.mid);
-        }
-        expect(ib.width).toBeLessThanOrEqual(96);
+        const n = (await page.getByTestId(`${part}-${key}`).boundingBox())!;
+        const r = (await page.getByRole('slider', { name: `${part} ${key} slider` }).boundingBox())!;
+        expect(Math.round(n.width)).toBe(56);
+        expect(r.x).toBeGreaterThan(n.x + n.width);
+        expect(Math.abs(r.y + r.height / 2 - (n.y + n.height / 2))).toBeLessThanOrEqual(4);
+        expect(r.x + r.width).toBeLessThanOrEqual(width);
+        const row = (await page.locator(`[data-part="${part}"] .xh-row`).filter({ has: page.getByTestId(`${part}-${key}`) }).boundingBox())!;
+        expect(Math.round(row.height)).toBe(40);
       }
     }
   }

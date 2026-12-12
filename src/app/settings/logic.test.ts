@@ -9,6 +9,7 @@ import {
   formatCm360,
   formatSens,
   parseBounded,
+  parseHex,
   settingsHref,
   SETTINGS_TABS,
   settingsTab,
@@ -370,5 +371,19 @@ describe('mouseLabel', () => {
     expect(mouseLabel('mouse')).toBe('mouse');
     expect(mouseLabel('MOUSE')).toBe('MOUSE');
     expect(mouseLabel('my mouse')).toBe('my mouse');
+  });
+});
+
+describe('parseHex', () => {
+  it('takes #rrggbb or rrggbb in any case, blanks around it allowed, as lowercase #rrggbb', () => {
+    expect(parseHex('#98C379')).toBe('#98c379');
+    expect(parseHex('98c379')).toBe('#98c379');
+    expect(parseHex(' #98c379 ')).toBe('#98c379');
+  });
+  it('refuses anything else', () => {
+    expect(parseHex('#98c37')).toBeNull();
+    expect(parseHex('red')).toBeNull();
+    expect(parseHex('')).toBeNull();
+    expect(parseHex('#98c3790')).toBeNull();
   });
 });

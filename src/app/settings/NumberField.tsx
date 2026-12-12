@@ -14,6 +14,7 @@ export function NumberField({
   setting,
   className,
   ariaLabel,
+  describedBy,
   testId,
   value,
   format,
@@ -30,6 +31,8 @@ export function NumberField({
   disabled?: boolean;
   /** Accessible name for a field with no visible label. */
   ariaLabel?: string;
+  /** The id of the hint describing a bare field (a labelled settings row describes itself). */
+  describedBy?: string;
   testId: string;
   value: number | null;
   format: (n: number) => string;
@@ -55,7 +58,7 @@ export function NumberField({
         }}
         onBlur={() => setText(null)}
         aria-label={label ?? ariaLabel ?? testId}
-        aria-describedby={setting === undefined ? undefined : hintId(setting)}
+        aria-describedby={setting === undefined ? describedBy : hintId(setting)}
       />
   );
   if (label === undefined) return input;

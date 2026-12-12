@@ -175,3 +175,12 @@ export function setMapColour(s: Settings, key: MapColour, hex: string | null): S
   if (hex === null) return withMap(s, { [key]: null });
   return isHex(hex) ? withMap(s, { [key]: hex.toLowerCase() }) : s;
 }
+
+/** `#rrggbb` or `rrggbb` in any case, blanks around it allowed, as lowercase `#rrggbb`; anything else is null. */
+export function parseHex(s: string): string | null {
+  const m = /^#?([0-9a-f]{6})$/i.exec(s.trim());
+  return m ? `#${m[1].toLowerCase()}` : null;
+}
+
+/** The crosshair tab's real-size tiles' grounds: the arena's light room and its target disc (game-world colours, not theme tokens). */
+export const CROSSHAIR_GROUNDS = { room: '#e8ecf1', target: '#b4565e' } as const;
