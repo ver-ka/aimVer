@@ -122,7 +122,9 @@ describe('skyTone', () => {
 
 describe('ui.css marks', () => {
   const css = readFileSync('src/app/ui.css', 'utf8');
-  const block = (sel: string) => new RegExp(`${sel.replace(/[[\]]/g, '\\$&')}\\s*\\{([^}]*)\\}`).exec(css)?.[1] ?? '';
+  // the first `sel { … }` block that declares the marks: ui.css has more than one `:root` block (the card tokens' comes first)
+  const block = (sel: string) =>
+    [...css.matchAll(new RegExp(`${sel.replace(/[[\]]/g, '\\$&')}\\s*\\{([^}]*)\\}`, 'g'))].map((m) => m[1]).find((b) => b.includes('--hit:')) ?? '';
   const get = (b: string, v: string) => new RegExp(`--${v}:\\s*([^;]+);`).exec(b)?.[1].trim().toLowerCase();
 
   it('ui.css mark colours match MODE_MARKS', () => {
