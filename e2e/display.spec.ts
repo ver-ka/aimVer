@@ -4,7 +4,7 @@ import { anglesTo, DEFAULT_PARAMS, Run } from '../src/sim';
 import { DEFAULT_DISPLAY, DEFAULT_PERFORMANCE, DEFAULT_SETTINGS, PERFORMANCE_KEY, SETTINGS_KEY, type DisplaySettings, type Performance } from '../src/store';
 import { DARK_THEME_KEY, DARK_THEMES, LIGHT_THEMES, isSupporterTheme, themeLabel, type Theme } from '../src/app/mode';
 import { K } from './scripts';
-import { CLICK_TO_START, STRICT, declaredToken, firstShotWhenWaiting, noSentences, paletteColour, pastLockGuard, withTheme } from './helpers';
+import { CLICK_TO_START, COLD, STRICT, declaredToken, firstShotWhenWaiting, noSentences, paletteColour, pastLockGuard, withTheme } from './helpers';
 
 /** A theme option's text: its name, and the supporter themes' tag. */
 const optionText = (t: Theme) => (isSupporterTheme(t) ? `${themeLabel(t)} supporter` : themeLabel(t));
@@ -12,8 +12,6 @@ const optionText = (t: Theme) => (isSupporterTheme(t) ? `${themeLabel(t)} suppor
 /** Long enough that scripted input never races the end of the run. */
 const MS = 8000;
 const URL = `/play/gridshot?e2e=1&seed=1&ms=${MS}`;
-/** The first visit to the play page may wait on the dev server compiling it. */
-const COLD = 20000;
 /** Gridshot's live targets: the idle view and a run show this many. */
 const LIVE = DEFAULT_PARAMS.gridshot.live;
 

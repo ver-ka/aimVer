@@ -2,7 +2,7 @@ import fs from 'node:fs';
 import { expect, test, type Page } from '@playwright/test';
 import { MODE_TARGET, THEMES } from '../src/render/display';
 import { DEFAULT_DISPLAY, DEFAULT_SETTINGS, SETTINGS_KEY, type DisplaySettings } from '../src/store';
-import { STRICT, noSentences } from './helpers';
+import { COLD, STRICT, noSentences } from './helpers';
 
 async function setValorant(page: Page): Promise<void> {
   await page.goto('/settings?tab=sens');
@@ -445,14 +445,14 @@ test('three.js loads with the display tab, never with the settings page', async 
   expect(await page.evaluate(() => '__THREE__' in window)).toBe(false);
 
   await page.getByRole('tab', { name: 'display' }).click();
-  await expect(page.getByTestId('display-preview').locator('canvas')).toHaveCount(1);
+  await expect(page.getByTestId('display-preview').locator('canvas')).toHaveCount(1, { timeout: COLD });
   expect((await three()).length).toBeGreaterThan(0);
 });
 
 test('the display tab sits after crosshair and shows a preview and labels only', async ({ page }) => {
   await openDisplay(page);
   await expect(page.getByRole('tab')).toHaveText(['general', 'sens', 'crosshair', 'display', 'sound']);
-  await expect(page.getByTestId('display-preview').locator('canvas')).toHaveCount(1);
+  await expect(page.getByTestId('display-preview').locator('canvas')).toHaveCount(1, { timeout: COLD });
   await noSentences(page, 'display-panel', [], STRICT);
   const lines = (await page.getByTestId('display-panel').innerText()).split('\n').map((l) => l.trim()).filter(Boolean);
   for (const label of ['preview', 'colour blind mode', 'targets', 'colour', 'custom', 'shading', 'outline', 'width', 'hit effect', 'map', 'theme', 'colours', 'walls', 'floor', 'grid', 'accent', 'grid lines', 'scenery', 'performance', 'render scale', 'anti-aliasing', 'fps counter', 'reset']) {
@@ -483,7 +483,7 @@ test('the display tab sits after crosshair and shows a preview and labels only',
 test('the display preview redraws when a setting changes and shows the crosshair', async ({ page }) => {
   await openDisplay(page);
   const preview = page.getByTestId('display-preview');
-  await expect(preview.locator('svg rect').first()).toBeAttached();
+  await expect(preview.locator('svg rect').first()).toBeAttached({ timeout: COLD });
   await page.waitForTimeout(300); // first draw and resize settle
   const before = await preview.screenshot();
   await page.getByTestId('display-theme-white-room').click();

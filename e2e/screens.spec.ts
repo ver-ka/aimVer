@@ -6,7 +6,7 @@ import { CLUSTERS_CAP_MS, RULES_VERSION, Run, anglesTo, mulberry32, type DrillId
 import { DEFAULT_DISPLAY, DEFAULT_SETTINGS, MAP_THEMES, SETTINGS_KEY, START_MODES, type DisplaySettings, type RunSummary, type StartMode } from '../src/store';
 import { openHistory, playlistWithLogs, runWithLog, seedHistory, summary } from './history-seed';
 import { scriptFor, type Ev } from './scripts';
-import { CLICK_TO_START, firstShot, pastLockGuard, playScript, withStart } from './helpers';
+import { CLICK_TO_START, COLD, firstShot, pastLockGuard, playScript, withStart } from './helpers';
 import { START_COUNTDOWN_MS } from '../src/game/session';
 
 // Screenshots of the result view for review, not assertions: skipped unless SCREENS names the
@@ -488,7 +488,7 @@ for (const [name, edit] of DISPLAY_STATES) {
     await withDisplay(page, d);
     await page.goto('/settings');
     await page.getByRole('tab', { name: 'display' }).click();
-    await expect(page.getByTestId('display-preview').locator('canvas')).toHaveCount(1);
+    await expect(page.getByTestId('display-preview').locator('canvas')).toHaveCount(1, { timeout: COLD });
     await shootPage(page, `display-tab-${name}`);
   });
 }

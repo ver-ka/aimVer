@@ -105,6 +105,13 @@ export async function noSentences(
 export const STRICT = { hints: true } as const;
 
 /**
+ * How long to wait for what the dev server may first have to compile, or for the settings preview: it
+ * loads three.js on demand and starts WebGL twice under React's development strict mode, which on this
+ * 8 GB machine takes 2-4 s when quiet and over 5 s when busy, past the default wait.
+ */
+export const COLD = 20000;
+
+/**
  * Waits out the first-shot guard: under first shot, clicks this soon after the overlay's lock are
  * ignored (a double click). Call it once the overlay is hidden, so the session has opened.
  */
