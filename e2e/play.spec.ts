@@ -1,9 +1,9 @@
 import { expect, test, type Page } from '@playwright/test';
 import { degPerCount } from '../src/sens';
 import { anglesTo, CLUSTERS_CAP_MS, replay, Run, RULES_VERSION, type DrillId, type RunLog } from '../src/sim';
-import { DEFAULT_SETTINGS } from '../src/store';
+import { DEFAULT_SETTINGS, SETTINGS_KEY } from '../src/store';
 import { DASH } from '../src/app/components/dash';
-import { CLICK_TO_START, declaredToken, firstShot, noSentences, pastLockGuard, textContrasts, withStart, withTheme } from './helpers';
+import { CLICK_TO_START, COLD, declaredToken, firstShot, noSentences, pastLockGuard, textContrasts, withStart, withTheme } from './helpers';
 
 /** Short run for tests that only wait for the result. */
 const MS = 1500;
@@ -303,7 +303,7 @@ test('a second run shows its difference to the previous best', async ({ page }) 
   await noSentences(page);
 });
 
-test('losing the lock mid-run returns to the overlay and saves nothing', async ({ page }) => {
+test('losing the lock mid-run returns to the overlay with the settings open, and saves nothing', async ({ page }) => {
   await page.goto(SCRIPTED_URL);
   const before = await savedRuns(page);
   await startRun(page);
@@ -314,6 +314,8 @@ test('losing the lock mid-run returns to the overlay and saves nothing', async (
     input.loseLock();
   });
   await expect(page.getByTestId('overlay')).toBeVisible();
+  await expect(page.getByTestId('pause-settings')).toBeVisible();
+  await expect(page.locator('.keys')).toContainText('esc close settings');
   await page.waitForTimeout(SCRIPTED_MS + 500);
   await expect(page.getByTestId('result')).toBeHidden();
   expect(await savedRuns(page)).toBe(before);
@@ -474,7 +476,7 @@ test('esc delivered to the page during a run does not leave it', async ({ page }
   await expect(page).toHaveURL(/\/play\/gridshot/);
 });
 
-test('esc right after a run aborts does not leave; a later esc does', async ({ page }) => {
+test('esc right after a run aborts does not leave; a later esc closes the settings, the next leaves', async ({ page }) => {
   await page.goto(SCRIPTED_URL);
   await startRun(page);
   await firstShot(page); // a running run, not one waiting to start
@@ -490,6 +492,10 @@ test('esc right after a run aborts does not leave; a later esc does', async ({ p
   await page.waitForTimeout(500);
   await expect(page).toHaveURL(/\/play\/gridshot/);
   await expect(page.getByTestId('overlay')).toBeVisible();
+  await expect(page.getByTestId('pause-settings')).toBeVisible();
+  await page.keyboard.press('Escape');
+  await expect(page.getByTestId('pause-settings')).toBeHidden();
+  await expect(page).toHaveURL(/\/play\/gridshot/);
   await page.keyboard.press('Escape');
   await expect(page).toHaveURL(/\/$/);
 });
@@ -805,7 +811,39 @@ test('esc while waiting returns to the overlay and saves nothing; a later esc go
   await expect(page).toHaveURL(/\/play\/gridshot/);
   expect(await savedRuns(page)).toBe(0);
   await page.keyboard.press('Escape');
+  await expect(page.getByTestId('pause-settings')).toBeHidden();
+  await page.keyboard.press('Escape');
   await expect(page).toHaveURL(/\/$/);
+});
+
+test('the overlay opens the settings: a change there holds, keys typed into a field start nothing, a click beside the card starts', async ({ page }) => {
+  await page.goto(SCRIPTED_URL);
+  await expect(page.getByTestId('overlay-settings')).toBeVisible({ timeout: COLD });
+  await page.getByTestId('overlay-settings').click();
+  const card = page.getByTestId('pause-settings');
+  await expect(card).toBeVisible();
+  await expect(page.getByTestId('overlay')).toBeVisible();
+  await card.getByRole('tab', { name: 'sens' }).click();
+  const dpi = card.getByTestId('dpi');
+  await dpi.fill('1600');
+  await dpi.blur();
+  await expect.poll(() => page.evaluate((key) => JSON.parse(localStorage.getItem(key) ?? 'null')?.mice?.[0]?.dpi, SETTINGS_KEY)).toBe(1600);
+  // R and Tab typed into a field type there: no run starts and the card stays
+  await dpi.focus();
+  await page.keyboard.press('r');
+  await page.keyboard.press('Tab');
+  await page.waitForTimeout(300);
+  await expect(card).toBeVisible();
+  await expect(page.getByTestId('overlay')).toBeVisible();
+  await expect(page.getByTestId('start-cue')).toBeHidden();
+  // A click inside the card stays in it; one on the overlay beside it starts the run and closes the card
+  await card.click({ position: { x: 20, y: 20 } });
+  await expect(page.getByTestId('start-cue')).toBeHidden();
+  await page.mouse.click(200, 450);
+  await expect(page.getByTestId('overlay')).toBeHidden();
+  await expect(card).toBeHidden();
+  await pastLockGuard(page);
+  await expect(page.getByTestId('start-cue')).toHaveAttribute('data-waiting', 'first shot');
 });
 
 // The start cue sits at the top centre, clear of the HUD's numbers at the left, at a phone's width too.
@@ -999,7 +1037,7 @@ test('the keys line: key caps in bold, the words in lowercase', async ({ page })
   await expect(keys.locator('b')).toHaveText(['R', 'F', 'esc']);
   await page.getByTestId('overlay').click();
   await pastLockGuard(page);
-  await expect(keys).toHaveText(/^R restart\s+F fullscreen\s+esc exit$/);
+  await expect(keys).toHaveText(/^R restart\s+F fullscreen\s+esc settings$/);
   await firstShot(page);
   await expect(page.getByTestId('result')).toBeVisible({ timeout: MS + 5000 });
   await expect(keys).toHaveText(/^R restart\s+F fullscreen\s+esc home$/);

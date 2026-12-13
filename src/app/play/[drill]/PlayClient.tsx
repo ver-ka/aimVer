@@ -1,7 +1,7 @@
 'use client';
 
 import { useSearchParams } from 'next/navigation';
-import { useCallback, useEffect, useRef, useState } from 'react';
+import { useCallback, useEffect, useMemo, useRef, useState } from 'react';
 import { START_COUNTDOWN_MS, startSession, type SessionEnd } from '../../../game/session';
 import { bestAfterSave, formatScore, runLengthMs, runVerticalFov, summaryOf } from '../../../game/setup';
 import type { Arena } from '../../../render/arena';
@@ -20,6 +20,7 @@ import { afterNextPaint } from '../paint';
 import { ResultNumbers, RunDetail, RunResultPanel } from '../result/RunDetail';
 import { dailyShareMessage, dailyShareUrl, runShareUrl, shareShown, type ShareRun } from '../result/share';
 import { runLabel } from '../result/stats';
+import { PauseSettings } from '../PauseSettings';
 import { Stage, StartOverlay } from '../ui';
 import { getSettings } from '../../components/useSettings';
 import { drillName } from '../../copy';
@@ -172,6 +173,8 @@ export default function PlayClient({ drill, daily = null }: { drill: DrillId; da
   const lockedRef = useRef<{ raw: boolean; settings: Settings } | null>(null);
 
   const [view, setView] = useState<View>('overlay');
+  /** The settings over the overlay (PauseSettings): open after a run is cut short, or from the overlay's link. */
+  const [pauseOpen, setPauseOpen] = useState(false);
   const [best, setBest] = useState<number | null>(null);
   const [result, setResult] = useState<ResultView | null>(null);
   const [countdown, setCountdown] = useState(initialSettings.start === 'countdown');
@@ -241,6 +244,7 @@ export default function PlayClient({ drill, daily = null }: { drill: DrillId; da
       if (end.kind === 'aborted') {
         lastAbortAtRef.current = performance.now();
         setView('overlay');
+        setPauseOpen(true);
         return;
       }
       const r = end.result;
@@ -410,7 +414,13 @@ export default function PlayClient({ drill, daily = null }: { drill: DrillId; da
   }, [engineRef, begin, drill, mode.ms, funbox, lengthFor, today]);
 
   const startNow = useCallback(() => void start(), [start]);
-  const debug = usePlayKeys(view, engineRef, lastAbortAtRef, startNow, restart);
+  // A run under way closes the settings.
+  useEffect(() => {
+    if (view === 'playing') setPauseOpen(false);
+  }, [view]);
+  const closePause = useCallback(() => setPauseOpen(false), []);
+  const pause = useMemo(() => ({ open: pauseOpen, close: closePause }), [pauseOpen, closePause]);
+  const debug = usePlayKeys(view, engineRef, lastAbortAtRef, startNow, restart, pause);
   // The debug overlay also logs each ranked submission's timing (sync/send.ts), off again when it closes.
   useEffect(() => {
     setSyncTimingLog(debug);
@@ -434,6 +444,7 @@ export default function PlayClient({ drill, daily = null }: { drill: DrillId; da
       debug={debug}
       readDebug={readDebug}
       sKey={view === 'result' && share !== null ? 'share' : null}
+      escKey={view === 'playing' ? 'settings' : pauseOpen ? 'close settings' : undefined}
       flashlight={view === 'playing' ? flashK : null}
       flashlightRef={flash}
       hud={
@@ -458,8 +469,11 @@ export default function PlayClient({ drill, daily = null }: { drill: DrillId; da
           ready={ready}
           onStart={startNow}
           best={shownBest === null ? null : formatScore(drill, shownBest)}
+          onSettings={() => setPauseOpen(true)}
+          besideSettings={pauseOpen}
         />
       )}
+      {view === 'overlay' && pauseOpen && <PauseSettings onClose={closePause} />}
       {view === 'result' && result && (
         <RunResultPanel heading={heading} note={today ? dailyNote(today) : noteOf(result.drill, result.durationMs, funbox)} onRestart={startNow}>
           <RunDetail

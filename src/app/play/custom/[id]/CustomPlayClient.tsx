@@ -26,6 +26,7 @@ import { afterNextPaint, eachTask } from '../../paint';
 import { PlaylistResult, type StepRow } from '../../result/PlaylistResult';
 import { RunResultPanel } from '../../result/RunDetail';
 import { clockLabel } from '../../result/stats';
+import { PauseSettings } from '../../PauseSettings';
 import { Stage, StartOverlay } from '../../ui';
 import { getSettings } from '../../../components/useSettings';
 import { emitLocal } from '../../../../sync/hooks';
@@ -90,6 +91,8 @@ function PresetPlayer({ preset, mode }: { preset: Preset; mode: Mode }) {
   const lockedRef = useRef<{ raw: boolean; settings: Settings } | null>(null);
 
   const [view, setView] = useState<View>('overlay');
+  /** The settings over the overlay (PauseSettings): open after a run is cut short, or from the overlay's link. */
+  const [pauseOpen, setPauseOpen] = useState(false);
   const [best, setBest] = useState<number | null>(null);
   const [result, setResult] = useState<ResultView | null>(null);
   // The step the HUD's labels are for (the next one during a pause between steps), and whether that pause shows.
@@ -128,6 +131,7 @@ function PresetPlayer({ preset, mode }: { preset: Preset; mode: Mode }) {
       if (end.kind === 'aborted') {
         lastAbortAtRef.current = performance.now();
         setView('overlay');
+        setPauseOpen(true);
         return;
       }
       const steps = end.steps.map((s) => ({ drill: s.result.drill, score: s.result.score, plannedMs: s.cfg.durationMs, total: stepTotal(s.result.drill, s.cfg.params) }));
@@ -229,7 +233,13 @@ function PresetPlayer({ preset, mode }: { preset: Preset; mode: Mode }) {
   }, [engineRef, begin]);
 
   const startNow = useCallback(() => void start(), [start]);
-  const debug = usePlayKeys(view, engineRef, lastAbortAtRef, startNow, restart);
+  // A run under way closes the settings.
+  useEffect(() => {
+    if (view === 'playing') setPauseOpen(false);
+  }, [view]);
+  const closePause = useCallback(() => setPauseOpen(false), []);
+  const pause = useMemo(() => ({ open: pauseOpen, close: closePause }), [pauseOpen, closePause]);
+  const debug = usePlayKeys(view, engineRef, lastAbortAtRef, startNow, restart, pause);
   const readDebug = useCallback((out: DebugReadout) => debugStats(engineRef.current, out), [engineRef]);
 
   const hudStep = preset.steps[hudIndex];
@@ -242,6 +252,7 @@ function PresetPlayer({ preset, mode }: { preset: Preset; mode: Mode }) {
       rawMissing={rawMissing}
       debug={debug}
       readDebug={readDebug}
+      escKey={view === 'playing' ? 'settings' : pauseOpen ? 'close settings' : undefined}
       hud={
         <>
           <Hud
@@ -260,8 +271,18 @@ function PresetPlayer({ preset, mode }: { preset: Preset; mode: Mode }) {
       cue={<StartCue cue={cue} note={note} countdown={countdown} visible={!counting && view === 'playing'} />}
     >
       {view === 'overlay' && (
-        <StartOverlay heading={presetLabel(preset.name)} player start={initialSettings.start} ready={ready} onStart={startNow} best={best === null ? null : formatRating(best)} />
+        <StartOverlay
+          heading={presetLabel(preset.name)}
+          player
+          start={initialSettings.start}
+          ready={ready}
+          onStart={startNow}
+          best={best === null ? null : formatRating(best)}
+          onSettings={() => setPauseOpen(true)}
+          besideSettings={pauseOpen}
+        />
       )}
+      {view === 'overlay' && pauseOpen && <PauseSettings onClose={closePause} />}
       {view === 'result' && result && (
         <RunResultPanel heading={presetLabel(preset.name)} player note={clockLabel(result.plannedMs)} onRestart={startNow}>
           <PlaylistResult rows={result.rows} total={result.total} best={result.best} previous={result.previous} newBest={result.newBest} />

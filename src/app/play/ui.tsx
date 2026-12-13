@@ -150,13 +150,21 @@ export function StartOverlay(props: {
    * button when `retry` is given. The overlay then never starts on a click.
    */
   status?: { text: string; retry?: () => void };
+  /** Opens the settings over the overlay (PauseSettings); no `settings` link without it. */
+  onSettings?: () => void;
+  /** The settings card shows at the right: the prompt centres in the space left of it. */
+  besideSettings?: boolean;
 }) {
   const { status } = props;
   const ready = props.ready && status === undefined;
   const prompt = props.start === undefined ? 'click to start' : START_PROMPT[props.start];
   const [first, ...rest] = prompt.split(' ');
   return (
-    <div data-testid="overlay" onClick={ready ? props.onStart : undefined} style={{ ...fill, ...panel, cursor: ready ? 'pointer' : 'default' }}>
+    <div
+      data-testid="overlay"
+      onClick={ready ? props.onStart : undefined}
+      style={{ ...fill, ...panel, cursor: ready ? 'pointer' : 'default', ...(props.besideSettings && { paddingRight: 'calc(var(--pause-w) + 24px)', boxSizing: 'border-box' }) }}
+    >
       <div style={{ textAlign: 'center' }}>
         {props.flag !== undefined && (
           <p data-testid="overlay-flag" role="status" style={{ margin: '0 0 10px', color: 'var(--overlay-key)', fontSize: 13, fontWeight: 500 }}>
@@ -193,9 +201,24 @@ export function StartOverlay(props: {
             )}
           </>
         )}
-        <Link href="/" onClick={(ev) => ev.stopPropagation()} style={homeLink}>
-          home
-        </Link>
+        <span style={{ display: 'flex', gap: 18, justifyContent: 'center', marginTop: 14 }}>
+          {props.onSettings && (
+            <button
+              type="button"
+              data-testid="overlay-settings"
+              onClick={(ev) => {
+                ev.stopPropagation();
+                props.onSettings?.();
+              }}
+              style={{ ...homeLink, marginTop: 0, background: 'none', border: 0, padding: 0, fontFamily: 'inherit', lineHeight: 'inherit', cursor: 'pointer' }}
+            >
+              settings
+            </button>
+          )}
+          <Link href="/" onClick={(ev) => ev.stopPropagation()} style={{ ...homeLink, marginTop: 0 }}>
+            home
+          </Link>
+        </span>
         {props.best !== null && (
           <p style={{ margin: '18px 0 0', color: overlayDim, fontSize: 12 }}>
             best <span data-testid="overlay-best" style={{ color: 'var(--overlay-hi)' }}>{props.best}</span>

@@ -227,7 +227,7 @@ test('a playlist with a clusters step: its count on the HUD, the step ends on it
   expect(await storeCount(page, 'runs')).toBe(2);
 });
 
-test('esc during a countdown returns to the overlay and saves nothing; a second esc goes home', async ({ page }) => {
+test('esc during a countdown returns to the overlay with the settings open and saves nothing; esc closes them, the next goes home', async ({ page }) => {
   await page.goto(`/play/custom/builtin-warmup?e2e=1&seed=${SEED}&ms=1000&cd=20000`);
   await startPlaylist(page);
   await firstShot(page);
@@ -250,6 +250,10 @@ test('esc during a countdown returns to the overlay and saves nothing; a second 
   await expect(page).toHaveURL(/\/play\/custom\/builtin-warmup/);
   expect(await storeCount(page, 'playlists')).toBe(0);
   expect(await storeCount(page, 'runs')).toBe(0);
+  await expect(page.getByTestId('pause-settings')).toBeVisible();
+  await page.keyboard.press('Escape');
+  await expect(page.getByTestId('pause-settings')).toBeHidden();
+  await expect(page).toHaveURL(/\/play\/custom\/builtin-warmup/);
   await page.keyboard.press('Escape');
   await expect(page).toHaveURL(/\/$/);
 });

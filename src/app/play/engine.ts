@@ -338,10 +338,19 @@ export function sessionDeps<H extends TaskDeps['hud']>(e: Engine, hud: H): TaskD
   };
 }
 
+/** A key pressed in a field (the pause panel's settings): it types there and starts or toggles nothing. */
+export function typingIn(target: EventTarget | null): boolean {
+  const el = target as HTMLElement | null;
+  if (!el || typeof el.closest !== 'function') return false;
+  return el.isContentEditable || el.closest('input, textarea, select') !== null;
+}
+
 /**
  * The play pages' keys: backquote toggles the debug overlay (returned as `debug`), F fullscreen,
  * Esc home (see escapeLeaves, with `lastAbortAtRef` from usePlayEngine), R or Tab restart from the
  * overlay or result (not from inside an open share menu), and while playing `restart` if given (a held key restarts once).
+ * With the pause panel open (`pause.open`), Esc closes it instead of leaving. Keys typed into a
+ * field do nothing here but Esc.
  */
 export function usePlayKeys(
   view: View,
@@ -349,6 +358,7 @@ export function usePlayKeys(
   lastAbortAtRef: RefObject<number>,
   start: () => void,
   restart?: () => void,
+  pause?: { open: boolean; close: () => void },
 ): boolean {
   const router = useRouter();
   const [debug, setDebug] = useState(false);
@@ -357,6 +367,7 @@ export function usePlayKeys(
     const onKey = (ev: KeyboardEvent) => {
       // The share control (ShareMenu.tsx), open or closed, keeps its keys: Enter and Space press the icon.
       if ((ev.target as Element | null)?.closest?.('.share-wrap')) return;
+      if (ev.code !== 'Escape' && typingIn(ev.target)) return;
       if (ev.code === 'Backquote') {
         setDebug((d) => !d);
         return;
@@ -370,7 +381,9 @@ export function usePlayKeys(
         // During a run the browser consumes Esc to release the lock, which aborts the run; that same
         // press must not also leave, whichever of the lock-lost event and the keydown comes first.
         const running = view === 'playing' || !!engineRef.current?.running;
-        if (escapeLeavesOn(ev, running, lastAbortAtRef.current)) router.push('/');
+        if (!escapeLeavesOn(ev, running, lastAbortAtRef.current)) return;
+        if (pause?.open) pause.close();
+        else router.push('/');
         return;
       }
       if (ev.code === 'Tab') ev.preventDefault();
@@ -380,7 +393,7 @@ export function usePlayKeys(
     };
     window.addEventListener('keydown', onKey);
     return () => window.removeEventListener('keydown', onKey);
-  }, [start, restart, view, router, engineRef, lastAbortAtRef]);
+  }, [start, restart, view, router, engineRef, lastAbortAtRef, pause]);
 
   return debug;
 }
