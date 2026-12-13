@@ -12,7 +12,7 @@ import { STILLS } from './stills';
 export function FinderCard(p: { view: FinderCardView | null }): ReactElement {
   const v = p.view;
   return (
-    <div className="mode tool" style={cardStyle('var(--blue)', STILLS.finder)} data-testid="finder-card">
+    <div className="mode tool" style={cardStyle('var(--tool)', STILLS.finder)} data-testid="finder-card">
       <div className="head">
         <h3>finder</h3>
       </div>

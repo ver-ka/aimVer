@@ -2,7 +2,7 @@
 
 import Link from 'next/link';
 import { useSearchParams } from 'next/navigation';
-import { useCallback, useEffect, useMemo, useRef, useState, type CSSProperties, type ReactElement } from 'react';
+import { useCallback, useEffect, useMemo, useRef, useState, type ReactElement } from 'react';
 import type { DailyDay, DailyMe, Res } from '../../account/backend';
 import type { Board } from '../../account/boards';
 import { publicRead } from '../../account/reads';
@@ -12,7 +12,6 @@ import { TWIST_NAME } from '../../daily/twists';
 import type { RunSummary } from '../../store';
 import { Button, ButtonLink, IconButton, IconLink } from '../components/Button';
 import { DASH } from '../components/dash';
-import { DRILL_COLOR } from '../components/DrillCard';
 import { ChevronIcon, PlayIcon } from '../components/icons';
 import { useAccount } from '../components/useAccount';
 import { drillName } from '../copy';
@@ -160,7 +159,7 @@ function Daily({ today, epoch, def, page }: { today: DailyToday; epoch: string; 
   const own: Res<Own | null> | 'loading' | null = meKey === null ? null : meRes === null ? 'loading' : meRes.ok ? { ok: true, data: meRes.data.own } : meRes;
 
   return (
-    <div className="dl-in" style={{ '--c': DRILL_COLOR[def.drill] } as CSSProperties}>
+    <div className="dl-in">
       <header className="dl-head">
         <div className="dl-titles">
           <h1 className="dl-title">daily #{day}</h1>

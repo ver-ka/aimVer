@@ -8,7 +8,7 @@ import { useShowDelay } from './useShowDelay';
 // The home's one preview: a card asks to show after a short rest (150 ms), leaving shows nothing at once,
 // and a newer ask replaces a pending one, so sweeping across the cards never flashes a clip.
 describe('useShowDelay', () => {
-  let latest: ReturnType<typeof useShowDelay>;
+  let latest: ReturnType<typeof useShowDelay<DrillId>>;
   let seen: (DrillId | null)[] = [];
   let root: Root;
 

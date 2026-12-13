@@ -7,7 +7,7 @@ import { normaliseHandle } from '../../../account/handle';
 import { loadOgData } from '../../../server/og';
 import { theme } from '../../../theme';
 import { ogModel, type OgModel } from '../og';
-import { drillColour, rankColour, splitFigure } from '../../og/parts';
+import { drillInk, rankColour, splitFigure } from '../../og/parts';
 import { Frame as SharedFrame, OG_PAD, Wordmark } from '../../og/frame';
 import { CARD_CACHE, WORDMARK_CACHE } from '../../og/ice';
 
@@ -107,7 +107,7 @@ function Card({ m, flag }: { m: OgModel; flag: string | null }): ReactElement {
                 padding: '16px 22px 20px',
                 background: theme.bg2,
                 borderRadius: 14,
-                borderTop: `5px solid ${drillColour(c.drill, theme)}`,
+                borderTop: `5px solid ${drillInk(theme)}`,
               }}
             >
               <span style={{ color: LABEL, fontSize: 22 }}>{c.label}</span>

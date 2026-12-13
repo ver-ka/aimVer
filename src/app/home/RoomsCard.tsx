@@ -6,7 +6,7 @@ import { cardStyle } from '../components/DrillCard';
 
 export function RoomsCard(): ReactElement {
   return (
-    <div className="mode tool" style={cardStyle('var(--green)')} data-testid="rooms-card">
+    <div className="mode tool" style={cardStyle('var(--tool)')} data-testid="rooms-card">
       <div className="head">
         <h3>rooms</h3>
       </div>

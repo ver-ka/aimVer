@@ -1,19 +1,39 @@
 import Link from 'next/link';
 import type { ReactElement } from 'react';
 import { ButtonLink } from '../components/Button';
-import { DRILL_COLOR, cardStyle } from '../components/DrillCard';
+import { cardStyle } from '../components/DrillCard';
 import { PlayIcon } from '../components/icons';
 import type { DailyCardView } from './daily';
+import { CardClip } from './CardClip';
 import { STILLS } from './stills';
 
 // Home's daily card: today's number, its drill, length and twist; the player's best and rank today and
 // their streak (signed out, the prompt to sign in); `play` to /play/daily and `leaderboard` to /daily. It
-// wears its drill's colour and still; while today's is read, the plain card in its place.
+// wears the theme's accent and its drill's still, and plays its drill's clip on a rest or focus inside,
+// as a drill card does (`previewing`, asked for with `onPreview`); while today's is read, the plain card
+// in its place.
 
-export function DailyCard({ view }: { view: DailyCardView }): ReactElement {
-  const style = view.drill === null ? cardStyle('var(--line)') : cardStyle(DRILL_COLOR[view.drill], STILLS[view.drill]);
+export function DailyCard({ view, previewing = false, onPreview = () => undefined }: { view: DailyCardView; previewing?: boolean; onPreview?: (on: boolean) => void }): ReactElement {
+  const style = view.drill === null ? cardStyle('var(--line)') : cardStyle('var(--accent)', STILLS[view.drill]);
   return (
-    <div className="mode dc" style={style} data-drill={view.drill ?? undefined} data-testid="daily-card">
+    <div
+      className="mode dc"
+      style={style}
+      data-drill={view.drill ?? undefined}
+      data-testid="daily-card"
+      // as a drill card: a pointer resting on it or focus inside plays its drill's clip
+      onPointerEnter={(e) => {
+        if (e.pointerType !== 'touch') onPreview(true);
+      }}
+      onPointerLeave={(e) => {
+        if (e.pointerType !== 'touch') onPreview(false);
+      }}
+      onFocus={() => onPreview(true)}
+      onBlur={(e) => {
+        if (!e.currentTarget.contains(e.relatedTarget)) onPreview(false);
+      }}
+    >
+      {view.drill !== null && <CardClip drill={view.drill} playing={previewing} />}
       <div className="head">
         <h3 data-testid="daily-card-title">{view.title}</h3>
         <ul className="dc-tags" data-testid="daily-card-tags">

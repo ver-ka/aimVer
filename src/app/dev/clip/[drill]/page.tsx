@@ -6,12 +6,13 @@ import { isDrill } from '../../../../game/setup';
 import { createArena } from '../../../../render/arena';
 import { resolveDisplay } from '../../../../render/display';
 import type { DrillId } from '../../../../sim';
-import { lookDisplay } from '../../still/scene';
+import { cardDisplay } from '../../still/scene';
 import { CLIP_HEIGHT, CLIP_WIDTH, clipFov, clipInput, clipPlayer } from '../scene';
 
 // One drill's hover clip played by the arena, frame by frame, for scripts/clips.mts: the still's
-// 640 × 360 canvas, fov and default display, no crosshair and no HUD, and a clock that is the clip's
-// run time, never the real one. Not in production: there it is the app's not-found page.
+// 640 × 360 canvas, fov and card display (cardDisplay: flat marker targets, which the home tints), no
+// crosshair and no HUD, and a clock that is the clip's run time, never the real one. Not in production:
+// there it is the app's not-found page.
 
 declare global {
   interface Window {
@@ -44,7 +45,7 @@ function Clip({ drill }: { drill: DrillId }) {
     // Hit rings start and age by the clip's run time.
     let clockMs = 0;
     const arena = createArena(canvas, { clock: () => clockMs, fullDetail: true });
-    arena.setDisplay(resolveDisplay(lookDisplay('default')));
+    arena.setDisplay(resolveDisplay(cardDisplay()));
     arena.setVerticalFov(clipFov(drill));
     arena.resize();
     const player = clipPlayer(clipInput(drill));

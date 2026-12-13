@@ -27,6 +27,22 @@ function blockOf(theme: Theme): CssBlock {
   return block;
 }
 
+/**
+ * The token a theme's --accent is on the page's root, as globals.css resolves it: the last accent rule
+ * naming the theme, else the root's (ice and frost, the defaults, are marked by no data-theme).
+ */
+function accentTokenOf(theme: Theme): string {
+  const rules = blocks.filter((b) => '--accent' in b.props);
+  const rule = rules.filter((b) => b.selectors.includes(`[data-theme='${theme}']`)).at(-1) ?? rules.filter((b) => b.selectors.includes(':root')).at(-1);
+  if (rule === undefined) throw new Error('no --accent rule');
+  const token = /^var\((--[a-z]+)\)$/.exec(rule.props['--accent'])?.[1];
+  if (token === undefined) throw new Error(`--accent is not a token: ${rule.props['--accent']}`);
+  return token;
+}
+
+/** A theme's --accent, as the colour its token is in the theme's block. */
+const accentOf = (theme: Theme) => blockOf(theme).props[accentTokenOf(theme)];
+
 const ratio = (a: string, b: string) => {
   const [hi, lo] = [relativeLuminance(a), relativeLuminance(b)].sort((x, y) => y - x);
   return (hi + 0.05) / (lo + 0.05);
@@ -88,23 +104,45 @@ describe('palettes', () => {
   });
 });
 
+describe('the accent', () => {
+  it("each theme's accent is the colour it is known by, one of its own tokens: its blue, ember's orange, moss's and mint's green, dusk's purple", () => {
+    expect(Object.fromEntries(THEMES.map((t) => [t, accentTokenOf(t)]))).toEqual({
+      ice: '--blue',
+      ember: '--orange',
+      moss: '--green',
+      dusk: '--purple',
+      graphite: '--blue',
+      'pink noir': '--blue',
+      nebula: '--blue',
+      frost: '--blue',
+      paper: '--blue',
+      mint: '--green',
+      'pink berry': '--blue',
+      sand: '--blue',
+    });
+    // and the tools' colour is the text's
+    const tool = blocks.filter((b) => '--tool' in b.props);
+    expect(tool.map((b) => b.props['--tool'])).toEqual(['var(--fg)']);
+    expect(tool[0].selectors).toEqual([':root', '[data-theme]']);
+  });
+});
+
 describe('buttons', () => {
-  it('primary buttons read in every theme: --bg on --blue is at least 4.5', () => {
+  it('primary buttons read in every theme: --bg on --accent is at least 4.5', () => {
     const low: string[] = [];
     for (const theme of THEMES) {
-      const { props } = blockOf(theme);
-      const r = ratio(props['--bg'], props['--blue']);
+      const r = ratio(blockOf(theme).props['--bg'], accentOf(theme));
       if (r < 4.5) low.push(`${theme}: ${r.toFixed(2)}`);
     }
     expect(low).toEqual([]);
   });
 
-  it('icon ink in every theme: --blue on --bg, --bg2 and --bg3 is at least 3', () => {
+  it('icon ink in every theme: --accent on --bg, --bg2 and --bg3 is at least 3', () => {
     const low: string[] = [];
     for (const theme of THEMES) {
       const { props } = blockOf(theme);
       for (const ground of GROUNDS) {
-        const r = ratio(props['--blue'], props[ground]);
+        const r = ratio(accentOf(theme), props[ground]);
         if (r < 3) low.push(`${theme} on ${ground}: ${r.toFixed(2)}`);
       }
     }

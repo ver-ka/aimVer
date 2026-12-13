@@ -4,7 +4,7 @@ import type { ReactElement } from 'react';
 import { avatarSrc, loadRunOgData, ogStorageOrigin } from '../../../../server/og';
 import { CARD_CACHE, ICE, IceFrame, IceWordmark, OG_SIZE, WORDMARK_CACHE } from '../../../og/ice';
 import { OG_PAD } from '../../../og/frame';
-import { drillColour, rankColour, splitFigure } from '../../../og/parts';
+import { drillInk, rankColour, splitFigure } from '../../../og/parts';
 import { runOgModel, type RunOgModel } from './og';
 
 // The share card of /run/<user>/<id>: the drill and length, the score and accuracy, the player's avatar
@@ -69,7 +69,7 @@ function Card({ m, avatar }: { m: RunOgModel; avatar: string | null }): ReactEle
       )}
       <div style={{ flex: 1, display: 'flex', flexDirection: 'column', justifyContent: 'center' }}>
         <div style={{ display: 'flex', alignItems: 'baseline', fontSize: 52 }}>
-          <span style={{ color: drillColour(m.drill, ICE) }}>{drillName(m.drill)}</span>
+          <span style={{ color: drillInk(ICE) }}>{drillName(m.drill)}</span>
           <span style={{ color: ICE.dim, marginLeft: 20 }}>{m.length}</span>
         </div>
         <div style={{ display: 'flex', alignItems: 'baseline', marginTop: 6 }}>

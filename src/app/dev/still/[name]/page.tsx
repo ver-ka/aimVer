@@ -4,10 +4,12 @@ import { notFound } from 'next/navigation';
 import { use, useEffect, useRef } from 'react';
 import { createArena } from '../../../../render/arena';
 import { resolveDisplay } from '../../../../render/display';
-import { STILL_HEIGHT, STILL_QUALITY, STILL_WIDTH, extraDisplay, extraStill, isStillLook, isStillName, lookDisplay, stillScene, type StillName } from '../scene';
+import { STILL_HEIGHT, STILL_QUALITY, STILL_WIDTH, cardDisplay, extraDisplay, extraStill, isStillLook, isStillName, lookDisplay, stillScene, type StillName } from '../scene';
 
-// One home-card still drawn by the arena, for scripts/stills.mts: a fixed 640 × 360 canvas, the
-// default display, no crosshair. `?look=outlined|flat` and `&detail=full` are for scripts/look.mts. Not in production: there it is the app's not-found page.
+// One still drawn by the arena: a fixed 640 × 360 canvas, no crosshair. With no `look`, a home card's,
+// in the card display (cardDisplay), for scripts/stills.mts. `?look=default|outlined|flat` draws the
+// game's own display in that look: the settings map tile's (MAP_STILL, also written by stills.mts) and
+// scripts/look.mts's, which also passes `&detail=full`. Not in production: there it is the app's not-found page.
 
 declare global {
   interface Window {
@@ -41,12 +43,12 @@ function Still({ name }: { name: StillName }) {
     el.append(canvas);
     const { targets, aim, fov } = stillScene(name);
     const query = new URLSearchParams(location.search);
-    const look = query.get('look') ?? 'default';
+    const look = query.get('look');
     const extra = extraStill(query.get('extra'));
     // An extra still's hit rings age by this clock, not the real one: set to the ring's age after they start.
     let clockMs = 0;
     const arena = createArena(canvas, { fullDetail: query.get('detail') === 'full', ...(extra ? { clock: () => clockMs } : {}) });
-    arena.setDisplay(resolveDisplay(extra && extra.scene === name ? extraDisplay(extra) : lookDisplay(isStillLook(look) ? look : 'default')));
+    arena.setDisplay(resolveDisplay(extra && extra.scene === name ? extraDisplay(extra) : look === null ? cardDisplay() : lookDisplay(isStillLook(look) ? look : 'default')));
     arena.setVerticalFov(fov);
     arena.setTargets(targets);
     arena.resize();

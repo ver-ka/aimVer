@@ -3,7 +3,7 @@ import { describe, expect, it } from 'vitest';
 import { DRILL_IDS, EYE, anglesTo, trackingAim, type Aim, type Target } from '../../../sim';
 import { DEFAULT_DISPLAY } from '../../../store';
 import { POP_MS } from '../../../render/pop';
-import { EXTRA_STILLS, STILL_BYTES_MAX, STILL_HEIGHT, STILL_LOOKS, STILL_NAMES, STILL_WIDTH, isStillLook, extraDisplay, isStillName, lookDisplay, stillScene } from './scene';
+import { CARD_MARKER, EXTRA_STILLS, MAP_STILL, STILL_BYTES_MAX, STILL_HEIGHT, STILL_LOOKS, STILL_NAMES, STILL_WIDTH, isStillLook, extraDisplay, isStillName, lookDisplay, stillScene, cardDisplay } from './scene';
 
 const DEG = Math.PI / 180;
 
@@ -93,6 +93,15 @@ describe('still scenes', () => {
     const cap = /const BYTES_MAX = ([\d_]+);/.exec(text)?.[1];
     expect(names && [...names.matchAll(/'([^']+)'/g)].map((m) => m[1])).toEqual(STILL_NAMES);
     expect(cap && Number(cap.replaceAll('_', ''))).toBe(STILL_BYTES_MAX);
+    const map = /const MAP = \{ file: '([^']+)', scene: '([^']+)', look: '([^']+)' \} as const;/.exec(text);
+    expect(map?.slice(1)).toEqual([MAP_STILL.file, MAP_STILL.scene, MAP_STILL.look]);
+  });
+
+  it("MAP_STILL: the gridshot scene in the game's own look, under a file name no card's still has", () => {
+    expect(isStillName(MAP_STILL.scene)).toBe(true);
+    expect(isStillLook(MAP_STILL.look)).toBe(true);
+    expect(lookDisplay(MAP_STILL.look)).toEqual(DEFAULT_DISPLAY);
+    expect((STILL_NAMES as readonly string[]).includes(MAP_STILL.file)).toBe(false);
   });
   it('lookDisplay: default is DEFAULT_DISPLAY; outlined turns the outline on and nothing else; flat sets flat shading and nothing else', () => {
     expect(lookDisplay('default')).toEqual(DEFAULT_DISPLAY);
@@ -107,6 +116,25 @@ describe('still scenes', () => {
     // The shared default is not touched.
     expect(DEFAULT_DISPLAY.target.outline.on).toBe(false);
     expect(DEFAULT_DISPLAY.target.shading).toBe('lit');
+  });
+
+  it("cardDisplay: flat targets in the pure red marker over an arena of pure greys (the tint's k = R - G is 0 on each), the rest the defaults", () => {
+    const d = cardDisplay();
+    expect(CARD_MARKER).toBe('#ff0000');
+    expect(d.target.shading).toBe('flat');
+    expect(d.target.colour).toBe(CARD_MARKER);
+    expect(d.target.outline.on).toBe(false);
+    for (const k of ['walls', 'floor', 'grid', 'accent'] as const) {
+      const c = d.map[k]!;
+      expect(c, k).toMatch(/^#([0-9a-f]{2})\1\1$/);
+    }
+    expect(d.map.theme).toBe('dark');
+    const rest = structuredClone(DEFAULT_DISPLAY);
+    rest.target.shading = 'flat';
+    rest.target.colour = CARD_MARKER;
+    rest.map = { ...rest.map, theme: 'dark', walls: d.map.walls, floor: d.map.floor, grid: d.map.grid, accent: d.map.accent };
+    expect(d).toEqual(rest);
+    expect(DEFAULT_DISPLAY.target.colour).not.toBe(CARD_MARKER);
   });
 
   it('isStillLook', () => {

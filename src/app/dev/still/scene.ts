@@ -108,9 +108,10 @@ export function stillScene(name: StillName): StillScene {
       return { targets: [...stillPlay(finderBlock(), 0), ...stillPlay(finderBlock(), 9)], aim: { yaw: 6.7, pitch: 0.5 }, fov: 12 };
     // A preset of gridshot that is not the default: five live targets of radius 0.35, two hits in.
     // Square on the back wall and close enough that its outline is out of frame on both sides (at the
-    // frame's edge it read as a stray border inside the card).
+    // frame's edge it read as a stray border inside the card); aimed a little low, so the top row
+    // clears the card's figures.
     case 'custom':
-      return { targets: stillPlay(stillRun('gridshot', resolveParams('gridshot', { live: 5, radius: 0.35 })), 2), aim: { yaw: 0, pitch: 0.8 }, fov: 18 };
+      return { targets: stillPlay(stillRun('gridshot', resolveParams('gridshot', { live: 5, radius: 0.35 })), 2), aim: { yaw: 0, pitch: 0.1 }, fov: 18 };
   }
 }
 
@@ -125,6 +126,28 @@ export type StillLook = (typeof STILL_LOOKS)[number];
 export function isStillLook(v: unknown): v is StillLook {
   return typeof v === 'string' && (STILL_LOOKS as readonly string[]).includes(v);
 }
+
+/**
+ * What a home card's still and clip draw with: flat targets in a pure red marker over an arena of
+ * pure greys, so the home page can recolour the marker to the card's colour in any theme (the theme's
+ * accent, or the tools' plain colour; home/TintFilters.tsx) and leave the greys as they are (or
+ * inverted, in a light theme).
+ */
+export const CARD_MARKER = '#ff0000';
+export function cardDisplay(): DisplaySettings {
+  const d = structuredClone(DEFAULT_DISPLAY);
+  d.target.shading = 'flat';
+  d.target.colour = CARD_MARKER;
+  d.map = { ...d.map, theme: 'dark', walls: '#1a1a1a', floor: '#232323', grid: '#383838', accent: '#4a4a4a' };
+  return d;
+}
+
+/**
+ * The settings crosshair tab's map tile (CrosshairPreviews.tsx): the gridshot scene in the game's own look,
+ * not the cards' marker art, so it shows the map a player aims at. scripts/stills.mts writes it beside the
+ * cards' stills as `<file>.webp`, from /dev/still/<scene>?look=<look>.
+ */
+export const MAP_STILL = { file: 'map', scene: 'gridshot', look: 'default' } as const satisfies { file: string; scene: StillName; look: StillLook };
 
 /** The display a look draws with: the defaults, changed in the one setting the look names. */
 export function lookDisplay(look: StillLook): DisplaySettings {

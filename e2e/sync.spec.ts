@@ -8,7 +8,7 @@ import { themeAttr } from '../src/app/mode';
 import { TICKET_WAIT_MS } from '../src/sync/play';
 import { TICKETS_KEY } from '../src/sync/tickets';
 import { fakeState, signedIn, useFake } from './account';
-import { THEMES, declaredToken, noSentences, playScript, textContrasts } from './helpers';
+import { ACCENT_TOKEN, THEMES, declaredToken, noSentences, playScript, textContrasts } from './helpers';
 import { seedHistory, summary } from './history-seed';
 import { K, microEvs, scriptFor, type Ev } from './scripts';
 
@@ -248,7 +248,7 @@ test.describe('signed in', () => {
           [t.mode, themeAttr(t.theme)] as const,
         );
         for (const read of await textContrasts(page, '[data-testid="share-menu"]')) expect(read.ratio, `${t.theme} ${read.text}`).toBeGreaterThanOrEqual(4.5);
-        expect(await share.evaluate((e) => getComputedStyle(e).color), t.theme).toBe(hexRgb(declaredToken(t.theme, '--blue')));
+        expect(await share.evaluate((e) => getComputedStyle(e).color), t.theme).toBe(hexRgb(declaredToken(t.theme, ACCENT_TOKEN[t.theme])));
       }
       // The message and the link are nowhere in the page but the X item's target.
       const run = await sharedRun(page);

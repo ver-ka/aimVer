@@ -76,6 +76,10 @@ test('the crosshair tab at 1440: the 8x preview beside the controls, three real-
   const colour = (await page.getByTestId('color').boundingBox())!;
   expect(colour.x).toBeGreaterThan(big.x + big.width);
   for (const id of PREVIEWS) await expect(page.getByTestId(id)).toBeVisible();
+  // the map tile is the map in the game's own look (map.webp), not a home card's marker art, and is drawn untinted
+  const ground = page.getByTestId('preview-map').locator('xpath=..');
+  expect(await ground.evaluate((e) => getComputedStyle(e).backgroundImage)).toMatch(/\/_next\/static\/media\/map\.[^/]*\.webp/);
+  expect(await ground.evaluate((e) => getComputedStyle(e).filter)).toBe('none');
   // the tab fits the screen without the page scrolling
   expect(await page.evaluate(() => document.documentElement.scrollHeight)).toBeLessThanOrEqual(900);
   // the 8x preview really is 8x: its crosshair's dot is 8 times the tile's

@@ -10,7 +10,7 @@ import type { ConvertCardView } from './convert';
 export function ConvertCard(p: { view: ConvertCardView | null }): ReactElement {
   const v = p.view;
   return (
-    <div className="mode tool" style={cardStyle('var(--cyan)')} data-testid="convert-card">
+    <div className="mode tool" style={cardStyle('var(--tool)')} data-testid="convert-card">
       <div className="head">
         <h3>convert</h3>
       </div>

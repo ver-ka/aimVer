@@ -13,7 +13,7 @@ import { TWIST_COUNT, pickLabel } from '../play/funbox';
 export function FunboxCard(): ReactElement {
   const pick = useStoredPick();
   return (
-    <div className="mode tool" style={cardStyle('var(--purple)')} data-testid="funbox-card">
+    <div className="mode tool" style={cardStyle('var(--tool)')} data-testid="funbox-card">
       <div className="head">
         <h3>funbox</h3>
       </div>

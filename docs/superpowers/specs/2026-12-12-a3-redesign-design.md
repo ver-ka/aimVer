@@ -50,12 +50,13 @@ The mock's hex values are ice's tokens: #1b2230 `--bg`, #151b27 `--bg2`, #222b3b
 - 12 themes (7 dark, 5 light), 16 colour tokens each. New non-colour tokens go in a `:root` block that declares
   no `--bg` (palettes.test.ts counts `--bg` blocks).
 - `.btn`, `.btn.primary`, `.btn-icon`, `[data-tip]` rules: tokens only, no hex/rgba/gradient/box-shadow.
-- Drill colours: `DRILL_COLOR` (DrillCard.tsx). Units: `scoreUnit`, figures: `formatScoreFigure`, clusters'
+- Drill colours: `DRILL_COLOR` (DrillCard.tsx), removed by the colour amendment (one accent per theme). Units: `scoreUnit`, figures: `formatScoreFigure`, clusters'
   count `DEFAULT_PARAMS.clusters.total` (150), clusters' best is at its own length (`runLengthMs`).
 - Length is a setting (`durationMs`, buttons 15/30/60, `aria-pressed`); play links are plain `/play/<drill>`.
 - Stills: `src/app/home/stills/<drill>.webp`, 640×360, drawn by `/dev/still/<name>` and `npm run stills`; a home
-  card shows its still as a faint background layer (`.mode::before`, `center / cover`, opacity 0.16, precision
-  0.26) under a `--bg2` gradient (`.mode::after`), inverted in light themes.
+  card shows its still as a faint background layer (`.mode::before`, `center / cover`, opacity 0.3 since the
+  colour amendment, precision 0.4) under a `--bg2` gradient (`.mode::after`), tinted to the card's colour (see
+  Colour, below).
 - `/dev/*` pages are dev-only; `createArena` takes a fixed `clock`; Runs are seeded; `e2e/scripts.ts` builds
   realistic scripted input for every drill.
 - Next.js 16.4.6 with its own docs in `node_modules/next/dist/docs/` (read before writing Next code, per AGENTS.md).
@@ -95,8 +96,8 @@ Top to bottom, as today: week strip (signed in), daily card, drills, tools. Same
 - **Drills** (`h2` "drills", the length control `role=group aria-label="duration"` 15/30/60 on the same line,
   right-aligned — today's `.home-line`). Five cards (`data-testid="drill-card"`, `data-drill`) in one row at
   1440, equal height (min 186 px), each:
-  - 3 px top edge in the drill colour; the name (`h3`); clusters: "150 kills" at the right of the name;
-  - best figure in the drill colour (24 px) with "best <unit>" under it, or the dash; the board rank tag when
+  - 3 px top edge in the theme's accent (see Colour); the name (`h3`); clusters: "150 kills" at the right of the name;
+  - best figure in the accent (24 px) with "best <unit>" under it, or the dash; the board rank tag when
     signed in and ranked (as today);
   - the "play" button (secondary `ButtonLink`, a small ▶ icon, → `/play/<drill>`) pinned to the bottom
     (`margin-top: auto`);
@@ -112,12 +113,14 @@ Top to bottom, as today: week strip (signed in), daily card, drills, tools. Same
     preview starts; the still stays visible until the video is actually playing, then a short fade. A rejected
     `play()` keeps the still.
   - Never plays with `prefers-reduced-motion: reduce` or on devices without hover (`(hover: none)`).
-  - Light themes get the stills' invert filter on the video too.
+  - The video wears the still's tint filter (see Colour), so its targets are the card's colour in any theme.
   - No clip is requested before the first preview.
-  - The daily card keeps its still (no clip).
+  - The daily card plays its drill's clip too (owner's amendment), on a rest or focus inside it as a drill card,
+    sharing the one-at-a-time rule. Its text runs across the whole card, so its clip shows faintly (0.2, see
+    Colour) and keeps the resting gradient rather than the drill cards' stronger veil.
 - **Tools** (`h2` "tools"): five cards in one row (finder, custom, funbox, rooms, convert), each with a 3 px top
-  edge in its colour (finder `--blue`, custom `--orange`, funbox `--purple`, rooms `--green`, convert `--cyan`),
-  the name, one or two figures in that colour with a label under each (finder: cm/360 and sessions; custom:
+  edge in `--tool` (the body text colour, see Colour), the name, one or two figures in that colour with a label
+  under each (finder: cm/360 and sessions; custom:
   presets and playlists; funbox: twists; rooms: "2–8" players; convert: cm/360), and an "open" link, using the
   data the cards read today.
 
@@ -136,6 +139,36 @@ Top to bottom, as today: week strip (signed in), daily card, drills, tools. Same
   to ffmpeg (`-c:v libx264 -pix_fmt yuv420p -crf 28 -preset slow -movflags +faststart`); exits 1 over the cap.
   Run by hand; the MP4s are committed.
 - Shared constants and `clipSrc(drill)` live in `src/app/home/clips.ts` (no three.js), imported by the home.
+
+### Colour (owner's amendment, after seeing the build)
+
+The owner disliked the one-colour-per-drill rainbow ("drills all one colour, tools all white") and asked for
+the colour to follow the theme, with flat targets in the card art.
+
+- Approaches shown: (a) **each theme's own accent (chosen)**; (b) the colour opposite each theme's background on
+  the wheel, from the theme's own set, never its red (shown side by side, owner went back to (a)); (c) keep a
+  colour per drill with grey tools (offered, not taken).
+- `--accent` (globals.css, after the theme blocks): the theme's blue, except ember `--orange`, moss and mint
+  `--green`, dusk `--purple`. Pink noir's, pink berry's, nebula's and sand's blue already is their accent.
+  `--tool`: `--fg`. Declared on `:root, [data-theme]`, so a picker's theme strip resolves its own.
+- What wears `--accent`: the drill cards and the daily (edge, figures, tags), the logo, the leaderboard and daily
+  page titles and own-row tint, and every button, link, focus ring, toggle, checkbox, slider and picked state that
+  wore `--blue` as the site's main colour. What keeps its own colour: graphs (run graph, review line, finder
+  graph and its best marks), the profile heatmap, badges (ayk's), the supporter banner placeholder.
+- The share images draw a drill in their palette's blue (ice's accent).
+- Card art: the stills and clips are recorded with flat targets in a pure red marker over pure greys
+  (`cardDisplay`, dev/still/scene.ts). Per card colour (accent, tool) and mode, one SVG filter (`TintFilters.tsx`,
+  plain markup on home) maps the marker to `flood-color: var(--<colour>)` and leaves the greys, or inverts them in
+  a light theme (ui.css picks the filter by `[data-mode='light']`). The colour is CSS, so the art is right from
+  the first paint and follows a theme change at once. This replaces the light themes' invert filter.
+- The settings crosshair tab's map tile keeps the game's own look: `npm run stills` also writes `map.webp`, the
+  gridshot scene drawn with the default display (`MAP_STILL`), beside the cards' stills.
+- The clips' targets are flat discs in the card's colour, which is also the figures' colour, so where text sits
+  a clip may lend at most about a fifth of that colour (ice is the tightest theme: every card text holds 4.5:1 up
+  to 0.21). Drill cards play their clip at 0.7 under a 72% `--bg2` scrim over their upper 58% and the play
+  corner; the daily, with text across its width, plays its clip at 0.2. Its play and leaderboard buttons sit on
+  `--bg` with a `--dim` edge from the start, which holds 3:1 over the still's and the clip's targets.
+- The custom still is aimed a little lower (pitch 0.1°) so its top row clears the card's figures.
 
 ### Settings
 
@@ -161,7 +194,7 @@ Top to bottom, as today: week strip (signed in), daily card, drills, tools. Same
 1. The clips: real footage recorded from the game by `npm run clips`, re-recordable in one command; a test caps
    their size.
 2. A 150 ms hover delay so sweeping across the cards does not flash clips; keyboard focus previews too.
-3. Reduced motion and touch devices keep stills; light themes invert clips like the stills.
+3. Reduced motion and touch devices keep stills; clips are tinted like the stills.
 4. JetBrains Mono as the UI font everywhere (the a2 board already uses it).
 
 Dropped from the board: "reset crosshair" (destructive with no undo today). Dropped from the a3 plan: the

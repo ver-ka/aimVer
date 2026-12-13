@@ -15,7 +15,9 @@ import { newPreset } from '../src/app/custom/logic';
 import { FUNBOX_KEY } from '../src/app/play/funbox';
 import { asPlayer, signedIn, useFake } from './account';
 import { PLAYERS, scriptSession } from './finder-script';
-import { SHEET_THEMES, contrast, noSentences, paletteColour, playScript, withTheme, withoutDevIndicator } from './helpers';
+import { ACCENT_TOKEN, SHEET_THEMES, THEMES, contrast, declaredToken, noSentences, paletteColour, playScript, withTheme, withoutDevIndicator } from './helpers';
+import { TINTS, tintId } from '../src/app/home/TintFilters';
+import { CARD_MARKER, cardDisplay } from '../src/app/dev/still/scene';
 import { drillName } from '../src/app/copy';
 import { playlistWithLogs, seedHistory, summary } from './history-seed';
 import { K, scriptFor } from './scripts';
@@ -414,7 +416,11 @@ test('the custom card counts the presets /custom lists and the playlists, and op
 
 test('at 1440 and 390 no still puts a target under its card\'s text, nor an outline along a card\'s edge', async ({ page }) => {
   // Each still file, drawn as the card draws it (cover, at its position, on the padding box), read back pixel by
-  // pixel: a target is red (r well over g); the arena's outline is blue (b well over r and over g; the grid is grey).
+  // pixel: a target is the red marker (r well over g); the arena's outline is the card display's map accent, a
+  // grey lighter than the grid's (cardDisplay), so a grey near it.
+  const outlineGrey = parseInt(cardDisplay().map.accent!.slice(1, 3), 16);
+  const gridGrey = parseInt(cardDisplay().map.grid!.slice(1, 3), 16);
+  expect(outlineGrey - gridGrey, 'the outline stands apart from the grid').toBeGreaterThanOrEqual(16);
   // Clusters is left out: its still is the whole first wave, behind everything on purpose.
   await useFake(page, asPlayer(fixtureState(FIXTURE_NOW), 'demo'));
   for (const width of [1440, 390]) {
@@ -424,7 +430,7 @@ test('at 1440 and 390 no still puts a target under its card\'s text, nor an outl
     for (const d of ['gridshot', 'flicks', 'precision', 'tracking']) await expect(page.getByTestId(`rank-${d}`)).toBeVisible();
     // the bests read: every drill's figure, not its dash
     await expect.poll(() => page.locator('[data-testid="drill-card"] .n').allTextContents()).not.toContain('-');
-    const found = await page.locator(CARDS).evaluateAll(async (cards) => {
+    const found = await page.locator(CARDS).evaluateAll(async (cards, [og, gg]) => {
       const out: string[] = [];
       for (const card of cards) {
         const name = card.getAttribute('data-drill') ?? card.getAttribute('data-testid')!;
@@ -459,7 +465,8 @@ test('at 1440 and 390 no still puts a target under its card\'s text, nor an outl
           return { n: cols.reduce((a, c) => a + c, 0), column: Math.max(...cols) / ih };
         };
         const red = (r: number, g: number) => r - g > 50;
-        const outline = (r: number, g: number, bl: number) => bl > 90 && bl - r > 35 && bl - g > 15;
+        // a grey (channels within 8) nearer the outline's grey than the grid's
+        const outline = (r: number, g: number, bl: number) => Math.abs(r - g) <= 8 && Math.abs(g - bl) <= 8 && g >= (og + gg) / 2 && g <= og + 24;
         // the text on the still: its title, figures, units, tags and the start link (framed, not filled)
         for (const el of card.querySelectorAll('h3, .n, .u, .tag, .go')) {
           const range = document.createRange();
@@ -477,7 +484,7 @@ test('at 1440 and 390 no still puts a target under its card\'s text, nor an outl
         }
       }
       return out;
-    });
+    }, [outlineGrey, gridGrey] as const);
     expect(found, `at ${width}`).toEqual([]);
   }
 });
@@ -634,16 +641,16 @@ test('home: sectioned Drills and Tools; each drill card is named for its drill a
 });
 
 // The a2 cards: the drills, then the tools, each row of five at 1440; each card a 3 px top edge in its
-// colour, its name, figures with a label under each, and its action at the bottom.
+// colour (a drill's the theme's accent, a tool's the text colour), its name, figures with a label under
+// each, and its action at the bottom.
 
 const TOOLS = [
-  ['finder-card', '--blue', '/finder'],
-  ['custom-card', '--orange', '/custom'],
-  ['funbox-card', '--purple', '/funbox'],
-  ['rooms-card', '--green', '/rooms'],
-  ['convert-card', '--cyan', '/convert'],
+  ['finder-card', '/finder'],
+  ['custom-card', '/custom'],
+  ['funbox-card', '/funbox'],
+  ['rooms-card', '/rooms'],
+  ['convert-card', '/convert'],
 ] as const;
-const DRILL_TOKEN = { gridshot: '--green', flicks: '--blue', precision: '--yellow', tracking: '--purple', clusters: '--cyan' } as const;
 
 /** The boxes of what `selector` matches, rounded to tenths of a pixel. */
 const boxesOf = (page: Page, selector: string) =>
@@ -683,9 +690,9 @@ async function drillRow(page: Page, ranked: boolean): Promise<void> {
     await expect(play).toHaveAttribute('href', `/play/${d}`);
     await expect(play).toHaveClass(/\bbtn\b/);
     await expect(play).not.toHaveClass(/primary/);
-    // the 3 px top edge in the drill's colour
+    // the 3 px top edge in the theme's accent, ice's its blue
     const top = await card.evaluate((e) => [getComputedStyle(e).borderTopWidth, getComputedStyle(e).borderTopColor]);
-    expect(top).toEqual(['3px', await paletteColour(page, DRILL_TOKEN[d])]);
+    expect(top).toEqual(['3px', await paletteColour(page, '--blue')]);
     await noSentences(page, card);
   }
 }
@@ -702,7 +709,7 @@ test('the drill cards: one row of five at 1440, one height, play level; with no 
   await drillRow(page, true);
 });
 
-test('the tool cards: one row of five at 1440, each its colour on top, figures with labels and an open link', async ({ page }) => {
+test('the tool cards: one row of five at 1440, each the text colour on top, figures with labels and an open link', async ({ page }) => {
   await page.setViewportSize({ width: 1440, height: 900 });
   await page.addInitScript(([key, v]) => localStorage.setItem(key, v), [SETTINGS_KEY, JSON.stringify({ ...DEFAULT_SETTINGS, gameId: 'valorant', cm360: 34 })] as const);
   await page.goto('/');
@@ -723,10 +730,10 @@ test('the tool cards: one row of five at 1440, each its colour on top, figures w
   await expect(page.getByTestId('funbox-card-twists')).toHaveText('7');
   await expect(page.getByTestId('rooms-card-players')).toHaveText('2–8');
   await expect(page.getByTestId('convert-card-cm360')).toHaveText('34.0');
-  for (const [id, token, href] of TOOLS) {
+  for (const [id, href] of TOOLS) {
     const card = page.getByTestId(id);
     const top = await card.evaluate((e) => [getComputedStyle(e).borderTopWidth, getComputedStyle(e).borderTopColor]);
-    expect(top, id).toEqual(['3px', await paletteColour(page, token)]);
+    expect(top, id).toEqual(['3px', await paletteColour(page, '--fg')]);
     const stats = card.locator('.tool-stat');
     expect(await stats.count(), id).toBeGreaterThan(0);
     for (const stat of await stats.all()) {
@@ -740,6 +747,114 @@ test('the tool cards: one row of five at 1440, each its colour on top, figures w
     await expect(open).not.toHaveClass(/primary/);
     await noSentences(page, id);
   }
+});
+
+// One colour per theme: the drill cards, the daily and the logo in the theme's accent, the colour the
+// theme is known by (globals.css --accent); the tools in its text colour; each card's art recoloured to
+// its card's colour by the page's tint filters, whose colour is the theme's CSS.
+
+/** `#rrggbb` as the browser reports a colour, `rgb(r, g, b)`. */
+const rgbOfHex = (hex: string) => `rgb(${[1, 3, 5].map((i) => parseInt(hex.slice(i, i + 2), 16)).join(', ')})`;
+
+/**
+ * What the tint filter `id` makes of flat colours, as the screen shows them: a 24 px square of each of
+ * `hexes` drawn through it on the page, shot, and its middle pixel read back (`rgb(r, g, b)`).
+ */
+async function tinted(page: Page, id: string, hexes: readonly string[]): Promise<string[]> {
+  await page.evaluate(
+    ([f, hs]) => {
+      const box = document.createElement('div');
+      box.id = 'tint-probes';
+      box.style.cssText = 'position: fixed; left: 0; top: 0; z-index: 2147483647; display: flex';
+      for (const h of hs) {
+        const sq = document.createElement('i');
+        sq.style.cssText = `display: block; width: 24px; height: 24px; background: ${h}; filter: url(#${f})`;
+        box.append(sq);
+      }
+      document.body.append(box);
+    },
+    [id, hexes] as const,
+  );
+  const out: string[] = [];
+  for (const sq of await page.locator('#tint-probes > i').all()) {
+    const png = await sq.screenshot({ animations: 'disabled' });
+    out.push(
+      await page.evaluate(async (data) => {
+        const img = new Image();
+        img.src = `data:image/png;base64,${data}`;
+        await img.decode();
+        const cv = document.createElement('canvas');
+        [cv.width, cv.height] = [img.naturalWidth, img.naturalHeight];
+        const g = cv.getContext('2d', { willReadFrequently: true })!;
+        g.drawImage(img, 0, 0);
+        const [r, gr, b] = g.getImageData(cv.width >> 1, cv.height >> 1, 1, 1).data;
+        return `rgb(${r}, ${gr}, ${b})`;
+      }, png.toString('base64')),
+    );
+  }
+  await page.evaluate(() => document.getElementById('tint-probes')!.remove());
+  return out;
+}
+
+/** Two `rgb(r, g, b)` colours within `tol` in each channel (the filter's sums round to 8 bits). */
+function expectNearRgb(got: string, want: string, what: string, tol = 2): void {
+  const ch = (c: string) => c.match(/\d+/g)!.map(Number);
+  const [a, b] = [ch(got), ch(want)];
+  expect(Math.max(...a.map((v, i) => Math.abs(v - b[i]))), `${what}: ${got}, wanted ${want}`).toBeLessThanOrEqual(tol);
+}
+
+/** The marker and a grey of the card art (dev/still/scene.ts cardDisplay's floor) through a card colour's filter, against what they should become. */
+async function expectTint(page: Page, t: 'accent' | 'tool', light: boolean, colour: string, what: string): Promise<void> {
+  const floor = cardDisplay().map.floor!;
+  const inverse = `#${(255 - parseInt(floor.slice(1, 3), 16)).toString(16).padStart(2, '0').repeat(3)}`;
+  const [marker, grey] = await tinted(page, tintId(t, light), [CARD_MARKER, floor]);
+  expectNearRgb(marker, rgbOfHex(colour), `${what}: the marker`);
+  expectNearRgb(grey, rgbOfHex(light ? inverse : floor), `${what}: a grey`);
+}
+
+for (const t of THEMES) {
+  test(`${t.theme}: the drills, the daily and the logo in the theme's accent, the tools in its text colour, and their art tinted to match`, async ({ page }) => {
+    await withTheme(page, t);
+    await useFake(page, asPlayer(fixtureState(FIXTURE_NOW), 'demo'));
+    await page.setViewportSize({ width: 1440, height: 900 });
+    await open(page);
+    const accent = declaredToken(t.theme, ACCENT_TOKEN[t.theme]);
+    const fg = declaredToken(t.theme, '--fg');
+    const light = t.mode === 'light';
+    const daily = page.getByTestId('daily-card');
+    await expect(daily).toHaveAttribute('data-drill', /.+/);
+    await expect(page.getByTestId('drill-card')).toHaveCount(5);
+    for (const card of [...(await page.getByTestId('drill-card').all()), daily]) await expect(card).toHaveCSS('border-top-color', rgbOfHex(accent));
+    await expect(page.locator('.nav .logo')).toHaveCSS('color', rgbOfHex(accent));
+    await expect(page.locator('.nav .logo-v')).toHaveCSS('color', rgbOfHex(accent));
+    for (const card of await page.locator('.tools > .tool').all()) await expect(card).toHaveCSS('border-top-color', rgbOfHex(fg));
+    // the art: a drill's and the daily's through the accent's filter, a tool's through the text colour's, each the mode's
+    for (const card of [page.getByTestId('drill-card').first(), daily]) {
+      expect(await card.evaluate((e) => getComputedStyle(e, '::before').filter)).toBe(`url("#${tintId('accent', light)}")`);
+    }
+    expect(await page.getByTestId('finder-card').evaluate((e) => getComputedStyle(e, '::before').filter)).toBe(`url("#${tintId('tool', light)}")`);
+    await expectTint(page, 'accent', light, accent, `${t.theme} accent`);
+    await expectTint(page, 'tool', light, fg, `${t.theme} tool`);
+  });
+}
+
+test('the tint filters are in the page as served, so the art is tinted from its first paint', async ({ page }) => {
+  const html = await (await page.request.get('/')).text();
+  for (const t of TINTS) {
+    for (const light of [false, true]) expect(html).toContain(`id="${tintId(t, light)}"`);
+    expect(html).toContain(`flood-color:var(--${t})`);
+  }
+});
+
+test("a theme changed on the page retints the cards' art at once", async ({ page }) => {
+  await withTheme(page, { theme: 'ice', mode: 'dark' });
+  await open(page);
+  await expectTint(page, 'accent', false, declaredToken('ice', '--blue'), 'ice');
+  await page.locator('.nav .modebtn').click();
+  await expect(page.locator('html')).toHaveAttribute('data-mode', 'light');
+  await expect.poll(() => page.getByTestId('drill-card').first().evaluate((e) => getComputedStyle(e, '::before').filter)).toBe('url("#tint-accent-light")');
+  await expectTint(page, 'accent', true, declaredToken('frost', '--blue'), 'frost');
+  await expectTint(page, 'tool', true, declaredToken('frost', '--fg'), 'frost tool');
 });
 
 // The hover clips: resting on a drill card (or keyboard focus inside it) plays its clip in the card, in
@@ -909,22 +1024,25 @@ test('a clip the browser will not play leaves the still showing', async ({ page 
 });
 
 /**
- * A playing card's text read against its clip: the clip paused at `at` seconds and its fade done, every
- * text of the card made transparent, the card shot, and the shot decoded in the page. Each text (its
- * glyphs' box) must clear `4.5` against 95% of the pixels behind it; the play icon 3 against 95% of
- * its box; the play button's edge 3 against 95% of a ring 1 to 4 px outside it (what the edge
- * sits on). Returns what falls short, with the share that clears.
+ * A card's text read against its art: the card `sel` (named `name` in its text), its clip paused at `at`
+ * seconds and its fade done (or, with `at` null, its still at rest), every text of the card made
+ * transparent, the card shot, and the shot decoded in the page. Each text (its glyphs' box) must clear
+ * `4.5` against 95% of the pixels behind it; each button's icon 3 against 95% of its box; each button's
+ * edge 3 against 95% of a ring 1 to 4 px outside it (what the edge sits on). Returns what falls short,
+ * with the share that clears.
  */
-async function clipContrasts(page: Page, drill: string, at: number): Promise<string[]> {
-  const card = page.locator(`[data-testid="drill-card"][data-drill="${drill}"]`);
-  const clip = card.getByTestId('clip');
-  await expect(clip).toHaveClass(/\bon\b/);
-  await clip.evaluate(async (v: HTMLVideoElement, t) => {
-    v.pause();
-    const seeked = new Promise((r) => v.addEventListener('seeked', r, { once: true }));
-    v.currentTime = t;
-    await seeked;
-  }, at);
+async function clipContrasts(page: Page, sel: string, name: string, at: number | null): Promise<string[]> {
+  const card = page.locator(sel);
+  if (at !== null) {
+    const clip = card.getByTestId('clip');
+    await expect(clip).toHaveClass(/\bon\b/);
+    await clip.evaluate(async (v: HTMLVideoElement, t) => {
+      v.pause();
+      const seeked = new Promise((r) => v.addEventListener('seeked', r, { once: true }));
+      v.currentTime = t;
+      await seeked;
+    }, at);
+  }
   await card.evaluate((c) => Promise.all(c.getAnimations({ subtree: true }).map((a) => a.finished)));
   const box = (await card.boundingBox())!;
   const clipRect = { x: Math.floor(box.x), y: Math.floor(box.y), width: Math.ceil(box.x + box.width) - Math.floor(box.x), height: Math.ceil(box.y + box.height) - Math.floor(box.y) };
@@ -951,15 +1069,17 @@ async function clipContrasts(page: Page, drill: string, at: number): Promise<str
       range.selectNodeContents(n);
       out.push({ what: text, ink: rgb(getComputedStyle(el).color), min: 4.5, box: rel(range.getBoundingClientRect()) });
     }
-    const go = c.querySelector('.go')!;
-    for (const svg of go.querySelectorAll('svg')) out.push({ what: 'play icon', ink: rgb(getComputedStyle(svg).color), min: 3, box: rel(svg.getBoundingClientRect()) });
-    const gb = go.getBoundingClientRect();
-    out.push({ what: 'play edge', ink: rgb(getComputedStyle(go).borderTopColor), min: 3, box: rel(gb, 4), hole: rel(gb, 1) });
+    for (const go of c.querySelectorAll('.go')) {
+      const label = go.textContent!.trim();
+      for (const svg of go.querySelectorAll('svg')) out.push({ what: `${label} icon`, ink: rgb(getComputedStyle(svg).color), min: 3, box: rel(svg.getBoundingClientRect()) });
+      const gb = go.getBoundingClientRect();
+      out.push({ what: `${label} edge`, ink: rgb(getComputedStyle(go).borderTopColor), min: 3, box: rel(gb, 4), hole: rel(gb, 1) });
+    }
     return out;
   }, clipRect);
-  expect(items.map((i) => i.what)).toContain(drill);
+  expect(items.map((i) => i.what)).toContain(name);
   // every text and icon of the card transparent, its fills and edges kept
-  const hide = await page.addStyleTag({ content: `[data-drill="${drill}"], [data-drill="${drill}"] * { color: transparent !important; caret-color: transparent !important; }` });
+  const hide = await page.addStyleTag({ content: `${sel}, ${sel} * { color: transparent !important; caret-color: transparent !important; }` });
   await card.evaluate((c) => Promise.all(c.getAnimations({ subtree: true }).map((a) => a.finished)));
   const png = await page.screenshot({ clip: clipRect, scale: 'css' });
   await hide.evaluate((e) => (e as Element).remove());
@@ -996,12 +1116,13 @@ async function clipContrasts(page: Page, drill: string, at: number): Promise<str
   );
   // the lowest reads, for the report
   const lowest = [...shares].sort((a, b) => a.share - b.share).slice(0, 3);
-  test.info().annotations.push({ type: 'clip-contrast', description: `${drill} at ${at} s: ${lowest.map((s) => `"${s.what}" ${Math.round(s.share * 1000) / 10}%`).join(', ')}` });
-  return shares.filter((s) => s.share < 0.95).map((s) => `${drill} at ${at} s: "${s.what}" clears on ${Math.round(s.share * 1000) / 10}% of its pixels`);
+  const when = at === null ? 'at rest' : `at ${at} s`;
+  test.info().annotations.push({ type: 'clip-contrast', description: `${name} ${when}: ${lowest.map((s) => `"${s.what}" ${Math.round(s.share * 1000) / 10}%`).join(', ')}` });
+  return shares.filter((s) => s.share < 0.95).map((s) => `${name} ${when}: "${s.what}" clears on ${Math.round(s.share * 1000) / 10}% of its pixels`);
 }
 
 for (const t of SHEET_THEMES) {
-  test(`${t.theme}: over a playing clip every card's text clears 4.5:1 and the play edge 3:1`, async ({ page }) => {
+  test(`${t.theme}: over a playing clip every drill card's text clears 4.5:1 and the play edge 3:1`, async ({ page }) => {
     test.setTimeout(240_000);
     await withoutDevIndicator(page);
     await withTheme(page, t);
@@ -1021,15 +1142,48 @@ for (const t of SHEET_THEMES) {
         await rest(page, d);
         const card = page.locator(`[data-testid="drill-card"][data-drill="${d}"]`);
         await expect.poll(() => card.getByTestId('clip').evaluate((v: HTMLVideoElement) => !v.paused && v.readyState >= 2)).toBe(true);
-        // light themes draw the clip as they draw the still: inverted
+        // the clip is tinted as the still is: its marker in the accent (and its greys inverted, in a light theme)
         const [clipFilter, stillFilter] = await card.evaluate((c) => [getComputedStyle(c.querySelector('video')!).filter, getComputedStyle(c, '::before').filter]);
         expect(clipFilter).toBe(stillFilter);
-        if (t.mode === 'light') expect(clipFilter).not.toBe('none');
+        expect(clipFilter).toBe(`url("#${tintId('accent', t.mode === 'light')}")`);
         // 2 s, and a frame either side of it
-        for (const at of [1, 2, 3]) low.push(...(await clipContrasts(page, d, at)));
+        for (const at of [1, 2, 3]) low.push(...(await clipContrasts(page, `[data-testid="drill-card"][data-drill="${d}"]`, d, at)));
         await away(page);
         await expect(page.getByTestId('clip')).toHaveCount(0);
       }
+    }
+    expect(low).toEqual([]);
+  });
+}
+
+// The daily's text runs across the whole card, over its drill's still and, on a rest, its clip, in the
+// theme's accent: read in every theme, at rest and over the clip at 2 s and a frame either side.
+for (const t of THEMES) {
+  test(`${t.theme}: the daily card's text clears 4.5:1 and its buttons' edges 3:1, over its still and over its playing clip`, async ({ page }) => {
+    test.setTimeout(180_000);
+    await withoutDevIndicator(page);
+    await withTheme(page, t);
+    await useFake(page, asPlayer(fixtureState(FIXTURE_NOW), 'demo'));
+    await page.setViewportSize({ width: 1440, height: 900 });
+    await open(page);
+    const daily = page.getByTestId('daily-card');
+    await expect(daily).toHaveAttribute('data-drill', /.+/);
+    await expect(page.getByTestId('daily-card-streak')).toBeVisible();
+    const title = (await page.getByTestId('daily-card-title').textContent())!;
+    const sel = '[data-testid="daily-card"]';
+    const low: string[] = [];
+    for (const width of [1440, 800]) {
+      await page.setViewportSize({ width, height: 900 });
+      await away(page);
+      await expect(page.getByTestId('clip')).toHaveCount(0);
+      await expect.poll(() => daily.evaluate((c) => getComputedStyle(c, '::before').opacity)).not.toBe('0');
+      low.push(...(await clipContrasts(page, sel, title, null)).map((m) => `${width}: ${m}`));
+      await daily.scrollIntoViewIfNeeded();
+      const db = (await daily.boundingBox())!;
+      await page.mouse.move(db.x + db.width * 0.55, db.y + 10);
+      await expect.poll(() => daily.getByTestId('clip').evaluate((v: HTMLVideoElement) => !v.paused && v.readyState >= 2)).toBe(true);
+      expect(await daily.evaluate((c) => getComputedStyle(c.querySelector('video')!).filter)).toBe(`url("#${tintId('accent', t.mode === 'light')}")`);
+      for (const at of [1, 2, 3]) low.push(...(await clipContrasts(page, sel, title, at)).map((m) => `${width}: ${m}`));
     }
     expect(low).toEqual([]);
   });
@@ -1085,6 +1239,52 @@ test.describe('the daily card', () => {
     await noSentences(page, 'daily-card');
     await card(page).getByRole('link', { name: 'play' }).click();
     await expect(page).toHaveURL('/play/daily');
+  });
+
+  test("resting on the daily card plays its drill's clip in the card, as a drill card does; one clip at a time", async ({ page }) => {
+    const asked = clipRequests(page);
+    await useFake(page, dailyWorld());
+    await page.setViewportSize({ width: 1440, height: 900 });
+    await open(page);
+    await expect(card(page)).toHaveAttribute('data-drill', today.drill);
+    const atRest = await stillOpacity(card(page));
+    expect(Number(atRest)).toBeGreaterThan(0);
+    await page.waitForTimeout(300);
+    expect(asked, 'nothing fetched before a rest').toEqual([]);
+    const b = (await card(page).boundingBox())!;
+    await page.mouse.move(b.x + b.width * 0.55, b.y + 10);
+    const clip = card(page).getByTestId('clip');
+    await expect(clip).toHaveCount(1);
+    await expect(page.getByTestId('clip')).toHaveCount(1);
+    expect(await clip.getAttribute('src')).toBe(`/previews/${today.drill}.mp4`);
+    await expect.poll(() => clip.evaluate((v: HTMLVideoElement) => !v.paused && v.readyState >= 2)).toBe(true);
+    await expect.poll(() => stillOpacity(card(page))).toBe('0');
+    expect([...new Set(asked)]).toEqual([`/previews/${today.drill}.mp4`]);
+    // a drill card rested on next takes over
+    const other = DRILL_IDS.find((d) => d !== today.drill)!;
+    await rest(page, other);
+    await expect(page.getByTestId('clip')).toHaveCount(1);
+    await expect(card(page).getByTestId('clip')).toHaveCount(0);
+    await expect(page.locator(`[data-testid="drill-card"][data-drill="${other}"]`).getByTestId('clip')).toHaveCount(1);
+    await away(page);
+    await expect(page.getByTestId('clip')).toHaveCount(0);
+    await expect.poll(() => stillOpacity(card(page))).toBe(atRest);
+  });
+
+  test('keyboard focus inside the daily card plays its clip, across both its links, until focus leaves it', async ({ page }) => {
+    await useFake(page, dailyWorld());
+    await page.setViewportSize({ width: 1440, height: 900 });
+    await open(page);
+    await expect(card(page)).toHaveAttribute('data-drill', today.drill);
+    await card(page).getByRole('link', { name: 'play' }).focus();
+    await expect(card(page).getByTestId('clip')).toHaveCount(1);
+    await page.keyboard.press('Tab');
+    await expect(card(page).getByRole('link', { name: 'leaderboard', exact: true })).toBeFocused();
+    await page.waitForTimeout(300);
+    await expect(card(page).getByTestId('clip')).toHaveCount(1);
+    await page.getByTestId('drill-card').first().getByRole('link', { name: 'play' }).focus();
+    await expect(card(page).getByTestId('clip')).toHaveCount(0);
+    await expect(page.getByTestId('drill-card').first().getByTestId('clip')).toHaveCount(1);
   });
 
   test('no daily (epoch in the future) or a failed read: no card, and the drills still show', async ({ page }) => {

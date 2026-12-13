@@ -266,6 +266,26 @@ export function declaredToken(theme: Theme, token: `--${string}`): string {
   return cssBlocks(css).find((b) => b.selectors.includes(selector))!.props[token];
 }
 
+/**
+ * The token each theme's accent is (globals.css --accent), the colour the theme is known by: its blue
+ * (pink noir's, pink berry's, nebula's and sand's blue is their own accent), but ember's orange, moss's
+ * and mint's green and dusk's purple.
+ */
+export const ACCENT_TOKEN: Record<Theme, `--${string}`> = {
+  ice: '--blue',
+  ember: '--orange',
+  moss: '--green',
+  dusk: '--purple',
+  graphite: '--blue',
+  'pink noir': '--blue',
+  nebula: '--blue',
+  frost: '--blue',
+  paper: '--blue',
+  mint: '--green',
+  'pink berry': '--blue',
+  sand: '--blue',
+};
+
 /** Stores a theme as its side's pick, and that side as the mode, before every page load of the test (as the footer's palette button does). */
 export async function withTheme(page: Page, t: { theme: Theme; mode: 'dark' | 'light' }): Promise<void> {
   const entries = [

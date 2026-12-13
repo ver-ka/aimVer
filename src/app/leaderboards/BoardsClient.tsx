@@ -2,7 +2,7 @@
 
 import Link from 'next/link';
 import { useSearchParams } from 'next/navigation';
-import { useCallback, useEffect, useRef, useState, type CSSProperties, type ReactElement, type ReactNode } from 'react';
+import { useCallback, useEffect, useRef, useState, type ReactElement, type ReactNode } from 'react';
 import type { Res } from '../../account/backend';
 import { BOARD_LENGTHS, BOARDS, parseBoard, type Board } from '../../account/boards';
 import { publicRead } from '../../account/reads';
@@ -10,7 +10,6 @@ import { PERIODS, parsePeriod, periodStart, type Period } from '../../account/pe
 import { CLUSTERS_CAP_MS, type DrillId } from '../../sim';
 import { DEFAULT_SETTINGS } from '../../store/settings';
 import { ButtonLink } from '../components/Button';
-import { DRILL_COLOR } from '../components/DrillCard';
 import { drillName } from '../copy';
 import { useAccount } from '../components/useAccount';
 import { useSettings } from '../components/useSettings';
@@ -122,8 +121,8 @@ function Boards({ board, period, page, storedMs }: { board: Board; period: Perio
   }, [failed, rowsKey, rows, bump]);
 
   return (
-    // The board wears its drill's colour (the home card's): its title, its switches and the own row.
-    <div className="lb-in" style={{ '--c': DRILL_COLOR[board.drill] } as CSSProperties}>
+    // The board wears the theme's accent (as the home cards do): its title, its switches and the own row.
+    <div className="lb-in">
       <div className="lb-controls">
         <div className="lb-row">
           <h1 className="lb-title">

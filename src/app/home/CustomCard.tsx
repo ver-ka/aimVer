@@ -9,7 +9,7 @@ import { STILLS } from './stills';
 
 export function CustomCard(p: { presets: number | null; playlists: number | null }): ReactElement {
   return (
-    <div className="mode tool" style={cardStyle('var(--orange)', STILLS.custom)} data-testid="custom-card">
+    <div className="mode tool" style={cardStyle('var(--tool)', STILLS.custom)} data-testid="custom-card">
       <div className="head">
         <h3>custom</h3>
       </div>

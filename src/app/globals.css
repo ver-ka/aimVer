@@ -272,6 +272,18 @@
 }
 
 /*
+ * Each theme's accent (--accent), the colour the theme is known by: the drill cards, the daily, the logo,
+ * the buttons, links, focus rings and picked states wear it, so a page is one colour per theme rather than
+ * one per drill. Most themes' accent is their blue (pink noir's, pink berry's, nebula's and sand's blue is
+ * their own accent); ember, moss, dusk and mint take the colour they are named for.
+ * --tool: the tools cards' plain colour, the body text's.
+ */
+:root, [data-theme] { --accent: var(--blue); --tool: var(--fg); }
+[data-theme='ember'] { --accent: var(--orange); }
+[data-theme='moss'], [data-theme='mint'] { --accent: var(--green); }
+[data-theme='dusk'] { --accent: var(--purple); }
+
+/*
  * Ink over the arena. The play stage wears the page's palette like any page, but what is drawn over the
  * arena (the HUD, the start cue, the start overlay, the finder's pause screens, the keys line, the raw
  * input notice, the fps counter, the debug overlay) sits on the map's colours, not the page's, so its

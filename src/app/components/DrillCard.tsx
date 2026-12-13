@@ -3,17 +3,29 @@ import { formatScoreFigure, runLengthMs, scoreUnit } from '../../game/setup';
 import { DEFAULT_PARAMS, type DrillId } from '../../sim';
 import { drillName } from '../copy';
 import { CardClip } from '../home/CardClip';
+import { TINTS, tintId } from '../home/TintFilters';
 import { runLabel } from '../play/result/stats';
 import { ButtonLink } from './Button';
 import { DASH } from './dash';
 import { PlayIcon } from './icons';
 
-/** Each drill's colour, as the home cards and the boards wear it. */
-export const DRILL_COLOR: Record<DrillId, string> = { gridshot: 'var(--green)', flicks: 'var(--blue)', precision: 'var(--yellow)', tracking: 'var(--purple)', clusters: 'var(--cyan)' };
-
-/** A home card's own custom properties: its colour and its still (a CSS background, so it never holds up first paint); a card with no still sets none. */
+/**
+ * A home card's own custom properties: its colour (`var(--accent)` for a drill's or the daily's, the
+ * theme's accent; `var(--tool)` for a tool's), and its still (a CSS background, so it never holds up first
+ * paint) with the filters that turn the still's marker into that colour, a dark theme's and a light one's
+ * (TintFilters.tsx; ui.css picks by the mode); a card with no still sets none of these.
+ */
 export function cardStyle(colour: string, still?: StaticImageData): React.CSSProperties {
-  const vars: Record<string, string> = still ? { '--c': colour, '--still': `url(${still.src})` } : { '--c': colour };
+  const token = /^var\(--([a-z]+)\)$/.exec(colour)?.[1];
+  const tint = TINTS.find((t) => t === token);
+  const vars: Record<string, string> = { '--c': colour };
+  if (still) {
+    vars['--still'] = `url(${still.src})`;
+    if (tint) {
+      vars['--tint'] = `url(#${tintId(tint, false)})`;
+      vars['--tint-light'] = `url(#${tintId(tint, true)})`;
+    }
+  }
   return vars as React.CSSProperties;
 }
 
@@ -46,7 +58,7 @@ export function DrillCard({
   return (
     <div
       className="mode"
-      style={cardStyle(DRILL_COLOR[drill], still)}
+      style={cardStyle('var(--accent)', still)}
       data-drill={drill}
       data-testid="drill-card"
       // a touch lands as a tap (the play link), not a rest

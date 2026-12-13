@@ -1,18 +1,19 @@
+import { readFileSync } from 'node:fs';
+import { join } from 'node:path';
 import { describe, expect, it } from 'vitest';
-import { DRILL_IDS } from '../../sim';
 import { theme } from '../../theme';
-import { DRILL_COLOR } from '../components/DrillCard';
-import { drillColour, rankColour, splitFigure } from './parts';
+import { cssBlocks } from '../cssBlocks';
+import { drillInk, rankColour, splitFigure } from './parts';
 import { ICE } from './ice';
 
 describe('share card parts', () => {
-  it("each drill in its drill card's colour, in any palette", () => {
-    // The site's drill cards name a palette variable (`var(--green)`); a card names the same token.
-    for (const d of DRILL_IDS) {
-      const token = /^var\(--(\w+)\)$/.exec(DRILL_COLOR[d])![1] as keyof typeof ICE;
-      expect(drillColour(d, ICE), d).toBe(ICE[token]);
-      expect(drillColour(d, theme), d).toBe(theme[token as keyof typeof theme]);
-    }
+  it("a drill in the palette's blue, as the site's ice wears its accent", () => {
+    // The run card draws in ice: the site's ice accent (globals.css, on the root) must be its blue.
+    const css = cssBlocks(readFileSync(join(__dirname, '..', 'globals.css'), 'utf8'));
+    const root = css.filter((b) => '--accent' in b.props && b.selectors.includes(':root'));
+    expect(root.map((b) => b.props['--accent'])).toEqual(['var(--blue)']);
+    expect(drillInk(ICE)).toBe(ICE.blue);
+    expect(drillInk(theme)).toBe(theme.blue);
   });
 
   it('the podium gold, silver and bronze; any other rank in the text colour', () => {

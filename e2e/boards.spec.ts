@@ -304,7 +304,7 @@ test.describe('boards', () => {
   });
 
   for (const t of THEMES) {
-    test(`the own row's text reads at 4.5:1 or more on its tint in every drill's colour, in every theme (${t.theme})`, async ({ page }) => {
+    test(`the own row's text reads at 4.5:1 or more on its tint (the theme's accent) on every drill's board, in every theme (${t.theme})`, async ({ page }) => {
       // demo plays every board: in place on gridshot's first page (on the podium), pinned or in place on the others.
       await useFake(page, asPlayer(fixtureState(FIXTURE_NOW), 'demo'));
       await withTheme(page, t);

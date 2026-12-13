@@ -1,16 +1,10 @@
-import type { DrillId } from '../../sim';
-
 // What the share cards draw alike: the drill and podium colours, over whichever palette a card draws in
-// (the profile card its One Dark `theme`, the run card `ICE`), as the site wears them (DrillCard's
-// DRILL_COLOR, ui.css's `.rk-n`) in palette variables a card cannot read; and a figure split from its unit.
+// (the profile card its One Dark `theme`, the run card `ICE`), as the site wears them (globals.css's
+// --accent, ui.css's `.rk-n`) in palette variables a card cannot read; and a figure split from its unit.
 
-/** The accents the drills wear. */
-export interface DrillPalette {
-  green: string;
-  blue: string;
-  yellow: string;
-  purple: string;
-  cyan: string;
+/** A drill's colour on a card: the palette's blue, as ice's accent is (globals.css --accent). */
+export function drillInk(p: { blue: string }): string {
+  return p.blue;
 }
 
 /** The podium's gold, silver and bronze, and the text colour of any other place. */
@@ -19,12 +13,6 @@ export interface PodiumPalette {
   silver: string;
   orange: string;
   fg: string;
-}
-
-/** A drill's colour: gridshot green, flicks blue, precision yellow, tracking purple, clusters cyan. */
-export function drillColour(drill: DrillId, p: DrillPalette): string {
-  const colours: Record<DrillId, string> = { gridshot: p.green, flicks: p.blue, precision: p.yellow, tracking: p.purple, clusters: p.cyan };
-  return colours[drill];
 }
 
 /** A rank's colour, as on the boards: gold, silver and bronze for 1 to 3, plain text for any other. */

@@ -21,6 +21,7 @@ import { RoomsCard } from './home/RoomsCard';
 import { STILLS } from './home/stills';
 import { useShowDelay } from './home/useShowDelay';
 import { DailyCard } from './home/DailyCard';
+import { TintFilters } from './home/TintFilters';
 import { dailyCardView } from './home/daily';
 import { useDayRollover } from './daily/useDayRollover';
 import { useAccount } from './components/useAccount';
@@ -115,11 +116,12 @@ export default function Home() {
   const ranks = rows && durationMs !== undefined ? ranksAt(rows, durationMs) : null;
   const convertView = useMemo(() => (s ? convertCardView(s) : null), [s]);
   const finderView = useMemo(() => (finder && s ? finderCardView(finder, s) : null), [finder, s]);
-  // The one drill card playing its clip: a pointer resting on it (150 ms) or focus inside it.
-  const preview = useShowDelay();
+  // The one card playing its clip, a drill card or the daily: a pointer resting on it (150 ms) or focus inside it.
+  const preview = useShowDelay<DrillId | 'daily'>();
 
   return (
     <main className="page">
+      <TintFilters />
       <h1 className="sr-only">home</h1>
       <WeekStrip history={history} rows={rows} />
       {dailyView !== null && (
@@ -127,7 +129,7 @@ export default function Home() {
           <div className="home-line">
             <h2 className="home-h">daily</h2>
           </div>
-          <DailyCard view={dailyView} />
+          <DailyCard view={dailyView} previewing={preview.shown === 'daily'} onPreview={(on) => preview.show(on ? 'daily' : null)} />
         </section>
       )}
       <section className="home-sec">
