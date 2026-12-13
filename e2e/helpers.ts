@@ -267,22 +267,37 @@ export function declaredToken(theme: Theme, token: `--${string}`): string {
 }
 
 /**
- * The token each theme's accent is (globals.css --accent), the colour the theme is known by: its blue
- * (pink noir's, pink berry's, nebula's and sand's blue is their own accent), but ember's orange, moss's
- * and mint's green and dusk's purple.
+ * The token each theme's accent is (globals.css --accent), the colour the theme is known by; no two
+ * themes of a side share one.
  */
 export const ACCENT_TOKEN: Record<Theme, `--${string}`> = {
   ice: '--blue',
   ember: '--orange',
   moss: '--green',
   dusk: '--purple',
-  graphite: '--blue',
+  graphite: '--yellow',
   'pink noir': '--blue',
-  nebula: '--blue',
+  nebula: '--cyan',
   frost: '--blue',
-  paper: '--blue',
+  paper: '--red',
   mint: '--green',
   'pink berry': '--blue',
+  sand: '--orange',
+};
+
+/** The token each theme's second colour is (globals.css --tool), the tools cards'. */
+export const TOOL_TOKEN: Record<Theme, `--${string}`> = {
+  ice: '--purple',
+  ember: '--cyan',
+  moss: '--yellow',
+  dusk: '--red',
+  graphite: '--blue',
+  'pink noir': '--cyan',
+  nebula: '--purple',
+  frost: '--purple',
+  paper: '--blue',
+  mint: '--purple',
+  'pink berry': '--green',
   sand: '--blue',
 };
 

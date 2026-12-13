@@ -15,7 +15,7 @@ import { newPreset } from '../src/app/custom/logic';
 import { FUNBOX_KEY } from '../src/app/play/funbox';
 import { asPlayer, signedIn, useFake } from './account';
 import { PLAYERS, scriptSession } from './finder-script';
-import { ACCENT_TOKEN, SHEET_THEMES, THEMES, contrast, declaredToken, noSentences, paletteColour, playScript, withTheme, withoutDevIndicator } from './helpers';
+import { ACCENT_TOKEN, SHEET_THEMES, TOOL_TOKEN, THEMES, contrast, declaredToken, noSentences, paletteColour, playScript, withTheme, withoutDevIndicator } from './helpers';
 import { TINTS, tintId } from '../src/app/home/TintFilters';
 import { CARD_MARKER, cardDisplay } from '../src/app/dev/still/scene';
 import { drillName } from '../src/app/copy';
@@ -709,7 +709,7 @@ test('the drill cards: one row of five at 1440, one height, play level; with no 
   await drillRow(page, true);
 });
 
-test('the tool cards: one row of five at 1440, each the text colour on top, figures with labels and an open link', async ({ page }) => {
+test("the tool cards: one row of five at 1440, each the theme's second colour on top, figures with labels and an open link", async ({ page }) => {
   await page.setViewportSize({ width: 1440, height: 900 });
   await page.addInitScript(([key, v]) => localStorage.setItem(key, v), [SETTINGS_KEY, JSON.stringify({ ...DEFAULT_SETTINGS, gameId: 'valorant', cm360: 34 })] as const);
   await page.goto('/');
@@ -733,7 +733,7 @@ test('the tool cards: one row of five at 1440, each the text colour on top, figu
   for (const [id, href] of TOOLS) {
     const card = page.getByTestId(id);
     const top = await card.evaluate((e) => [getComputedStyle(e).borderTopWidth, getComputedStyle(e).borderTopColor]);
-    expect(top, id).toEqual(['3px', await paletteColour(page, '--fg')]);
+    expect(top, id).toEqual(['3px', await paletteColour(page, TOOL_TOKEN.ice)]);
     const stats = card.locator('.tool-stat');
     expect(await stats.count(), id).toBeGreaterThan(0);
     for (const stat of await stats.all()) {
@@ -813,13 +813,13 @@ async function expectTint(page: Page, t: 'accent' | 'tool', light: boolean, colo
 }
 
 for (const t of THEMES) {
-  test(`${t.theme}: the drills, the daily and the logo in the theme's accent, the tools in its text colour, and their art tinted to match`, async ({ page }) => {
+  test(`${t.theme}: the drills, the daily and the logo in the theme's accent, the tools in its second colour, and their art tinted to match`, async ({ page }) => {
     await withTheme(page, t);
     await useFake(page, asPlayer(fixtureState(FIXTURE_NOW), 'demo'));
     await page.setViewportSize({ width: 1440, height: 900 });
     await open(page);
     const accent = declaredToken(t.theme, ACCENT_TOKEN[t.theme]);
-    const fg = declaredToken(t.theme, '--fg');
+    const tool = declaredToken(t.theme, TOOL_TOKEN[t.theme]);
     const light = t.mode === 'light';
     const daily = page.getByTestId('daily-card');
     await expect(daily).toHaveAttribute('data-drill', /.+/);
@@ -827,14 +827,14 @@ for (const t of THEMES) {
     for (const card of [...(await page.getByTestId('drill-card').all()), daily]) await expect(card).toHaveCSS('border-top-color', rgbOfHex(accent));
     await expect(page.locator('.nav .logo')).toHaveCSS('color', rgbOfHex(accent));
     await expect(page.locator('.nav .logo-v')).toHaveCSS('color', rgbOfHex(accent));
-    for (const card of await page.locator('.tools > .tool').all()) await expect(card).toHaveCSS('border-top-color', rgbOfHex(fg));
-    // the art: a drill's and the daily's through the accent's filter, a tool's through the text colour's, each the mode's
+    for (const card of await page.locator('.tools > .tool').all()) await expect(card).toHaveCSS('border-top-color', rgbOfHex(tool));
+    // the art: a drill's and the daily's through the accent's filter, a tool's through the second colour's, each the mode's
     for (const card of [page.getByTestId('drill-card').first(), daily]) {
       expect(await card.evaluate((e) => getComputedStyle(e, '::before').filter)).toBe(`url("#${tintId('accent', light)}")`);
     }
     expect(await page.getByTestId('finder-card').evaluate((e) => getComputedStyle(e, '::before').filter)).toBe(`url("#${tintId('tool', light)}")`);
     await expectTint(page, 'accent', light, accent, `${t.theme} accent`);
-    await expectTint(page, 'tool', light, fg, `${t.theme} tool`);
+    await expectTint(page, 'tool', light, tool, `${t.theme} tool`);
   });
 }
 
@@ -854,7 +854,7 @@ test("a theme changed on the page retints the cards' art at once", async ({ page
   await expect(page.locator('html')).toHaveAttribute('data-mode', 'light');
   await expect.poll(() => page.getByTestId('drill-card').first().evaluate((e) => getComputedStyle(e, '::before').filter)).toBe('url("#tint-accent-light")');
   await expectTint(page, 'accent', true, declaredToken('frost', '--blue'), 'frost');
-  await expectTint(page, 'tool', true, declaredToken('frost', '--fg'), 'frost tool');
+  await expectTint(page, 'tool', true, declaredToken('frost', TOOL_TOKEN.frost), 'frost tool');
 });
 
 // The hover clips: resting on a drill card (or keyboard focus inside it) plays its clip in the card, in
