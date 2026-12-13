@@ -31,14 +31,15 @@ function blockOf(theme: Theme): CssBlock {
  * The token a theme's --accent is on the page's root, as globals.css resolves it: the last accent rule
  * naming the theme, else the root's (ice and frost, the defaults, are marked by no data-theme).
  */
-function accentTokenOf(theme: Theme): string {
-  const rules = blocks.filter((b) => '--accent' in b.props);
+function tokenOf(theme: Theme, prop: '--accent' | '--tool'): string {
+  const rules = blocks.filter((b) => prop in b.props);
   const rule = rules.filter((b) => b.selectors.includes(`[data-theme='${theme}']`)).at(-1) ?? rules.filter((b) => b.selectors.includes(':root')).at(-1);
-  if (rule === undefined) throw new Error('no --accent rule');
-  const token = /^var\((--[a-z]+)\)$/.exec(rule.props['--accent'])?.[1];
-  if (token === undefined) throw new Error(`--accent is not a token: ${rule.props['--accent']}`);
+  if (rule === undefined) throw new Error(`no ${prop} rule`);
+  const token = /^var\((--[a-z]+)\)$/.exec(rule.props[prop])?.[1];
+  if (token === undefined) throw new Error(`${prop} is not a token: ${rule.props[prop]}`);
   return token;
 }
+const accentTokenOf = (theme: Theme) => tokenOf(theme, '--accent');
 
 /** A theme's --accent, as the colour its token is in the theme's block. */
 const accentOf = (theme: Theme) => blockOf(theme).props[accentTokenOf(theme)];
@@ -105,25 +106,42 @@ describe('palettes', () => {
 });
 
 describe('the accent', () => {
-  it("each theme's accent is the colour it is known by, one of its own tokens: its blue, ember's orange, moss's and mint's green, dusk's purple", () => {
-    expect(Object.fromEntries(THEMES.map((t) => [t, accentTokenOf(t)]))).toEqual({
-      ice: '--blue',
-      ember: '--orange',
-      moss: '--green',
-      dusk: '--purple',
-      graphite: '--blue',
-      'pink noir': '--blue',
-      nebula: '--blue',
-      frost: '--blue',
-      paper: '--blue',
-      mint: '--green',
-      'pink berry': '--blue',
-      sand: '--blue',
+  it("each theme's two colours are its own tokens: the accent it is known by, and the tools' second colour", () => {
+    expect(Object.fromEntries(THEMES.map((t) => [t, [accentTokenOf(t), tokenOf(t, '--tool')]]))).toEqual({
+      ice: ['--blue', '--purple'],
+      ember: ['--orange', '--cyan'],
+      moss: ['--green', '--yellow'],
+      dusk: ['--purple', '--red'],
+      graphite: ['--yellow', '--blue'],
+      'pink noir': ['--blue', '--cyan'],
+      nebula: ['--cyan', '--purple'],
+      frost: ['--blue', '--purple'],
+      paper: ['--red', '--blue'],
+      mint: ['--green', '--purple'],
+      'pink berry': ['--blue', '--green'],
+      sand: ['--orange', '--blue'],
     });
-    // and the tools' colour is the text's
-    const tool = blocks.filter((b) => '--tool' in b.props);
-    expect(tool.map((b) => b.props['--tool'])).toEqual(['var(--fg)']);
-    expect(tool[0].selectors).toEqual([':root', '[data-theme]']);
+  });
+
+  it('no two themes of a side share an accent colour, and no theme wears one colour for both', () => {
+    for (const side of [DARK_THEMES, LIGHT_THEMES] as const) {
+      const colours = side.map((t) => accentOf(t));
+      expect(new Set(colours).size, side.join(', ')).toBe(side.length);
+    }
+    for (const t of THEMES) expect(accentTokenOf(t), t).not.toBe(tokenOf(t, '--tool'));
+  });
+
+  it("the tools' colour reads as text on every ground (at least 4.5)", () => {
+    const low: string[] = [];
+    for (const theme of THEMES) {
+      const { props } = blockOf(theme);
+      const tool = props[tokenOf(theme, '--tool')];
+      for (const ground of GROUNDS) {
+        const r = ratio(tool, props[ground]);
+        if (r < 4.5) low.push(`${theme} on ${ground}: ${r.toFixed(2)}`);
+      }
+    }
+    expect(low).toEqual([]);
   });
 });
 

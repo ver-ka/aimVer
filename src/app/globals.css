@@ -272,16 +272,25 @@
 }
 
 /*
- * Each theme's accent (--accent), the colour the theme is known by: the drill cards, the daily, the logo,
- * the buttons, links, focus rings and picked states wear it, so a page is one colour per theme rather than
- * one per drill. Most themes' accent is their blue (pink noir's, pink berry's, nebula's and sand's blue is
- * their own accent); ember, moss, dusk and mint take the colour they are named for.
- * --tool: the tools cards' plain colour, the body text's.
+ * Each theme's two colours, both its own tokens. --accent is the colour the theme is known by: the drill
+ * cards, the daily, the logo, the buttons, links, focus rings and picked states wear it. No two themes of
+ * a side share one: the dark side is ice's blue, ember's orange, moss's green, dusk's purple, graphite's
+ * yellow, pink noir's pink (its blue) and nebula's cyan; the light side frost's blue, paper's red, mint's
+ * green, pink berry's raspberry (its blue) and sand's orange. --tool is the second, the tools cards',
+ * set against the first: ice and frost purple, ember and pink noir cyan, moss yellow, dusk rose (its
+ * red), graphite, paper and sand blue, nebula and mint purple, pink berry green.
  */
-:root, [data-theme] { --accent: var(--blue); --tool: var(--fg); }
-[data-theme='ember'] { --accent: var(--orange); }
-[data-theme='moss'], [data-theme='mint'] { --accent: var(--green); }
-[data-theme='dusk'] { --accent: var(--purple); }
+:root, [data-theme] { --accent: var(--blue); --tool: var(--purple); }
+[data-theme='ember'] { --accent: var(--orange); --tool: var(--cyan); }
+[data-theme='moss'] { --accent: var(--green); --tool: var(--yellow); }
+[data-theme='dusk'] { --accent: var(--purple); --tool: var(--red); }
+[data-theme='graphite'] { --accent: var(--yellow); --tool: var(--blue); }
+[data-theme='pink noir'] { --tool: var(--cyan); }
+[data-theme='nebula'] { --accent: var(--cyan); --tool: var(--purple); }
+[data-theme='paper'] { --accent: var(--red); --tool: var(--blue); }
+[data-theme='mint'] { --accent: var(--green); --tool: var(--purple); }
+[data-theme='pink berry'] { --tool: var(--green); }
+[data-theme='sand'] { --accent: var(--orange); --tool: var(--blue); }
 
 /*
  * Ink over the arena. The play stage wears the page's palette like any page, but what is drawn over the
