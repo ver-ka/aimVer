@@ -4,7 +4,7 @@ import Link from 'next/link';
 import { useEffect, useRef, useState, type ReactElement } from 'react';
 import { DARK_THEMES, LIGHT_THEMES, isSupporterTheme, pickTheme, shownTheme, themeLabel, type Theme } from '../mode';
 import { ThemeFace } from '../settings/sections/ThemePicker';
-import { useDarkTheme, useLight, useLightTheme, useSupporterHint } from '../useMode';
+import { useDarkTheme, useLight, useLightTheme, useSupporterHint, useThemePreview } from '../useMode';
 import { Button } from './Button';
 import { PaletteIcon } from './icons';
 import { useSupporter } from './useSupporter';
@@ -33,6 +33,7 @@ export function ThemeButton(): ReactElement {
   /** Who may pick a supporter theme: the account's answer. */
   const supporter = useSupporter();
   const [open, setOpen] = useState(false);
+  const preview = useThemePreview();
   /** A non-supporter has pressed a supporter theme in the open panel. */
   const [tried, setTried] = useState(false);
   const wrap = useRef<HTMLDivElement>(null);
@@ -77,14 +78,14 @@ export function ThemeButton(): ReactElement {
         {themeLabel(shown)}
       </Button>
       {open && (
-        <div className="theme-pop" role="dialog" aria-label="theme" data-testid="theme-pop">
+        <div className="theme-pop" role="dialog" aria-label="theme" data-testid="theme-pop" onPointerLeave={preview.clear}>
           {SIDES.map(([side, themes]) => (
             <div key={side} className="theme-group" role="group" aria-label={SIDE_LABEL[side]}>
               <span className="theme-side" aria-hidden="true">
                 {SIDE_LABEL[side]}
               </span>
               {themes.map((t) => (
-                <button key={t} type="button" className="opt theme-opt" aria-pressed={t === shown} data-testid={`theme-pop-${t}`} onClick={() => choose(t)}>
+                <button key={t} type="button" className="opt theme-opt" aria-pressed={t === shown} data-testid={`theme-pop-${t}`} onClick={() => choose(t)} onPointerEnter={(ev) => preview.show(t, ev)}>
                   <ThemeFace theme={t} />
                 </button>
               ))}

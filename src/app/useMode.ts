@@ -1,7 +1,7 @@
 'use client';
 
-import { useSyncExternalStore } from 'react';
-import { readDarkTheme, readLightTheme, readMode, readSupporterHint, subscribeMode, type DarkTheme, type LightTheme, type Mode } from './mode';
+import { useEffect, useMemo, useRef, useSyncExternalStore, type PointerEvent } from 'react';
+import { previewTheme, readDarkTheme, readLightTheme, readMode, readSupporterHint, subscribeMode, type DarkTheme, type LightTheme, type Mode, type Theme } from './mode';
 
 /** The stored mode, live: follows changes made by `setMode` anywhere on the page and by other tabs. */
 export function useMode(): Mode {
@@ -29,4 +29,34 @@ export function useLightTheme(): LightTheme {
  */
 export function useSupporterHint(): boolean {
   return useSyncExternalStore(subscribeMode, readSupporterHint, () => false);
+}
+
+/**
+ * Hover previews for a theme list: `show(t, ev)` puts theme `t` on the page while a mouse rests on it
+ * (a touch never previews), `clear()` puts the stored theme back, as does unmounting mid-preview (the
+ * list closing under the pointer).
+ */
+export function useThemePreview(): { show: (t: Theme, ev: PointerEvent) => void; clear: () => void } {
+  const showing = useRef(false);
+  useEffect(
+    () => () => {
+      if (showing.current) previewTheme(null);
+    },
+    [],
+  );
+  return useMemo(
+    () => ({
+      show: (t: Theme, ev: PointerEvent) => {
+        if (ev.pointerType !== 'mouse') return;
+        showing.current = true;
+        previewTheme(t);
+      },
+      clear: () => {
+        if (!showing.current) return;
+        showing.current = false;
+        previewTheme(null);
+      },
+    }),
+    [],
+  );
 }

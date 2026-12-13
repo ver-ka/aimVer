@@ -161,6 +161,25 @@ export function applyMode(mode: Mode): void {
   else root.setAttribute('data-theme', theme);
 }
 
+/**
+ * Shows theme `t` on the page for now without storing it (a pointer resting on a theme in a list);
+ * null puts the stored mode and picks back. A supporter theme previews for anyone: only picking it is
+ * a perk. Never throws.
+ */
+export function previewTheme(t: Theme | null): void {
+  if (typeof document === 'undefined') return;
+  if (t === null) {
+    applyMode(readMode());
+    return;
+  }
+  const root = document.documentElement;
+  root.toggleAttribute('data-mode', false);
+  if (!isDarkTheme(t)) root.setAttribute('data-mode', 'light');
+  const attr = themeAttr(t);
+  if (attr === null) root.removeAttribute('data-theme');
+  else root.setAttribute('data-theme', attr);
+}
+
 /** Re-applies the stored mode and picks, and notifies: the supporter status has settled (DisplayMarks.tsx), so a supporter theme shows or gives way. Never throws. */
 export function refreshMode(): void {
   if (typeof window === 'undefined') return;

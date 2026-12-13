@@ -8,6 +8,7 @@ import { supporterOf, useSupporter } from '../../components/useSupporter';
 import { SUPPORTER_TAG, type SettingId } from '../labels';
 import { hintId } from '../Setting';
 import { isSupporterTheme, themeLabel, type Theme } from '../../mode';
+import { useThemePreview } from '../../useMode';
 
 /** The tokens a theme's strip shows, in order. */
 const SWATCHES = ['--bg', '--fg', '--blue', '--red', '--green', '--yellow'] as const;
@@ -69,6 +70,7 @@ export function ThemePicker<T extends Theme>({
   const settled = supporterOf(useAccount(), new Date()) !== null;
   /** A non-supporter has clicked a supporter theme: the row shows the link to /supporter. */
   const [tried, setTried] = useState(false);
+  const preview = useThemePreview();
 
   function choose(t: T) {
     if (!supporter && isSupporterTheme(t)) {
@@ -96,11 +98,11 @@ export function ThemePicker<T extends Theme>({
 
   return (
     <div className="theme-pick">
-      <div className="theme-opts" role="radiogroup" aria-label={label} aria-describedby={hint === undefined ? undefined : hintId(hint)}>
+      <div className="theme-opts" role="radiogroup" aria-label={label} aria-describedby={hint === undefined ? undefined : hintId(hint)} onPointerLeave={preview.clear}>
         {themes.map((t) => {
           const on = t === value;
           return (
-            <label key={t} className={on ? 'opt theme-opt on' : 'opt theme-opt'} data-testid={`display-${id}-${t}`}>
+            <label key={t} className={on ? 'opt theme-opt on' : 'opt theme-opt'} data-testid={`display-${id}-${t}`} onPointerEnter={(ev) => preview.show(t, ev)}>
               <input type="radio" name={id} className="theme-in" checked={on} onChange={() => choose(t)} />
               <ThemeFace theme={t} />
             </label>

@@ -273,6 +273,36 @@ test('the settings pickers name the defaults aimVer, and a pick there leaves the
   await expect(page.getByTestId('footer-theme')).toHaveText('aimVer dark');
 });
 
+test('a mouse resting on a theme shows it on the page; leaving the list puts the chosen one back, and nothing is stored', async ({ page }) => {
+  await page.goto('/');
+  const html = page.locator('html');
+  await expect(html).not.toHaveAttribute('data-theme');
+  // the footer's theme panel
+  await page.getByTestId('footer-theme').click();
+  await page.getByTestId('theme-pop-ember').hover();
+  await expect(html).toHaveAttribute('data-theme', 'ember');
+  await page.getByTestId('theme-pop-paper').hover();
+  await expect(html).toHaveAttribute('data-theme', 'paper');
+  await expect(html).toHaveAttribute('data-mode', 'light');
+  await page.mouse.move(700, 120);
+  await expect(html).not.toHaveAttribute('data-theme');
+  await expect(html).not.toHaveAttribute('data-mode');
+  await expect(page.getByTestId('footer-theme')).toHaveText('aimVer dark');
+  // a pick while previewing sticks once the pointer leaves
+  await page.getByTestId('theme-pop-moss').hover();
+  await page.getByTestId('theme-pop-moss').click();
+  await page.mouse.move(700, 120);
+  await expect(html).toHaveAttribute('data-theme', 'moss');
+  // the settings picker previews too, and a preview stores nothing
+  await page.goto('/settings?tab=display');
+  await page.getByTestId('display-light-theme-mint').hover();
+  await expect(html).toHaveAttribute('data-theme', 'mint');
+  await page.mouse.move(5, 5);
+  await expect(html).toHaveAttribute('data-theme', 'moss');
+  await page.reload();
+  await expect(html).toHaveAttribute('data-theme', 'moss');
+});
+
 /** Stores this browser's performance settings over the defaults, from a page already on the site. */
 async function storePerformance(page: Page, p: Partial<Performance>): Promise<void> {
   await page.evaluate(([key, v]) => localStorage.setItem(key, v), [PERFORMANCE_KEY, JSON.stringify({ ...DEFAULT_PERFORMANCE, ...p })] as const);
