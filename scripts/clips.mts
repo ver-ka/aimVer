@@ -3,8 +3,8 @@
 //   npm run clips                      starts `next dev` on port 3100 (nothing else may be listening
 //                                      there: not the browser suite, which uses the same port), opens
 //                                      /dev/clip/<drill> for each drill in headless Chromium, pipes
-//                                      every frame to ffmpeg (H.264), then stops the server. Fails if
-//                                      a file is over the cap.
+//                                      every frame to ffmpeg (H.264, BT.709 and tagged so), then stops
+//                                      the server. Fails if a file is over the cap.
 //   CLIPS_URL=<origin> npm run clips   uses a dev server already running at <origin> instead.
 //
 // Needs ffmpeg with libx264 on the PATH. Run it by hand when the arena's look or a drill changes,
@@ -36,7 +36,15 @@ function encoder(path: string) {
   const tmp = `${path}.tmp.mp4`;
   const ff = spawn(
     'ffmpeg',
-    ['-y', '-loglevel', 'error', '-f', 'image2pipe', '-framerate', String(FPS), '-i', '-', '-an', '-c:v', 'libx264', '-pix_fmt', 'yuv420p', '-crf', '28', '-preset', 'slow', '-movflags', '+faststart', tmp],
+    // BT.709, converted to and tagged as such (the colr box and the stream's VUI): untagged, Chrome decodes
+    // a 640 × 360 clip as BT.601 and Safari as BT.709, and the red marker comes out green-tinged in one of them,
+    // so the card's tint filter (TintFilters.tsx) gives a paler colour than the still's
+    [
+      ...['-y', '-loglevel', 'error', '-f', 'image2pipe', '-framerate', String(FPS), '-i', '-', '-an'],
+      ...['-vf', 'scale=out_color_matrix=bt709:out_range=tv,format=yuv420p,setparams=colorspace=bt709:color_primaries=bt709:color_trc=bt709:range=tv'],
+      ...['-colorspace', 'bt709', '-color_primaries', 'bt709', '-color_trc', 'bt709', '-color_range', 'tv'],
+      ...['-c:v', 'libx264', '-crf', '28', '-preset', 'slow', '-movflags', '+faststart+write_colr', tmp],
+    ],
     { stdio: ['pipe', 'inherit', 'inherit'] },
   );
   const done = new Promise<void>((resolve, reject) => {

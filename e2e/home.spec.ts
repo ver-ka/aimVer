@@ -1157,9 +1157,10 @@ for (const t of SHEET_THEMES) {
 }
 
 // The daily's text runs across the whole card, over its drill's still and, on a rest, its clip, in the
-// theme's accent: read in every theme, at rest and over the clip at 2 s and a frame either side.
+// theme's accent: read in every theme, at rest over every drill's still (the day's drill changes daily;
+// each still borrowed from its drill card), and over the day's clip at 2 s and a frame either side.
 for (const t of THEMES) {
-  test(`${t.theme}: the daily card's text clears 4.5:1 and its buttons' edges 3:1, over its still and over its playing clip`, async ({ page }) => {
+  test(`${t.theme}: the daily card's text clears 4.5:1 and its buttons' edges 3:1, over every drill's still and over its playing clip`, async ({ page }) => {
     test.setTimeout(180_000);
     await withoutDevIndicator(page);
     await withTheme(page, t);
@@ -1171,13 +1172,29 @@ for (const t of THEMES) {
     await expect(page.getByTestId('daily-card-streak')).toBeVisible();
     const title = (await page.getByTestId('daily-card-title').textContent())!;
     const sel = '[data-testid="daily-card"]';
+    const day = (await daily.getAttribute('data-drill'))!;
+    const stills = await page.getByTestId('drill-card').evaluateAll((cards) =>
+      cards.map((c) => [c.getAttribute('data-drill')!, getComputedStyle(c, '::before').backgroundImage] as const),
+    );
+    expect(stills.map(([d]) => d)).toEqual([...DRILL_IDS]);
     const low: string[] = [];
     for (const width of [1440, 800]) {
       await page.setViewportSize({ width, height: 900 });
       await away(page);
       await expect(page.getByTestId('clip')).toHaveCount(0);
-      await expect.poll(() => daily.evaluate((c) => getComputedStyle(c, '::before').opacity)).not.toBe('0');
-      low.push(...(await clipContrasts(page, sel, title, null)).map((m) => `${width}: ${m}`));
+      for (const [drill, image] of stills) {
+        await daily.evaluate((c, [d, img]) => {
+          c.setAttribute('data-drill', d);
+          (c as HTMLElement).style.setProperty('--still', img);
+        }, [drill, image] as const);
+        await expect.poll(() => daily.evaluate((c) => getComputedStyle(c, '::before').backgroundImage)).toBe(image);
+        await expect.poll(() => daily.evaluate((c) => getComputedStyle(c, '::before').opacity)).not.toBe('0');
+        low.push(...(await clipContrasts(page, sel, title, null)).map((m) => `${width}, ${drill}'s still: ${m}`));
+      }
+      await daily.evaluate((c, [d, img]) => {
+        c.setAttribute('data-drill', d);
+        (c as HTMLElement).style.setProperty('--still', img);
+      }, [day, stills.find(([d]) => d === day)![1]] as const);
       await daily.scrollIntoViewIfNeeded();
       const db = (await daily.boundingBox())!;
       await page.mouse.move(db.x + db.width * 0.55, db.y + 10);

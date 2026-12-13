@@ -110,6 +110,8 @@ body > main.page { flex: 1 0 auto; width: 100%; }
 .mode::before { background: var(--still) center / cover no-repeat; opacity: 0.3; transition: opacity 0.15s ease; }
 /* precision's targets are small: its still a little stronger, or it is gone */
 .mode[data-drill='precision']::before { opacity: 0.4; }
+/* the daily's text and buttons run across its whole card, over whichever drill's still the day brings: fainter, for every drill (clusters' wave under its buttons' edges holds 3:1 in ice at 0.25) */
+.mode.dc::before { opacity: 0.25; }
 .mode::after { background: linear-gradient(to top right, var(--bg2) 20%, transparent 75%); }
 /* the art is a marker colour over greys: each card's tint filter (home/TintFilters.tsx) makes the marker the card's colour; a light theme's also inverts the greys, so the card stays light */
 .mode::before, .mode > .clip { filter: var(--tint, none); }

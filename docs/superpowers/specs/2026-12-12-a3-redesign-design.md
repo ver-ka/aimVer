@@ -55,8 +55,9 @@ The mock's hex values are ice's tokens: #1b2230 `--bg`, #151b27 `--bg2`, #222b3b
 - Length is a setting (`durationMs`, buttons 15/30/60, `aria-pressed`); play links are plain `/play/<drill>`.
 - Stills: `src/app/home/stills/<drill>.webp`, 640×360, drawn by `/dev/still/<name>` and `npm run stills`; a home
   card shows its still as a faint background layer (`.mode::before`, `center / cover`, opacity 0.3 since the
-  colour amendment, precision 0.4) under a `--bg2` gradient (`.mode::after`), tinted to the card's colour (see
-  Colour, below).
+  colour amendment, precision 0.4; the daily 0.25 for every drill, its text and buttons spanning the card over
+  whichever drill's still the day brings) under a `--bg2` gradient (`.mode::after`), tinted to the card's colour
+  (see Colour, below).
 - `/dev/*` pages are dev-only; `createArena` takes a fixed `clock`; Runs are seeded; `e2e/scripts.ts` builds
   realistic scripted input for every drill.
 - Next.js 16.4.6 with its own docs in `node_modules/next/dist/docs/` (read before writing Next code, per AGENTS.md).
@@ -169,6 +170,9 @@ the colour to follow the theme, with flat targets in the card art.
   corner; the daily, with text across its width, plays its clip at 0.2. Its play and leaderboard buttons sit on
   `--bg` with a `--dim` edge from the start, which holds 3:1 over the still's and the clip's targets.
 - The custom still is aimed a little lower (pitch 0.1°) so its top row clears the card's figures.
+- The clips are encoded in BT.709 and tagged so (the MP4's colr box and the stream's VUI): untagged, Chrome
+  decoded the red marker as BT.601 and Safari as BT.709, which gave the marker a green cast in Safari and a
+  paler tint than the still's.
 
 ### Settings
 

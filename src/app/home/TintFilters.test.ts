@@ -1,7 +1,9 @@
+import { createElement } from 'react';
+import { renderToStaticMarkup } from 'react-dom/server';
 import { describe, expect, it } from 'vitest';
 import type { StaticImageData } from 'next/image';
 import { cardStyle } from '../components/DrillCard';
-import { BASE, K, TINTS, tintId } from './TintFilters';
+import { TINTS, TintFilters, tintId, type Tint } from './TintFilters';
 
 type Rgb = [number, number, number];
 const clamp = (v: number) => Math.min(1, Math.max(0, v));
@@ -15,12 +17,49 @@ function matrix(values: string, px: Rgb): Rgb {
   return [0, 1, 2].map((r) => clamp(m.slice(r * 5, r * 5 + 4).reduce((s, k, i) => s + k * v[i], m[r * 5 + 4]))) as Rgb;
 }
 
-/** The filter as TintFilters draws it: base, plus k times the flood, each arithmetic composite clamped. */
-function tint(px: Rgb, c: Rgb, light: boolean): Rgb {
-  const base = matrix(light ? BASE.light : BASE.dark, px);
-  const k = matrix(K, px);
-  return [0, 1, 2].map((i) => clamp(base[i] + clamp(k[i] * c[i]))) as Rgb;
+// The filters as the page has them: TintFilters rendered to markup, each filter's primitives read back
+// and run in order on an opaque pixel, as a browser runs them (named results, each input by name or
+// the previous result; flood-color as the theme's colour for its var).
+const markup = renderToStaticMarkup(createElement(TintFilters));
+type Prim = { tag: string; attrs: Record<string, string> };
+
+function filterOf(id: string): { attrs: Record<string, string>; prims: Prim[] } {
+  const m = new RegExp(`<filter ([^>]*id="${id}"[^>]*)>(.*?)</filter>`).exec(markup);
+  if (m === null) throw new Error(`no filter ${id}`);
+  const attrsOf = (src: string) => Object.fromEntries([...src.matchAll(/([\w:-]+)="([^"]*)"/g)].map((a) => [a[1], a[2]]));
+  return { attrs: attrsOf(m[1]), prims: [...m[2].matchAll(/<(fe\w+)([^>]*?)\/?>/g)].map((p) => ({ tag: p[1], attrs: attrsOf(p[2]) })) };
 }
+
+/** Runs the filter `id` on `px`, with `colours` standing for the CSS colours its floods name (`--accent` → …). */
+function run(id: string, px: Rgb, colours: Record<string, Rgb>): Rgb {
+  const results: Record<string, Rgb> = {};
+  let last: Rgb = px;
+  const input = (name: string | undefined) => (name === undefined ? last : name === 'SourceGraphic' ? px : results[name] ?? (() => { throw new Error(`no result ${name}`); })());
+  for (const { tag, attrs } of filterOf(id).prims) {
+    let out: Rgb;
+    if (tag === 'feColorMatrix') {
+      expect(attrs.type).toBe('matrix');
+      out = matrix(attrs.values, input(attrs.in));
+    } else if (tag === 'feFlood') {
+      const token = /flood-color:\s*var\((--[a-z]+)\)/.exec(attrs.style ?? '')?.[1];
+      if (token === undefined || !(token in colours)) throw new Error(`flood of ${attrs.style}`);
+      out = colours[token];
+    } else if (tag === 'feComposite') {
+      expect(attrs.operator).toBe('arithmetic');
+      const [k1, k2, k3, k4] = ['k1', 'k2', 'k3', 'k4'].map((k) => Number(attrs[k] ?? 0));
+      const [a, b] = [input(attrs.in), input(attrs.in2)];
+      out = [0, 1, 2].map((i) => clamp(k1 * a[i] * b[i] + k2 * a[i] + k3 * b[i] + k4)) as Rgb;
+    } else {
+      throw new Error(`unexpected primitive ${tag}`);
+    }
+    if (attrs.result) results[attrs.result] = out;
+    last = out;
+  }
+  return last;
+}
+
+/** The filter for card colour `t` in a mode, run with `c` as that colour. */
+const tint = (px: Rgb, c: Rgb, light: boolean, t: Tint = 'accent') => run(tintId(t, light), px, { [`--${t}`]: c });
 
 const near = (a: Rgb, b: Rgb) => a.forEach((x, i) => expect(x).toBeCloseTo(b[i], 6));
 
@@ -31,6 +70,22 @@ const GREYS: Rgb[] = [[0, 0, 0], [0.1, 0.1, 0.1], [0.137, 0.137, 0.137], [0.5, 0
 
 // The home cards' art: a pure red marker over pure greys, recoloured by one filter per card colour and mode.
 describe('the tint filter', () => {
+  it('one filter per card colour and mode, each worked in sRGB over the box it draws', () => {
+    for (const t of TINTS) {
+      for (const light of [false, true]) {
+        const { attrs, prims } = filterOf(tintId(t, light));
+        expect(attrs['color-interpolation-filters']).toBe('sRGB');
+        expect([attrs.x, attrs.y, attrs.width, attrs.height]).toEqual(['0', '0', '1', '1']);
+        expect(prims.length).toBeGreaterThan(0);
+      }
+    }
+    expect(markup).toContain('aria-hidden="true"');
+  });
+
+  it("each filter's flood is its own colour's var, so a tool's art takes the text colour and a drill's the accent", () => {
+    for (const t of TINTS) for (const light of [false, true]) near(tint([1, 0, 0], ICE_BLUE, light, t), ICE_BLUE);
+  });
+
   it('dark: the marker becomes the colour, each grey stays itself', () => {
     for (const c of [ICE_BLUE, EMBER_ORANGE]) {
       near(tint(RED, c, false), c);
