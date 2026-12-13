@@ -119,6 +119,8 @@ Top to bottom, as today: week strip (signed in), daily card, drills, tools. Same
   - The daily card plays its drill's clip too (owner's amendment), on a rest or focus inside it as a drill card,
     sharing the one-at-a-time rule. Its text runs across the whole card, so its clip shows faintly (0.2, see
     Colour) and keeps the resting gradient rather than the drill cards' stronger veil.
+  - On a phone (600 px and under) the daily card stacks its three parts: name and tags, figures, buttons.
+    Side by side they overflowed the card below about 590 px (signed in).
 - **Tools** (`h2` "tools"): five cards in one row (finder, custom, funbox, rooms, convert), each with a 3 px top
   edge in `--tool` (the body text colour, see Colour), the name, one or two figures in that colour with a label
   under each (finder: cm/360 and sessions; custom:

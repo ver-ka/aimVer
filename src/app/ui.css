@@ -178,6 +178,11 @@ body > main.page { flex: 1 0 auto; width: 100%; }
 .dc .go:hover { border-color: var(--fg); }
 /* while today's daily is read, the plain card's colour is the rule's (--line), too faint for its dashes: they take the labels' ink */
 .dc:not([data-drill]) { --card-n: var(--dim); }
+/* a phone: no room for its three parts side by side (signed in, they overflow below about 590 px); its name and tags, its figures, then its buttons, one under another */
+@media (max-width: 600px) {
+  .dc { grid-template-columns: minmax(0, 1fr); gap: 16px; padding: 18px; }
+  .dc-stats { flex-wrap: wrap; gap: 12px 28px; }
+}
 /* Home's "this week", signed in only: a card in the profile head's manner, its numbers then the best placements past a rule. */
 .wk { display: flex; flex-wrap: wrap; align-items: flex-end; gap: 16px 40px; margin: 0 0 16px; padding: 20px 24px; background: var(--bg2); border: var(--card-edge); border-radius: var(--card-radius); }
 .wk-h { align-self: center; margin: 0; min-width: 72px; font-size: 16px; font-weight: 500; color: var(--hi); }

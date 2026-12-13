@@ -1135,8 +1135,8 @@ for (const t of SHEET_THEMES) {
     await expect.poll(() => page.locator('[data-testid="drill-card"] .n').allTextContents()).not.toContain('-');
     for (const d of ['gridshot', 'flicks', 'precision', 'tracking']) await expect(page.getByTestId(`rank-${d}`)).toBeVisible();
     const low: string[] = [];
-    // two to a row at 800: the cards lose their height, so the text sits lower under the scrim
-    for (const width of [1440, 800]) {
+    // two to a row at 800 and on a phone (390): the cards lose their height, so the text sits lower under the scrim
+    for (const width of [1440, 800, 390]) {
       await page.setViewportSize({ width, height: 900 });
       for (const d of DRILL_IDS) {
         await rest(page, d);
@@ -1157,8 +1157,9 @@ for (const t of SHEET_THEMES) {
 }
 
 // The daily's text runs across the whole card, over its drill's still and, on a rest, its clip, in the
-// theme's accent: read in every theme, at rest over every drill's still (the day's drill changes daily;
-// each still borrowed from its drill card), and over the day's clip at 2 s and a frame either side.
+// theme's accent: read in every theme, at 1440, 800 and on a phone (390, stacked), at rest over every
+// drill's still (the day's drill changes daily; each still borrowed from its drill card), and over the
+// day's clip at 2 s and a frame either side.
 for (const t of THEMES) {
   test(`${t.theme}: the daily card's text clears 4.5:1 and its buttons' edges 3:1, over every drill's still and over its playing clip`, async ({ page }) => {
     test.setTimeout(180_000);
@@ -1178,7 +1179,7 @@ for (const t of THEMES) {
     );
     expect(stills.map(([d]) => d)).toEqual([...DRILL_IDS]);
     const low: string[] = [];
-    for (const width of [1440, 800]) {
+    for (const width of [1440, 800, 390]) {
       await page.setViewportSize({ width, height: 900 });
       await away(page);
       await expect(page.getByTestId('clip')).toHaveCount(0);
@@ -1216,6 +1217,40 @@ test('home: the week strip is in lowercase', async ({ page }) => {
 
 test.describe('the daily card', () => {
   const card = (page: Page) => page.getByTestId('daily-card');
+
+  // On a phone the card is too narrow for its three parts side by side: they stack, name and tags, then
+  // the figures, then the buttons, each whole and inside the card. Wider, side by side, it still fits.
+  test('at 390 and 600 the card stacks its name, its figures and its buttons, nothing past its edges; at 620 and 820 nothing either', async ({ page }) => {
+    await useFake(page, asPlayer(fixtureState(FIXTURE_NOW), 'demo'));
+    for (const width of [620, 820]) {
+      await page.setViewportSize({ width, height: 900 });
+      await open(page);
+      await expect(page.getByTestId('daily-card-streak')).toBeVisible();
+      expect(await card(page).evaluate((e) => e.scrollWidth - e.clientWidth), `${width}: the card scrolls sideways`).toBe(0);
+    }
+    for (const width of [390, 600]) {
+      await page.setViewportSize({ width, height: 900 });
+      await open(page);
+      await expect(page.getByTestId('daily-card-streak')).toBeVisible();
+      const c = card(page);
+      expect(await c.evaluate((e) => e.scrollWidth - e.clientWidth), `${width}: the card scrolls sideways`).toBe(0);
+      const box = (await c.boundingBox())!;
+      const parts = await Promise.all(['.head', '.dc-stats', '.dc-acts'].map(async (sel) => (await c.locator(sel).boundingBox())!));
+      for (const [i, b] of parts.entries()) {
+        expect(b.x, `${width}: part ${i} starts inside`).toBeGreaterThanOrEqual(box.x);
+        expect(b.x + b.width, `${width}: part ${i} ends inside`).toBeLessThanOrEqual(box.x + box.width + 0.5);
+        if (i > 0) expect(b.y, `${width}: part ${i} sits under part ${i - 1}`).toBeGreaterThanOrEqual(parts[i - 1].y + parts[i - 1].height - 0.5);
+      }
+      for (const a of await c.getByRole('link').all()) {
+        const b = (await a.boundingBox())!;
+        expect(b.x + b.width, `${width}: "${await a.textContent()}" inside`).toBeLessThanOrEqual(box.x + box.width + 0.5);
+      }
+      // the title on one line
+      const title = page.getByTestId('daily-card-title');
+      const lineHeight = await title.evaluate((e) => parseFloat(getComputedStyle(e).lineHeight) || parseFloat(getComputedStyle(e).fontSize) * 1.3);
+      expect((await title.boundingBox())!.height, `${width}: the title on one line`).toBeLessThan(lineHeight * 1.5);
+    }
+  });
   const today = dailyFor(utcDate(FIXTURE_NOW), FIXTURE_DAILY_EPOCH)!;
 
   test('the daily card: number, drill, twist, best, rank and streak; play opens /play/daily; board opens /daily', async ({ page }) => {
