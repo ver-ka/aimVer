@@ -284,6 +284,9 @@ test('a mouse resting on a theme shows it on the page; leaving the list puts the
   await page.getByTestId('theme-pop-paper').hover();
   await expect(html).toHaveAttribute('data-theme', 'paper');
   await expect(html).toHaveAttribute('data-mode', 'light');
+  // only the colours follow a preview: the menu still names and presses the theme picked
+  await expect(page.getByTestId('footer-theme')).toHaveText('aimVer dark');
+  await expect(page.getByTestId('theme-pop-ice')).toHaveAttribute('aria-pressed', 'true');
   await page.mouse.move(700, 120);
   await expect(html).not.toHaveAttribute('data-theme');
   await expect(html).not.toHaveAttribute('data-mode');

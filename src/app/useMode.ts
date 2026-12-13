@@ -1,16 +1,16 @@
 'use client';
 
 import { useEffect, useMemo, useRef, useSyncExternalStore, type PointerEvent } from 'react';
-import { previewTheme, readDarkTheme, readLightTheme, readMode, readSupporterHint, subscribeMode, type DarkTheme, type LightTheme, type Mode, type Theme } from './mode';
+import { pageLight, previewTheme, readDarkTheme, readLightTheme, readMode, readSupporterHint, subscribeMode, type DarkTheme, type LightTheme, type Mode, type Theme } from './mode';
 
 /** The stored mode, live: follows changes made by `setMode` anywhere on the page and by other tabs. */
 export function useMode(): Mode {
   return useSyncExternalStore(subscribeMode, readMode, () => 'system');
 }
 
-/** Whether the page shows the light palette (read from <html>, as the pre-paint script and `applyMode` mark it); null before the browser's. */
+/** Whether the page shows the light palette (read from <html>, as the pre-paint script and `applyMode` mark it, a hover preview aside); null before the browser's. */
 export function useLight(): boolean | null {
-  return useSyncExternalStore(subscribeMode, () => document.documentElement.getAttribute('data-mode') === 'light', () => null);
+  return useSyncExternalStore(subscribeMode, pageLight, () => null);
 }
 
 /** The dark pick, live, as `useMode`; ice on the server. */

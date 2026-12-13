@@ -152,6 +152,7 @@ export function readSupporterHint(): boolean {
 /** Marks <html> for a mode: data-mode="light" on the light palette, none on the dark; data-theme for a pick other than that side's default (a supporter theme under the hint only). */
 export function applyMode(mode: Mode): void {
   if (typeof document === 'undefined') return;
+  lightBeforePreview = null;
   const root = document.documentElement;
   const light = isLight(mode, systemLight());
   root.toggleAttribute('data-mode', false);
@@ -159,6 +160,17 @@ export function applyMode(mode: Mode): void {
   const theme = themeAttr(shownTheme(light, readDarkTheme(), readLightTheme(), readSupporterHint()));
   if (theme === null) root.removeAttribute('data-theme');
   else root.setAttribute('data-theme', theme);
+}
+
+/**
+ * While a preview shows, whether the page showed the light palette before it; null with no preview.
+ * `pageLight` answers from it, so a preview changes the colours and nothing that reads the mode.
+ */
+let lightBeforePreview: boolean | null = null;
+
+/** Whether the page shows the light palette (as `applyMode` marks <html>), a preview aside. */
+export function pageLight(): boolean {
+  return lightBeforePreview ?? document.documentElement.getAttribute('data-mode') === 'light';
 }
 
 /**
@@ -173,6 +185,7 @@ export function previewTheme(t: Theme | null): void {
     return;
   }
   const root = document.documentElement;
+  lightBeforePreview ??= root.getAttribute('data-mode') === 'light';
   root.toggleAttribute('data-mode', false);
   if (!isDarkTheme(t)) root.setAttribute('data-mode', 'light');
   const attr = themeAttr(t);

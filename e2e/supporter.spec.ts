@@ -471,6 +471,9 @@ test.describe('supporter themes', () => {
     await option(page, 'dark', 'nebula').click();
     await expect(option(page, 'dark', 'ice').getByRole('radio')).toBeChecked();
     await expect(option(page, 'dark', 'nebula').getByRole('radio')).not.toBeChecked();
+    // the mouse resting on nebula previews it; off the list, the page is ice again
+    await expect(html(page)).toHaveAttribute('data-theme', 'nebula');
+    await page.mouse.move(5, 5);
     await expect(html(page)).not.toHaveAttribute('data-theme');
     expect(await stored(page, DARK_THEME_KEY)).toBeNull();
     const perk = page.getByTestId('display-dark-theme-perk');
@@ -492,6 +495,8 @@ test.describe('supporter themes', () => {
     // the footer's palette: sand neither picks nor turns the page light
     await page.getByTestId('footer-theme').click();
     await page.getByTestId('theme-pop-sand').click();
+    // off the menu: no preview, and the page as it was
+    await page.mouse.move(700, 120);
     await expect(html(page)).not.toHaveAttribute('data-mode');
     await expect(html(page)).toHaveAttribute('data-theme', 'moss');
     expect(await stored(page, MODE_KEY)).toBeNull();
