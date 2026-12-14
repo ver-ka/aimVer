@@ -64,6 +64,8 @@ export interface Settings {
     kill: SoundChoice;
     miss: SoundChoice;
     track: SoundChoice;
+    /** Cosmetic: each hit in a streak plays a step higher (arcade always does). */
+    pitchClimb: boolean;
     /** Each slot's own loudness, 0 to 1, times the master volume. */
     levels: Record<SoundSlot, number>;
   };
@@ -103,7 +105,7 @@ function makeDefaults(): Settings {
     dot: { on: false, size: 2, opacity: 1 },
     inner: { on: true, length: 5, thickness: 2, offset: 2, opacity: 1 },
   },
-  sound: { volume: 0.6, muted: false, hit: 'thock', kill: 'off', miss: 'off', track: 'off', levels: { hit: 1, kill: 1, miss: 1, track: 1 } },
+  sound: { volume: 0.6, muted: false, hit: 'thock', kill: 'off', miss: 'off', track: 'off', pitchClimb: false, levels: { hit: 1, kill: 1, miss: 1, track: 1 } },
   durationMs: 30000,
   display: makeDisplay(),
   start: 'first shot',
@@ -210,6 +212,7 @@ function merge(raw: unknown): Settings {
       kill: choice(s.kill, d.sound.kill),
       miss: choice(s.miss, d.sound.miss),
       track: choice(s.track, d.sound.track),
+      pitchClimb: bool(s.pitchClimb, d.sound.pitchClimb),
       levels: {
         hit: unit(lv.hit, 1),
         kill: unit(lv.kill, 1),

@@ -153,6 +153,19 @@ export function SoundSection({ s }: { s: Settings }) {
           }}
         />
       </Setting>
+      <Setting id="pitchClimb" name="pitch climbs with your streak" as="label">
+        <input
+          type="checkbox"
+          aria-label="pitch climbs with your streak"
+          aria-describedby={hintId('pitchClimb')}
+          data-testid="pitch-climb"
+          checked={s.sound.pitchClimb}
+          onChange={(e) => {
+            updateSettings((cur) => ({ ...cur, sound: { ...cur.sound, pitchClimb: e.target.checked } }));
+            if (sfx.current) apply(sfx.current, getSettings());
+          }}
+        />
+      </Setting>
       {SOUND_SLOTS.map((slot) => {
         const stored = s.sound[slot];
         const here = PLAIN.includes(stored) || (local?.sounds.some((l) => l.id === stored) ?? false);

@@ -41,6 +41,7 @@ describe('settings', () => {
       kill: 'off',
       miss: 'off',
       track: 'off',
+      pitchClimb: false,
       levels: { hit: 1, kill: 1, miss: 1, track: 1 },
     });
     expect(DEFAULT_SETTINGS.durationMs).toBe(30000);
@@ -346,3 +347,26 @@ describe('settings', () => {
 function makeFresh() {
   return JSON.parse(JSON.stringify(DEFAULT_SETTINGS)) as typeof DEFAULT_SETTINGS;
 }
+
+describe('sound.pitchClimb', () => {
+  let store: Map<string, string>;
+  beforeEach(() => {
+    store = stubStorage();
+  });
+  afterEach(() => {
+    vi.unstubAllGlobals();
+  });
+
+  it('defaults to false', () => {
+    expect(DEFAULT_SETTINGS.sound.pitchClimb).toBe(false);
+  });
+
+  it('a stored sound without it, or with a non-boolean, loads false; a boolean is kept', () => {
+    for (const sound of [{ volume: 0.5, muted: false }, { pitchClimb: 1 }, { pitchClimb: 'true' }, { pitchClimb: null }]) {
+      store.set(KEY, JSON.stringify({ sound }));
+      expect(loadSettings().sound.pitchClimb).toBe(false);
+    }
+    store.set(KEY, JSON.stringify({ sound: { pitchClimb: true } }));
+    expect(loadSettings().sound.pitchClimb).toBe(true);
+  });
+});

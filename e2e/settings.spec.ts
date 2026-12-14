@@ -806,3 +806,15 @@ test('a setting\'s hint hides behind its info mark: shown on hover and on a tap,
   await expect(mark).toHaveAttribute('tabindex', '-1');
   await expect(box).toHaveAccessibleDescription('a dot at the centre');
 });
+
+test('the sound tab\'s pitch toggle writes sound.pitchClimb', async ({ page }) => {
+  await page.goto('/settings?tab=sound');
+  const toggle = page.getByTestId('pitch-climb');
+  await expect(toggle).toHaveAccessibleName('pitch climbs with your streak');
+  await expect(toggle).toHaveAccessibleDescription('each hit in a streak plays a step higher');
+  await expect(toggle).not.toBeChecked();
+  await toggle.check();
+  expect(await page.evaluate((k) => JSON.parse(localStorage.getItem(k) ?? '{}').sound?.pitchClimb, SETTINGS_KEY)).toBe(true);
+  await toggle.uncheck();
+  expect(await page.evaluate((k) => JSON.parse(localStorage.getItem(k) ?? '{}').sound?.pitchClimb, SETTINGS_KEY)).toBe(false);
+});

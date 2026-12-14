@@ -1,6 +1,7 @@
 import { DEFAULT_SETTINGS, type Settings, type SoundSlot } from '../store/settings';
 import { PUBLIC_GAINS, SUPPORTER_GAINS } from './gains';
 import { PUBLIC_FILES, isSupporterSound, type LocalManifest, type LocalSoundId, type SoundChoice, type SoundId, type SupporterSoundId } from './library';
+import { ARCADE_SYNTHS, type ArcadeCue } from './arcadeSynth';
 import { SUPPORTER_SYNTHS, SYNTHS, type SynthSoundId } from './synths';
 
 export type SfxName = 'hit' | 'move' | 'confirm' | 'back';
@@ -8,7 +9,13 @@ export type SoundEvent = 'hit' | 'miss' | 'track';
 
 /** What a run fires; the slots' choices and levels decide what, if anything, plays. */
 export interface RunSound {
-  fire(event: SoundEvent): void;
+  /**
+   * `step` is the streak's step (arcade, or the solo pitch setting): the hit, kill and track sounds
+   * play that many scale steps higher (see pitchRate). A miss ignores it.
+   */
+  fire(event: SoundEvent, step?: number): void;
+  /** An arcade cue, played at once at a fixed level; dropped while the context is not running. */
+  cue?(name: ArcadeCue): void;
 }
 
 export interface Sfx extends RunSound {
@@ -33,6 +40,15 @@ export const MAX_VOICES = 4;
 export const STOP_FADE_S = 0.005;
 const ATTACK_S = 0.004;
 const DECAY_RATE = 6; // envelope = exp(-DECAY_RATE * t / duration)
+export const ARCADE_CUE_LEVEL = 0.7;
+/** Semitones above the sound's own pitch at each step: a major scale, an octave by step 8, then held. */
+export const PITCH_SEMITONES: readonly number[] = [0, 0, 2, 4, 5, 7, 9, 11, 12];
+
+/** The playback rate for a streak step: 1 for none (undefined, NaN, 0 or less), else the scale step, held at 8. */
+export function pitchRate(step: number | undefined): number {
+  if (step === undefined || !Number.isFinite(step) || step <= 0) return 1;
+  return 2 ** (PITCH_SEMITONES[Math.min(Math.floor(step), PITCH_SEMITONES.length - 1)] / 12);
+}
 
 interface Synth {
   from: number;
@@ -63,6 +79,16 @@ function synthSamples(id: SynthId, rate: number): Float32Array {
   let samples = rendered.get(key);
   if (samples === undefined) {
     samples = isSupporterSound(id) ? SUPPORTER_SYNTHS[id](rate) : SYNTHS[id](rate);
+    rendered.set(key, samples);
+  }
+  return samples;
+}
+
+function cueSamples(name: ArcadeCue, rate: number): Float32Array {
+  const key = `arcade:${name}@${rate}`;
+  let samples = rendered.get(key);
+  if (samples === undefined) {
+    samples = ARCADE_SYNTHS[name](rate);
     rendered.set(key, samples);
   }
   return samples;
@@ -190,10 +216,8 @@ export async function createSfx(
   let levels: Record<SoundSlot, number> = { hit: 1, kill: 1, miss: 1, track: 1 };
   const voices: Record<SoundSlot, Voice[]> = { hit: [], kill: [], miss: [], track: [] };
 
-  function start(slot: SoundSlot, id: SoundId, level: number): void {
-    const sample = samples.get(id);
-    if (sample === undefined) return;
-    const live = voices[slot];
+  /** Plays `buffer` through `out` as one of `live`'s voices, fading the oldest out first if `live` is full. */
+  function startVoice(live: Voice[], buffer: AudioBuffer, level: number, rate: number): void {
     if (live.length >= MAX_VOICES) {
       // A fifth sound of the slot: fade the oldest out rather than cut it, which would click.
       const old = live.shift();
@@ -205,10 +229,11 @@ export async function createSfx(
       }
     }
     const gain = ctx.createGain();
-    gain.gain.value = sample.gain * level;
+    gain.gain.value = level;
     gain.connect(out);
     const src = ctx.createBufferSource();
-    src.buffer = sample.buffer;
+    src.buffer = buffer;
+    src.playbackRate.value = rate;
     src.connect(gain);
     const voice = { src, gain };
     src.onended = () => {
@@ -219,28 +244,42 @@ export async function createSfx(
     src.start();
   }
 
-  function playSlot(slot: SoundSlot, choice: SoundChoice = choices[slot]): void {
-    const id = resolveChoice(slot, choice, has);
-    if (id !== null) start(slot, id, levels[slot]);
+  function start(slot: SoundSlot, id: SoundId, level: number, rate = 1): void {
+    const sample = samples.get(id);
+    if (sample !== undefined) startVoice(voices[slot], sample.buffer, sample.gain * level, rate);
   }
 
-  function fireHit(): void {
+  function playSlot(slot: SoundSlot, choice: SoundChoice = choices[slot], rate = 1): void {
+    const id = resolveChoice(slot, choice, has);
+    if (id !== null) start(slot, id, levels[slot], rate);
+  }
+
+  const cueVoices: Voice[] = [];
+  const cue = (name: ArcadeCue): void => {
+    // Not running (suspended, or closed): dropped, never queued to play late.
+    if (ctx.state !== undefined && ctx.state !== 'running') return;
+    startVoice(cueVoices, toBuffer(ctx, cueSamples(name, ctx.sampleRate)), ARCADE_CUE_LEVEL, 1);
+  };
+
+  function fireHit(rate: number): void {
     const hit = resolveChoice('hit', choices.hit, has);
     const kill = resolveChoice('kill', choices.kill, has);
-    if (hit !== null && hit === kill) start('hit', hit, Math.max(levels.hit, levels.kill));
+    if (hit !== null && hit === kill) start('hit', hit, Math.max(levels.hit, levels.kill), rate);
     else {
-      if (hit !== null) start('hit', hit, levels.hit);
-      if (kill !== null) start('kill', kill, levels.kill);
+      if (hit !== null) start('hit', hit, levels.hit, rate);
+      if (kill !== null) start('kill', kill, levels.kill, rate);
     }
   }
 
-  const fire = (event: SoundEvent): void => {
-    if (event === 'hit') fireHit();
-    else playSlot(event === 'miss' ? 'miss' : 'track');
+  const fire = (event: SoundEvent, step?: number): void => {
+    if (event === 'hit') fireHit(pitchRate(step));
+    else if (event === 'miss') playSlot('miss');
+    else playSlot('track', choices.track, pitchRate(step));
   };
 
   return {
     fire,
+    cue,
     play(name) {
       if (name === 'hit') {
         fire('hit');
