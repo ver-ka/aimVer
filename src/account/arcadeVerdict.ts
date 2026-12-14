@@ -75,7 +75,8 @@ export function arcadeVerdict(log: RunLog, me: string, roster: readonly string[]
   // None of them is ever required: the judge reads the rows after the database's clock has passed
   // go + endedAtMs - TICKET_EARLY_MS (2000 ms; handleRoomSubmit's check before any unzip), so a row
   // inserted later has atMs + VICTIM_WINDOW_MS > endedAtMs. One the log holds was fetched before the
-  // submit, so it was read. The judge runs inside the replay claim's 10 s window; no retries.
+  // submit, so it was read. The judge reads the rows within JUDGE_CLAIM_MS of its replay claim
+  // (src/server/rooms.ts), or stores nothing and the client retries.
   const aimed = new Map<string, (typeof data.attacks)[number]>();
   for (const r of data.attacks) {
     if (r.to !== me) continue;

@@ -16,7 +16,7 @@ import type { RoomAction } from '../rooms/state';
 import { EV_INCOMING, EV_STOP, replay, replayRun, unpackIncoming, type RunLog, type RunResult } from '../sim';
 import { STANDING_ALIVE } from '../sim/arcade/tuning';
 import { DEFAULT_SETTINGS, type RunSummary } from '../store';
-import { handleRoomCreate, handleRoomJoin, handleRoomSettings, handleRoomStart, handleRoomSubmit, roomPlayer } from './rooms';
+import { JUDGE_CLAIM_MS, handleRoomCreate, handleRoomJoin, handleRoomSettings, handleRoomStart, handleRoomSubmit, roomPlayer } from './rooms';
 import type { RoomRoundRow, ServerDeps } from './store';
 
 const ME = '00000000-0000-4000-8000-000000000001';
@@ -823,6 +823,46 @@ describe('submit: arcade', { timeout: 60000 }, () => {
     expect(await submit(ME, r.code, await submission(run, r.id, r.round, { standing: run.result.standing! + 1 }))).toEqual(voided);
     expect(resultOf(r.code, ME, r.round)).toMatchObject({ status: 'void', reason: 'mismatch' });
     expect(read).not.toHaveBeenCalled();
+  });
+
+  it('a failed read of the rows answers 500 failed and stores nothing; a retry is pending until the claim lapses, then judged afresh', async () => {
+    const { r, run } = await playedKnockout();
+    const sub = await submission(run, r.id, r.round);
+    const read = vi.spyOn(deps.store, 'roomArcade').mockRejectedValueOnce(new Error('connection reset'));
+    vi.spyOn(console, 'error').mockImplementation(() => {});
+    expect(await submit(ME, r.code, sub)).toEqual({ status: 500, body: { error: 'failed' } });
+    expect(resultOf(r.code, ME, r.round)).toBeUndefined();
+    expect(read).toHaveBeenCalledTimes(1);
+    // The claim (10 s) still holds the slot: the client's retry waits.
+    expect(await submit(ME, r.code, sub)).toEqual({ status: 503, body: { error: 'pending' } });
+    expect(read).toHaveBeenCalledTimes(1);
+    clock(at() + 10_001);
+    expect(await submit(ME, r.code, sub)).toEqual(ok);
+    expect(read).toHaveBeenCalledTimes(2);
+    expect(resultOf(r.code, ME, r.round)).toMatchObject({ status: 'ok', reason: null });
+  });
+
+  it('a judge whose read of the rows ends more than JUDGE_CLAIM_MS after its claim answers 500 failed and stores nothing; at JUDGE_CLAIM_MS it judges', async () => {
+    expect(JUDGE_CLAIM_MS).toBe(9000);
+    const { r, run } = await playedKnockout();
+    const sub = await submission(run, r.id, r.round);
+    vi.spyOn(console, 'error').mockImplementation(() => {});
+    // The server's clock, moved on by `slow` while the rows are read (the claim was taken before).
+    let slow = 0;
+    const base = deps.now;
+    deps = { ...deps, now: () => base() + slow };
+    const arcade = deps.store.roomArcade.bind(deps.store);
+    const spy = vi.spyOn(deps.store, 'roomArcade').mockImplementation(async (id, n) => {
+      slow = spy.mock.calls.length === 1 ? JUDGE_CLAIM_MS + 1 : JUDGE_CLAIM_MS;
+      return arcade(id, n);
+    });
+    expect(await submit(ME, r.code, sub)).toEqual({ status: 500, body: { error: 'failed' } });
+    expect(resultOf(r.code, ME, r.round)).toBeUndefined();
+    slow = 0;
+    clock(at() + 10_001);
+    expect(await submit(ME, r.code, sub)).toEqual(ok);
+    expect(spy).toHaveBeenCalledTimes(2);
+    expect(resultOf(r.code, ME, r.round)).toMatchObject({ status: 'ok' });
   });
 
   it('a classic round never reads rows and stores no standing', async () => {

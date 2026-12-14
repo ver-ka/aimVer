@@ -141,6 +141,20 @@ function seedOf(v: unknown): number | null {
 
 const zero = (status: 'void' | 'dnf', reason: string): RoomResultRow => ({ status, reason, score: 0, hits: 0, shots: 0, accuracy: 0, standing: null });
 
+/**
+ * The longest an arcade judge may take from its replay claim (just after room_round answered) to the
+ * end of its read of the round's rows, on the server's clock: inside the claim's 10 s, which is all
+ * that keeps the player's own late inserts out of the read, with a margin.
+ */
+export const JUDGE_CLAIM_MS = 9000;
+
+/**
+ * A judging that could not be finished fairly now: a read of the store failed, or the claim's window
+ * (JUDGE_CLAIM_MS) passed first. Nothing is stored: the submit answers 500 `failed`, which the client
+ * retries; a retry is `pending` until the claim lapses, then claims and reads afresh.
+ */
+class JudgeRetry extends Error {}
+
 /** The largest round room_submit's integer parameter takes; a round past it is no round (404). */
 const ROUND_MAX = 2 ** 31 - 1;
 
@@ -154,9 +168,10 @@ function metaOf(meta: unknown): { round: number; forfeit: boolean; summary: unkn
 /**
  * The judging of a run of round `row` (step 7): void with the reason, or ok with the replayed numbers
  * (and a knockout's standing). An arcade round's run is then checked against the round's rows
- * (arcadeVerdict): void `attacks` or `stop` when they disagree.
+ * (arcadeVerdict): void `attacks` or `stop` when they disagree. `claimedAt` is the server's clock just
+ * after room_round took the replay claim. Throws JudgeRetry when the rows cannot be read in time.
  */
-async function judgeRoomRun(deps: ServerDeps, row: RoomRoundRow, user: string, summary: RunSummary, logGz: Uint8Array): Promise<RoomResultRow> {
+async function judgeRoomRun(deps: ServerDeps, row: RoomRoundRow, user: string, summary: RunSummary, logGz: Uint8Array, claimedAt: number): Promise<RoomResultRow> {
   const log = await logOf(logGz);
   if (log === null) return zero('void', 'bad_log');
   if (!isUint32(log.cfg.seed)) return zero('void', 'ineligible:room');
@@ -175,9 +190,19 @@ async function judgeRoomRun(deps: ServerDeps, row: RoomRoundRow, user: string, s
   if (row.config.arcade) {
     // Read only now, once: after the replay, and under the replay claim room_round took before this
     // judge ran. room_attack refuses the player's own inserts while the claim is younger than 10 s
-    // ('judging'), so no row of theirs lands after this read unseen by the sender check. Rows aimed at
-    // them still may; arcadeVerdict's victim window never requires one (see there). No retries.
-    const verdict = arcadeVerdict(log, user, row.roster, await deps.store.roomArcade(row.roomId, row.round), v.result.endedAtMs);
+    // ('judging'), so no row of theirs lands after this read unseen by the sender check, as long as
+    // the read ends within JUDGE_CLAIM_MS of the claim. Rows aimed at them still may land later;
+    // arcadeVerdict's victim window never requires one (see there). A failed read, or one that ends
+    // too late, is JudgeRetry: nothing is stored, and the client's retry judges afresh.
+    let rows: Awaited<ReturnType<ServerDeps['store']['roomArcade']>>;
+    try {
+      rows = await deps.store.roomArcade(row.roomId, row.round);
+    } catch (e) {
+      throw new JudgeRetry(`room ${row.roomId}/${row.round}: the rows did not read: ${e instanceof Error ? e.message : String(e)}`);
+    }
+    const took = deps.now() - claimedAt;
+    if (took > JUDGE_CLAIM_MS) throw new JudgeRetry(`room ${row.roomId}/${row.round}: the rows were read ${took} ms after the claim`);
+    const verdict = arcadeVerdict(log, user, row.roster, rows, v.result.endedAtMs);
     if (verdict !== null) return zero('void', verdict);
   }
   const { score, hits, shots, accuracy } = v.summary;
@@ -204,7 +229,8 @@ async function store(deps: ServerDeps, user: string, roomId: string, round: numb
  * read asked room_round for a replay claim on the slot: 503 `pending` while another call holds it, 429
  * `too_fast` past the replay limits; then `too_soon` and `late` on the database's clock (the read's
  * `now`) are stored void before any unzip; else the run is judged, a throw while judging storing void
- * `error`;
+ * `error`, except an arcade judge's failed or late read of the round's rows (JudgeRetry), which stores
+ * nothing and answers 500 `failed` (the route's answer to a throw; the client retries);
  * then room_submit: 200 `{ status }`, or 409 `{ error: 'done', status }` with the result stored first.
  * The reason is stored, never answered.
  */
@@ -221,6 +247,8 @@ export async function handleRoomSubmit(deps: ServerDeps, token: string | null, c
   // A replay is claimed only for a run that would be judged (not a forfeit, not a banned player).
   const replays = summary !== null && !p.banned;
   const row = await deps.store.roomRound(p.user, c, replays ? m.round : null);
+  // The replay claim (when one was asked) is taken: the judge's window runs from here.
+  const claimedAt = deps.now();
   if (row === null) {
     // Kicked, left or removed by the tidy: a roster player of an open round got a dnf then, which stands (F14).
     // So a banned member the tidy removed before their submit ends with that dnf, not void `banned`;
@@ -248,9 +276,10 @@ export async function handleRoomSubmit(deps: ServerDeps, token: string | null, c
     if (early !== 'ok') result = zero('void', early);
     else {
       try {
-        result = await judgeRoomRun(deps, row, p.user, summary, logGz);
+        result = await judgeRoomRun(deps, row, p.user, summary, logGz, claimedAt);
       } catch (e) {
         console.error('room-submit', e instanceof Error ? e.message : String(e));
+        if (e instanceof JudgeRetry) return fail(500, 'failed');
         result = zero('void', 'error');
       }
     }
