@@ -130,14 +130,21 @@ test('knockout: B misses until knocked out; A sees B out, stops on last standing
   const round = await roundOf(a, 'K7QX');
   await playing(a, b);
   await expect(b.getByTestId('arcade-hp')).toContainText('hp ');
+  // B's result is held until B's knockout has been seen: once stored, A stops within a poll and the
+  // round closes, often inside one HUD write (LIVE_DOM_MS), so B's knockout would not be drawn at all.
+  await holdSubmits(a, true);
   await missUntilOut(b);
   // B: the knockout in the band, the canvas greyed, and the recap
   await expect(b.getByTestId('arcade-ko')).toHaveText('knocked out', { timeout: 20_000 });
   await expect(b.getByTestId('room-arena')).toHaveClass(/\brm-ko\b/);
   await expect(b.getByTestId('arcade-recap')).toHaveText(/^best combo 0 · sent 0 · blocked 0 · took 0 · golds 0$/);
-  // A: bob is out in the feed; then A's run ends there (last standing) and, A's result being the
-  // round's last, the round closes: the results, long before A's 90 s were up
-  await expect(a.getByTestId('arcade-feed')).toContainText('bob is out', { timeout: 10_000 });
+  // A: bob greyed out in the opponents row (on bob's live ko, cosmetic)
+  await expect(a.getByTestId('arcade-opponents')).toHaveText(/^▸?bob ko$/, { timeout: 10_000 });
+  // B's result goes; A's run ends there (last standing) and, A's result being the round's last, the
+  // round closes: the results, long before A's 90 s were up. The feed's "bob is out" comes only from
+  // the stored result (the read that lists bob out), and in a 1v1 that same read stops A's run at
+  // once, so the results take the screen first.
+  await holdSubmits(a, false);
   for (const p of [a, b]) {
     await expect(p.getByTestId('room-results')).toBeVisible({ timeout: 20_000 });
     await expect(row(p, ALICE.handle).getByTestId('result-place')).toHaveText('1');
