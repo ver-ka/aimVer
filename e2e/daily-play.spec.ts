@@ -126,6 +126,8 @@ test.describe('the daily play page', () => {
     const { evs, score } = await script();
     await playScript(page, evs, DEF.durationMs);
     await expect(page.getByTestId('result-score')).toHaveText(formatScore('gridshot', score));
+    // the result shows before the local save commits: wait for the run to land
+    await expect.poll(async () => (await localRuns(page)).length).toBe(1);
     const [run] = await localRuns(page);
     expect(run.seed).toBe((await today()).seed);
     expect(run.durationMs).toBe(15000);
