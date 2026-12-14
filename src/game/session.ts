@@ -192,6 +192,8 @@ export interface SessionOptions {
    * if it was on. The page draws it; the session draws gold and fog itself. Render-only.
    */
   onBlackout?: (on: boolean) => void;
+  /** Called after each frame's HUD write, from the frame loop (no loop of its own): an arcade HUD's per-frame meter and combo. */
+  onFrame?: () => void;
 }
 
 /** Tracking's live percentage is refreshed this often (run time), not every frame. */
@@ -230,6 +232,7 @@ export function startSession(
   let hud = drillHud(cfg, run, deps.hud);
   if (opts.onStreak) hud = streakHud(hud, run, opts.onStreak);
   if (opts.onLive) hud = liveHud(hud, run, opts.onLive);
+  if (opts.onFrame) hud = frameHud(hud, opts.onFrame);
   return startTask(cfg, run, log, hud, raw, deps, onEnd, opts, run);
 }
 
@@ -249,6 +252,19 @@ function liveHud(hud: TaskHud, run: Run, onLive: (score: number) => void): TaskH
         shown = score;
         onLive(score);
       }
+    },
+  };
+}
+
+/** `hud`, and `onFrame` after each of its writes. */
+function frameHud(hud: TaskHud, onFrame: () => void): TaskHud {
+  return {
+    reset() {
+      hud.reset();
+    },
+    write(t) {
+      hud.write(t);
+      onFrame();
     },
   };
 }

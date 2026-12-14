@@ -5,7 +5,7 @@ import type { Backend, RoomRun } from '../../account/backend';
 import { loadBackend } from '../../account/client';
 import { gzip } from '../../account/gzip';
 import { encodeLog } from '../../account/wire';
-import { startSession, type SessionEnd } from '../../game/session';
+import { startSession, type ArcadeControl, type SessionEnd } from '../../game/session';
 import { runVerticalFov, summaryOf } from '../../game/setup';
 import type { Arena } from '../../render/arena';
 import type { ClockSync } from '../../rooms/clock';
@@ -13,7 +13,7 @@ import type { LiveArcade } from '../../rooms/live';
 import type { RoomStatus } from '../../rooms/score';
 import { roundRunConfig } from '../../rooms/settings';
 import type { RoomRoundView } from '../../rooms/state';
-import { TARGET_MODES } from '../../rooms/targeting';
+import { TARGET_MODES, type TargetMode } from '../../rooms/targeting';
 import { degPerCount } from '../../sens';
 import { DEFAULT_PARAMS, Run, type RunConfig } from '../../sim';
 import { activeMouse, saveRun, type Settings } from '../../store';
@@ -24,6 +24,7 @@ import { elementsOrUnlock, lockForRun, readMode, restoreSky, sessionDeps, usePla
 import { comboScale, flashlightScale } from '../play/funbox';
 import { FLASH_HIDDEN, Stage } from '../play/ui';
 import { LIVE_DOM_MS } from '../../rooms/constants';
+import { ArcadeHud } from './ArcadeHud';
 import { ArcadeLink, liveArcadeOf, type ArcadeLiveData } from './arcadeLink';
 import { LiveBatch, liveLine, readLiveShown, writeLiveShown } from './live';
 import type { LiveRow } from './logic';
@@ -165,6 +166,13 @@ function RoomArena(props: RoomArenaProps): ReactElement {
     [dropLink],
   );
   const [playing, setPlaying] = useState(false);
+  /** An arcade run's control once its session opens (mounts the HUD), the players out so far, this run's end and knockout, and the target mode. */
+  const [arcadeCtl, setArcadeCtl] = useState<ArcadeControl | null>(null);
+  const outRef = useRef<ReadonlySet<string>>(new Set());
+  const hudFrame = useRef<(() => void) | null>(null);
+  const [runEnded, setRunEnded] = useState(false);
+  const [knockedOut, setKnockedOut] = useState(false);
+  const [targetMode, setTargetMode] = useState<TargetMode>('random');
   const [unlocked, setUnlocked] = useState(false);
   const [goShown, setGoShown] = useState(false);
   const [flashK, setFlashK] = useState<number | null>(null);
@@ -250,6 +258,7 @@ function RoomArena(props: RoomArenaProps): ReactElement {
       if (end.kind === 'aborted') dropLink();
       if (end.kind === 'aborted' || ended.current) return;
       ended.current = true;
+      setRunEnded(true);
       const r = end.result;
       const p = cb.current;
       p.roundDone(round.round);
@@ -322,6 +331,8 @@ function RoomArena(props: RoomArenaProps): ReactElement {
         else cb.current.onLive(score, readArcade());
       },
       ...(arcadeRound && {
+        // The arcade HUD's meter, hp and combo, written by ref from the session's own frame loop.
+        onFrame: () => hudFrame.current?.(),
         // The blackout attack shows the mask and darkens the sky for the HUD; its end puts both back.
         onBlackout: (on: boolean) => {
           flash.current?.style.setProperty('--flash-c', on ? '1' : String(FLASH_HIDDEN));
@@ -351,13 +362,16 @@ function RoomArena(props: RoomArenaProps): ReactElement {
         durationMs: cfg.durationMs,
         control,
         // the knockout feed (the arcade HUD) reads it
-        onOut: () => {},
+        onOut: (out) => {
+          outRef.current = out;
+        },
         live: () => cb.current.arcadeLive(),
         onSelf: (a) => {
           if (lastScore !== null) cb.current.onLive(lastScore, a);
         },
       });
       link.current = made;
+      setArcadeCtl(control);
       offAttack.current = cb.current.onAttack(() => void made.poll());
       made.start();
     }
@@ -372,7 +386,10 @@ function RoomArena(props: RoomArenaProps): ReactElement {
     const onKey = (ev: KeyboardEvent) => {
       if (ev.repeat || ev.altKey || ev.ctrlKey || ev.metaKey || typingIn(ev.target)) return;
       const i = ['1', '2', '3', '4'].indexOf(ev.key);
-      if (i >= 0) link.current?.setMode(TARGET_MODES[i]);
+      if (i >= 0) {
+        link.current?.setMode(TARGET_MODES[i]);
+        setTargetMode(TARGET_MODES[i]);
+      }
     };
     window.addEventListener('keydown', onKey);
     return () => window.removeEventListener('keydown', onKey);
@@ -382,7 +399,7 @@ function RoomArena(props: RoomArenaProps): ReactElement {
   const asking = ready && (!playing || unlocked);
 
   return (
-    <div data-testid="room-arena">
+    <div data-testid="room-arena" className={knockedOut ? 'rm-ko' : undefined}>
       <Stage
         stage={stage}
         canvas={canvas}
@@ -409,6 +426,21 @@ function RoomArena(props: RoomArenaProps): ReactElement {
         }
         cue={<StartCue cue={cue} countdown visible={playing} />}
       >
+        {playing && arcadeCtl !== null && round.config.arcade !== undefined && (
+          <ArcadeHud
+            control={arcadeCtl}
+            roster={round.roster}
+            me={round.roster.indexOf(me)}
+            win={round.config.arcade.win}
+            mode={targetMode}
+            live={() => cb.current.live()}
+            arcadeLive={() => cb.current.arcadeLive()}
+            out={() => outRef.current}
+            ended={runEnded}
+            frame={hudFrame}
+            onKo={() => setKnockedOut(true)}
+          />
+        )}
         {playing && goShown && (
           <div className="rm-go" data-testid="room-go">
             go
