@@ -22,17 +22,22 @@ const SENT_MS_MAX = 2_000_000;
 const inRange = (v: number, min: number, max: number): boolean => Number.isInteger(v) && v >= min && v <= max;
 
 /**
+ * Whether packIncoming can carry `a` exactly: from a whole 0..7, a kind of ATTACK_KINDS, level a whole
+ * 1..4, seq a whole 1..1023, sentMs a whole 0..2_000_000. Allocation-free.
+ */
+export function packable(a: Incoming): boolean {
+  return inRange(a.from, 0, 7) && ATTACK_KINDS.indexOf(a.kind) >= 0 && inRange(a.level, 1, 4) && inRange(a.seq, 1, SEQ_MAX) && inRange(a.sentMs, 0, SENT_MS_MAX);
+}
+
+/**
  * An incoming attack as a log event's dx and dy: dx = from | kind << 3 | level << 6 (the kind's index
  * in ATTACK_KINDS), dy = sentMs * 1024 + seq. Both fit int32. Throws a RangeError for one it cannot
- * carry exactly: from outside 0..7, an unknown kind, level outside 1..4, seq outside 1..1023, sentMs
- * not an integer in 0..2_000_000.
+ * carry exactly (not `packable`): from outside 0..7, an unknown kind, level outside 1..4, seq outside
+ * 1..1023, sentMs not an integer in 0..2_000_000.
  */
 export function packIncoming(a: Incoming): [dx: number, dy: number] {
-  const kind = ATTACK_KINDS.indexOf(a.kind);
-  if (!inRange(a.from, 0, 7) || kind < 0 || !inRange(a.level, 1, 4) || !inRange(a.seq, 1, SEQ_MAX) || !inRange(a.sentMs, 0, SENT_MS_MAX)) {
-    throw new RangeError(`incoming not packable: ${JSON.stringify(a)}`);
-  }
-  return [a.from | (kind << 3) | (a.level << 6), a.sentMs * 1024 + a.seq];
+  if (!packable(a)) throw new RangeError(`incoming not packable: ${JSON.stringify(a)}`);
+  return [a.from | (ATTACK_KINDS.indexOf(a.kind) << 3) | (a.level << 6), a.sentMs * 1024 + a.seq];
 }
 
 /** packIncoming's inverse: the incoming that packs to exactly dx, dy, or null if none does. */

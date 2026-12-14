@@ -334,6 +334,8 @@ export default function PlayClient({ drill, daily = null }: { drill: DrillId; da
           freshLock,
           // A ranked run's times on whole microseconds, so its log goes up and replays exactly; a daily's always.
           microClock: ticket !== null || today !== null,
+          // The solo pitch setting: each hit of a streak a step higher.
+          pitch: settings.sound.pitchClimb ? 'streak' : null,
           // The combo flashlight: the lit circle closes in as the streak grows, and opens again on a miss.
           ...(k !== null && {
             onStreak: (n: number) => {

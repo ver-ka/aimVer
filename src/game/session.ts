@@ -18,8 +18,11 @@ import {
   type Target,
   type Vec3,
 } from '../sim';
-import { LOG_POOL } from '../sim/log';
+import type { Arcade } from '../sim/arcade/layer';
+import type { Incoming } from '../sim/arcade/types';
+import { LOG_POOL, packable } from '../sim/log';
 import type { StartMode } from '../store';
+import { createArcadeCues } from './arcadeCues';
 import type { FrameStats } from './frames';
 import { scoresPoints } from './setup';
 import { createStreak } from './streak';
@@ -95,6 +98,30 @@ export interface TaskConfig {
 export interface Session {
   /** Stops without calling onEnd and releases the lock, unless `keepLock` or the session was started with keepLock. */
   abort(keepLock?: boolean): void;
+  /** The arcade run's control, set exactly when the run's config has `arcade`; null otherwise. */
+  readonly arcade: ArcadeControl | null;
+}
+
+/**
+ * An arcade run's events from outside the frame loop (the room's link calls them). Each logs at once,
+ * at the run time of the call (never before anything already logged or any frame's advance), then
+ * applies the same event to the run: both or neither, never waiting for a frame. Each is ignored
+ * before the clock starts (the countdown), once the run has finished, at or past its planned end
+ * (the next frame ends it), and after the session ended.
+ */
+export interface ArcadeControl {
+  /** The run's arcade layer, live: read it, never call it. */
+  readonly state: Arcade;
+  /**
+   * An attack row aimed at this player arrived. Dropped unless the log can carry it exactly (see
+   * packable) and `from` is another roster slot, and dropped when its seq is not above the last one
+   * logged from that sender (a row fetched again). A kind the drill has no use for is still logged.
+   */
+  incoming(a: Incoming): void;
+  /** Sends go to roster slot `slot` from now: another roster slot than this player's, not the current target. */
+  target(slot: number): void;
+  /** Last standing (knockout only): logs the stop, plays the win cue and ends the session as finished, at once. */
+  stop(): void;
 }
 
 /** When the run clock starts: at the call (`now`), or after free aim, on the first click or a countdown. */
@@ -147,6 +174,12 @@ export interface SessionOptions {
    * with the final live score. Only a session given it reads the score for it.
    */
   onLive?: (score: number) => void;
+  /**
+   * The solo pitch setting (settings.sound.pitchClimb): `streak` plays each hit as many steps higher as
+   * the hit streak after it (hits since the last miss). Default none: every hit plays at its own pitch.
+   * An arcade run ignores it: its hits and tracking ticks always climb with the arcade combo.
+   */
+  pitch?: 'streak' | null;
 }
 
 /** Tracking's live percentage is refreshed this often (run time), not every frame. */
@@ -185,7 +218,7 @@ export function startSession(
   let hud = drillHud(cfg, run, deps.hud);
   if (opts.onStreak) hud = streakHud(hud, run, opts.onStreak);
   if (opts.onLive) hud = liveHud(hud, run, opts.onLive);
-  return startTask(cfg, run, log, hud, raw, deps, onEnd, opts);
+  return startTask(cfg, run, log, hud, raw, deps, onEnd, opts, run);
 }
 
 /** `hud`, and after each of its writes the run's live score, told to `onLive` when it changes and once at the end. */
@@ -312,6 +345,9 @@ function drillHud(cfg: RunConfig, run: Run, hud: SessionDeps['hud']): TaskHud {
 /**
  * startSession for any task (see Task): `log` records its input (sized by the caller), `hud` writes
  * its numbers. Everything else, the waiting start, the clock, the lock, the end, is startSession's.
+ * `drill` is the same task when it is a drill's Run (startSession passes it): only a drill has the
+ * hit streak `pitch` reads and, on an arcade run, the layer behind the arcade control, its cues and
+ * the combo's pitch.
  */
 export function startTask<C extends TaskConfig, R extends { endedAtMs: number }>(
   cfg: C,
@@ -322,6 +358,7 @@ export function startTask<C extends TaskConfig, R extends { endedAtMs: number }>
   deps: TaskDeps,
   onEnd: (e: TaskEnd<R, C>) => void,
   opts: SessionOptions = {},
+  drill: Run | null = null,
 ): Session {
   const { keepLock: holdsLock = false, freshLock = true, note = '', microClock = false, startAt, keepOnLockLoss = false } = opts;
   // A fixed start is a countdown ending at startAt.
@@ -373,6 +410,11 @@ export function startTask<C extends TaskConfig, R extends { endedAtMs: number }>
   let aimedY = 0;
   let aimedZ = 0;
   let aimedR = 0;
+  // Arcade: the layer, whose combo pitches the hits and ticks and whose changes play the cues. Else,
+  // under pitch `streak`, the hit streak pitches the hits.
+  const layer = drill?.arcade ?? null;
+  const cues = layer === null ? null : createArcadeCues();
+  const streak = drill !== null && layer === null && opts.pitch === 'streak' ? createStreak() : null;
 
   /** Run time for an event or frame at `ts`: -1 before the session opened, 0 while waiting. */
   const runTime = (ts: number): number => {
@@ -463,11 +505,22 @@ export function startTask<C extends TaskConfig, R extends { endedAtMs: number }>
       if (run.finished) return; // time ran out at t: not a shot
       captureAimed();
       const shotsBefore = run.liveShots?.() ?? 0;
+      // The streak takes the misses since it last looked (expired targets too) before this click counts.
+      if (streak !== null && drill !== null) streak.see(drill.liveHits(), shotsBefore);
       if (run.down(t)) {
-        deps.sfx?.fire('hit');
+        const step = hitStep();
+        deps.sfx?.fire('hit', step);
         if (aimed) arena.pop(aimedX, aimedY, aimedZ, aimedR);
       } else if (run.liveShots && run.liveShots() > shotsBefore) deps.sfx?.fire('miss');
     },
+  };
+
+  /** The pitch step of the hit just applied: the arcade combo after it, else the streak after it (pitch `streak`), else 0. */
+  const hitStep = (): number => {
+    if (layer !== null) return layer.combo;
+    if (streak === null || drill === null) return 0;
+    streak.see(drill.liveHits(), drill.liveShots());
+    return streak.streak;
   };
 
   let unsubscribeLost: () => void = () => {};
@@ -481,6 +534,76 @@ export function startTask<C extends TaskConfig, R extends { endedAtMs: number }>
     frames?.end();
     // no stale wait mark once the session is over (an abort mid-wait included)
     if (hud.cue) delete hud.cue.dataset.waiting;
+  };
+
+  /**
+   * The run has finished: the last HUD shows it as it ended, at its own end time, not this frame's
+   * (clusters: the points as of its last kill); then the stop, and onEnd with the log. `begin` is when
+   * the frame doing this began, for its work; null outside a frame (the arcade control's stop).
+   */
+  const end = (begin: number | null): void => {
+    const result = run.result();
+    taskHud.write(result.endedAtMs);
+    if (begin !== null) frames?.work(deps.now() - begin); // before onEnd: it can open the next session, which resets the stats
+    stop();
+    if (!holdsLock) input.unlock();
+    onEnd({ kind: 'finished', result, log: log.finish(), raw });
+  };
+
+  /**
+   * The run time an arcade event from outside the frame loop logs at, or -1 to ignore it: once the
+   * session or run is over, before the clock starts, and at or past the planned end (the next frame
+   * ends the run). The clock first starts if its countdown has run out, as an input event starts it.
+   * `clock` is the latest run time anything was logged at or any frame advanced the run to, so the
+   * event never logs before either. The run is brought up to that time: one that ended itself on a
+   * tick before it (knocked out) refuses the event unlogged.
+   */
+  const outsideTime = (): number => {
+    if (!live || run.finished) return -1;
+    const now = deps.now();
+    countdownDone(now);
+    if (waiting) return -1;
+    const t = Math.max(clock, runTime(now));
+    if (t >= cfg.durationMs) return -1;
+    run.advance(t);
+    return run.finished ? -1 : t;
+  };
+
+  /** The arcade run's control (see ArcadeControl): each call checks, then logs, then applies. */
+  const arcadeControl = (arcadeRun: Run, state: Arcade): ArcadeControl | null => {
+    const seat = arcadeRun.cfg.arcade;
+    if (seat === undefined) return null;
+    // The latest seq logged from each roster slot (a packable from is 0..7); seqs start at 1.
+    const lastSeq = new Int32Array(8);
+    const other = (slot: number): boolean => Number.isInteger(slot) && slot >= 0 && slot < seat.roster && slot !== seat.slot;
+    return {
+      state,
+      incoming(a) {
+        if (!packable(a) || !other(a.from) || a.seq <= lastSeq[a.from]) return;
+        const t = outsideTime();
+        if (t < 0) return;
+        log.incoming(t, a);
+        lastSeq[a.from] = a.seq;
+        arcadeRun.incoming(t, a);
+      },
+      target(slot) {
+        if (!other(slot) || slot === state.target) return;
+        const t = outsideTime();
+        if (t < 0) return;
+        log.target(t, slot);
+        arcadeRun.target(t, slot);
+      },
+      stop() {
+        if (seat.win !== 'knockout') return;
+        const t = outsideTime();
+        if (t < 0) return;
+        log.stop(t);
+        arcadeRun.stop(t);
+        // The win cue plays before the end.
+        cues?.see(state, deps.sfx);
+        end(null);
+      },
+    };
   };
 
   const frame = (ts: number): void => {
@@ -505,7 +628,8 @@ export function startTask<C extends TaskConfig, R extends { endedAtMs: number }>
     }
     const t = runTime(begin);
     run.advance(t);
-    if (!waiting && !run.finished && run.liveOnTarget && ticks.step(t, run.liveOnTarget())) deps.sfx?.fire('track');
+    if (!waiting && !run.finished && run.liveOnTarget && ticks.step(t, run.liveOnTarget())) deps.sfx?.fire('track', layer === null ? 0 : layer.combo);
+    if (cues !== null && layer !== null) cues.see(layer, deps.sfx);
     arena.setTargets(run.targets());
     if (waiting) {
       waitAim.yaw = 0;
@@ -515,14 +639,7 @@ export function startTask<C extends TaskConfig, R extends { endedAtMs: number }>
     } else arena.render(run.aim);
 
     if (run.finished) {
-      // The last HUD shows the run as it ended: its own end time, not this frame's (clusters: the
-      // points as of its last kill).
-      const result = run.result();
-      taskHud.write(result.endedAtMs);
-      frames?.work(deps.now() - begin); // before onEnd: it can open the next session, which resets the stats
-      stop();
-      if (!holdsLock) input.unlock();
-      onEnd({ kind: 'finished', result, log: log.finish(), raw });
+      end(begin);
       return;
     }
     taskHud.write(t);
@@ -551,8 +668,11 @@ export function startTask<C extends TaskConfig, R extends { endedAtMs: number }>
   });
   input.setSink(sink);
   rafId = deps.raf(frame);
+  // The cues' baseline: the layer as the run opens, so the first frame plays what came before it.
+  if (cues !== null && layer !== null) cues.see(layer, null);
 
   return {
+    arcade: drill !== null && layer !== null ? arcadeControl(drill, layer) : null,
     abort(keepLock = false) {
       if (!live) return;
       stop();
