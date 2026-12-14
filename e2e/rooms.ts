@@ -1,10 +1,10 @@
-import { expect, type BrowserContext, type Page } from '@playwright/test';
+import { expect, test, type BrowserContext, type Page } from '@playwright/test';
 import { FAKE_TAB_SESSION_KEY } from '../src/account/client';
 import type { Backend } from '../src/account/backend';
 import { PROVIDER_USERS, emptyState, type FakeRoom, type FakeRoomMember, type FakeRound, type FakeState, type StoredProfile } from '../src/account/fake/state';
-import { DEFAULT_ROOM_SETTINGS, resolveRoomSettings, roundRunConfig, type RoomSettingsInput, type StoredRoomSettings } from '../src/rooms/settings';
-import { Run } from '../src/sim';
-import { K, clickScript, type Ev } from './scripts';
+import { DEFAULT_ROOM_SETTINGS, resolveRoomSettings, roundRunConfig, type RoomMatch, type RoomSettingsInput, type StoredRoomSettings } from '../src/rooms/settings';
+import { Run, type ArcadeWin, type DrillId, type RunConfig } from '../src/sim';
+import { K, clickScript, countsTo, type Ev } from './scripts';
 import { useFake as fakeBackend } from './account';
 
 // Rooms over the fake: each page is one player (its tab session, FAKE_TAB_SESSION_KEY), and the pages
@@ -537,4 +537,184 @@ export async function readyRoomResults(page: Page): Promise<void> {
   await page.goto(ROOM_E2E('K7QX'));
   await expect(page.getByTestId('room-results')).toBeVisible();
   await expect(page.getByTestId('result-row')).toHaveCount(3);
+}
+
+// Arcade rounds. A streak is worked out on a mirror of the player's own run (the round's config and
+// seed with their seat), replaying everything sent to that page before, so each hit lands on a real
+// target; it hits only plain targets (never gold), so no power-up changes the run behind the
+// script's back. It is sent stamped just ahead of the page's run clock, so the sends it makes carry
+// a sent time the server's clock accepts, and so it lands exactly where the mirror put it.
+
+/** An arcade room's settings: its win format, drill and length. */
+export function arcadeSettings(win: ArcadeWin, drill: DrillId, ms: number, match: RoomMatch = 'one'): RoomSettingsInput {
+  return { drill, durationMs: ms, twist: null, match, arcade: { win } };
+}
+
+/** A player's arcade run as scripted from here: their page, the run's config with their seat, and every event sent so far. */
+export interface ArcadeScript {
+  page: Page;
+  cfg: RunConfig;
+  evs: Ev[];
+  /** The first movement sample after the lock has been sent (the session drops it). */
+  primed: boolean;
+}
+
+/** `userId`'s run of `round` on `page`, to script; nothing sent yet. */
+export function arcadeScript(page: Page, round: FakeRound, userId: string): ArcadeScript {
+  const slot = round.roster.indexOf(userId);
+  if (slot < 0) throw new Error('arcadeScript: off the roster');
+  return { page, cfg: roundRunConfig(round.config, round.seed, K, { slot, roster: round.roster.length }), evs: [], primed: false };
+}
+
+/** The page's run time now: ms since its go instant. */
+export const runNow = (p: Page): Promise<number> => p.evaluate(() => performance.now() - window.__aimverRoom!.goLocal);
+
+/** Waits until the page's run clock reads `t` ms. */
+export async function runReaches(p: Page, t: number): Promise<void> {
+  await p.waitForFunction((at) => performance.now() - window.__aimverRoom!.goLocal >= at, t, { timeout: 60_000 });
+}
+
+/**
+ * Hits on plain targets, `gap` ms apart, the first `lead` ms ahead of the page's run clock (and after
+ * anything sent before): `hits` of them, or as many as it takes the run to make `sends` more sends (a
+ * target that expires on the way breaks the combo, and the mirror sees it). Sent all at once; if the
+ * page's clock has already passed the first hit by then, nothing is sent and the streak is worked out
+ * again. Answers the last hit's run time.
+ */
+export async function streak(s: ArcadeScript, want: { hits: number } | { sends: number }, o: { lead?: number; gap?: number } = {}): Promise<number> {
+  const lead = o.lead ?? 300;
+  const gap = o.gap ?? 40;
+  for (let tries = 0; tries < 6; tries++) {
+    const now = await runNow(s.page);
+    const last = s.evs.length > 0 ? s.evs[s.evs.length - 1][0] : 0;
+    const t0 = Math.max(Math.ceil(now) + lead, Math.ceil(last) + gap);
+    const run = new Run(s.cfg);
+    for (const [t, kind, dx, dy] of s.evs) {
+      if (kind === 0) run.move(t, dx, dy);
+      else run.down(t);
+    }
+    const sends = () => run.arcade?.sends.length ?? 0;
+    const goal = 'sends' in want ? sends() + want.sends : 0;
+    const evs: Ev[] = [];
+    for (let i = 0; 'hits' in want ? i < want.hits : sends() < goal; i++) {
+      if (i >= 60) throw new Error('streak: no send in 60 hits');
+      const t = t0 + i * gap;
+      run.advance(t);
+      const tg = run.targets().find((x) => !run.isGold(x.id));
+      if (tg === undefined) throw new Error('streak: no plain target');
+      const [dx, dy] = countsTo(run.aim, tg, K);
+      run.move(t, dx, dy);
+      evs.push([t, 0, dx, dy]);
+      if (!run.down(t + 1)) throw new Error(`streak: hit ${i + 1} would miss`);
+      evs.push([t + 1, 1, 0, 0]);
+    }
+    const sent = await s.page.evaluate(
+      ({ evs, t0, prime }) => {
+        const go = window.__aimverRoom!.goLocal;
+        const input = window.__aimverInput!;
+        if (performance.now() - go > t0 - 25) return false;
+        if (prime) input.emitMove(performance.now(), 0, 0); // the first sample after a lock is dropped
+        for (const [t, kind, dx, dy] of evs) {
+          if (kind === 0) input.emitMove(go + t, dx, dy);
+          else input.emitDown(go + t);
+        }
+        return true;
+      },
+      { evs, t0, prime: !s.primed },
+    );
+    if (sent) {
+      s.evs.push(...evs);
+      s.primed = true;
+      return evs[evs.length - 1][0];
+    }
+  }
+  throw new Error('streak: the page\'s clock kept passing the script');
+}
+
+/** The pitch the misses aim at: open sky, far above every drill's targets. */
+const SKY_DEG = 45;
+
+/**
+ * Aims at the open sky and clicks there every `gap` ms on the page's own clock (never more than the
+ * shape rules' clicks a second), until the arena says `knocked out` or `max` clicks. Returns at once.
+ */
+export async function missUntilOut(p: Page, gap = 40, max = 200): Promise<void> {
+  await p.evaluate(
+    ({ dy, gap, max }) => {
+      const input = window.__aimverInput!;
+      input.emitMove(performance.now(), 0, 0); // the first sample after a lock is dropped
+      input.emitMove(performance.now(), 0, dy);
+      let n = 0;
+      let last = -Infinity;
+      const tick = () => {
+        if (n >= max || document.querySelector('[data-testid="arcade-ko"]') !== null) return;
+        const now = performance.now();
+        if (now - last >= gap) {
+          input.emitDown(now);
+          last = now;
+          n++;
+        }
+        setTimeout(tick, gap / 4);
+      };
+      tick();
+    },
+    { dy: -Math.round(SKY_DEG / K), gap, max },
+  );
+}
+
+/** The attack rows of the room's latest round as the fake holds them, oldest first. */
+export async function attackRows(p: Page, code: string): Promise<{ from: string; to: string; seq: number; kind: string; level: number; sentMs: number }[]> {
+  return p.evaluate((c) => {
+    const room = (window.__aimverFake!.get().rooms ?? []).find((x) => x.code === c && x.closedAt === null)!;
+    const n = room.rounds.reduce((m, r) => Math.max(m, r.round), 0);
+    return (room.attacks ?? []).filter((k) => k.round === n).map((k) => ({ from: k.from, to: k.to, seq: k.seq, kind: k.kind, level: k.level, sentMs: k.sentMs }));
+  }, code);
+}
+
+/**
+ * Moves the fake's clock to the round's planned end (if it is not past it), then lets the held
+ * submissions go: each run, ended early by its script, is judged as played in time, well before the deadline.
+ */
+export async function releaseAtEnd(p: Page, round: FakeRound): Promise<void> {
+  const ahead = await p.evaluate((at) => at - (Date.now() + window.__aimverFake!.get().skewMs), round.goAt + round.config.durationMs + 100);
+  if (ahead > 0) await advance(p, ahead);
+  await holdSubmits(p, false);
+}
+
+/**
+ * Alice mid-run in a three-player knockout (precision, 60 s; carol rostered, her page never opened):
+ * bob aims at the weakest (key 4: alice, since carol has no live health and counts as full) and his
+ * streaks send two attacks, one landed (active) while the other is incoming. Alice's HUD shows both
+ * bands: the modes, combo, meter, health and opponents, the incoming queue and the active attack.
+ */
+export async function readyRoomArcade(page: Page): Promise<void> {
+  test.slow();
+  const s = roomsState(3);
+  const room = seededRoom('K7QX', [ALICE.id, BOB.id, CAROL.id], { settings: stored(arcadeSettings('knockout', 'precision', 60000)) });
+  room.members[2].readyAt = Date.now();
+  s.rooms = [room];
+  await fakeBackend(page, s);
+  await asPlayer(page, ALICE.id);
+  const bob = await playerPage(page.context(), BOB.id, s);
+  await page.goto(ROOM_E2E('K7QX'));
+  await bob.goto(ROOM_E2E('K7QX'));
+  await startRound(page, bob);
+  const round = await roundOf(page, 'K7QX');
+  expect(round.roster).toEqual([ALICE.id, BOB.id, CAROL.id]);
+  await lockIn(page);
+  await lockIn(bob);
+  await expect(bob.getByTestId('arcade-modes')).toBeVisible();
+  await bob.keyboard.press('4');
+  await expect(bob.getByTestId('arcade-modes').getByRole('button', { name: '4 weak' })).toHaveAttribute('aria-pressed', 'true');
+  await runReaches(bob, 200);
+  const sb = arcadeScript(bob, round, BOB.id);
+  const incoming = page.getByTestId('arcade-incoming').locator('span');
+  const active = page.getByTestId('arcade-active').locator('span');
+  const first = await streak(sb, { sends: 1 });
+  await expect(incoming).toHaveCount(1, { timeout: 10_000 });
+  // the second goes up 2 s after the first, which lands a second later and stays at least 2 s more
+  await runReaches(bob, first + 2000 - 300);
+  await streak(sb, { sends: 1 });
+  await expect.poll(async () => (await incoming.count()) > 0 && (await active.count()) > 0, { timeout: 10_000, intervals: [50] }).toBe(true);
+  await page.bringToFront();
 }

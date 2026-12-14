@@ -33,7 +33,7 @@ import {
   readySeasons,
   readySignIn,
 } from './clarity-play';
-import { readyRoomCountdown, readyRoomFull, readyRoomKickArmed, readyRoomKicked, readyRoomLocked, readyRoomLive, readyRoomLobby, readyRoomPeek, readyRoomResults, readyRoomWatch, readyRooms, readyRoomsBusy } from './rooms';
+import { readyRoomArcade, readyRoomCountdown, readyRoomFull, readyRoomKickArmed, readyRoomKicked, readyRoomLocked, readyRoomLive, readyRoomLobby, readyRoomPeek, readyRoomResults, readyRoomWatch, readyRooms, readyRoomsBusy } from './rooms';
 import { BUILTIN_PRESETS } from '../src/preset';
 import { openHistory, playlistWithLogs, seedHistory, summary } from './history-seed';
 import { SHEET_THEMES, withStart, withTheme, withoutDevIndicator } from './helpers';
@@ -281,6 +281,8 @@ const CLARITY_SCREENS: { name: string; path: string; ready: (page: Page) => Prom
   { name: 'room-countdown', path: '/', ready: readyRoomCountdown, selector: 'html' },
   { name: 'room-live', path: '/', ready: readyRoomLive, selector: 'html' },
   { name: 'room-results', path: '/', ready: readyRoomResults, selector: 'html' },
+  // an arcade round mid-run (three players, knockout): alice's two HUD bands, bob's attack on her landed and another incoming
+  { name: 'room-arcade', path: '/', ready: readyRoomArcade, selector: 'html' },
   // the watch view (full standings, two `disconnected` rows) and the orange refusal notes
   { name: 'room-watch', path: '/', ready: readyRoomWatch, selector: 'html' },
   { name: 'room-full', path: '/', ready: readyRoomFull, selector: 'html' },
