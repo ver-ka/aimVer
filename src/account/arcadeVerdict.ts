@@ -42,7 +42,8 @@ const keyOf = (from: string, seq: number): string => `${from} ${seq}`;
  *   was refused for a target already out: the sender loses it);
  * - victim: each incoming event is exactly one row aimed at `me`, matched by sender and seq, with the
  *   same kind, level and sentMs, and no row matches two events; each row aimed at `me` with
- *   atMs + VICTIM_WINDOW_MS <= endedAtMs is logged at t <= atMs + VICTIM_WINDOW_MS; else `attacks`;
+ *   atMs + VICTIM_WINDOW_MS <= endedAtMs is logged at t <= max(atMs, startT) + VICTIM_WINDOW_MS, where
+ *   startT is the t of the log's first event after 0 (endedAtMs when there is none); else `attacks`;
  * - stop (a log whose last event is a stop, at t): every other roster player has a result, and each
  *   `ok` one was knocked out (a finite standing below STANDING_ALIVE, their knockout time) at or before
  *   t + STOP_SKEW_MS; void and dnf count as out; else `stop`. A null standing (a survivor's, a score
@@ -83,11 +84,21 @@ export function arcadeVerdict(log: RunLog, me: string, roster: readonly string[]
     if (r === undefined || logged.has(key) || r.kind !== a.kind || r.level !== a.level || r.sentMs !== a.sentMs) return 'attacks';
     logged.set(key, log.t[i]);
   }
+  // A player who locks in late opens their run after go, so rows aimed at them before then can only be
+  // logged once it opens: their deadline runs from startT, the run's first event after 0. This is safe:
+  // the player cannot play before startT (any move, down, target or incoming sets it), so delaying it
+  // only delays their own play, and no row stops being required (which rows are is unchanged).
+  let startT = endedAtMs;
+  for (let i = 0; i < log.n; i++) {
+    if (log.t[i] > 0) {
+      startT = log.t[i];
+      break;
+    }
+  }
   for (const [key, r] of aimed) {
-    const due = r.atMs + VICTIM_WINDOW_MS;
-    if (due > endedAtMs) continue;
+    if (r.atMs + VICTIM_WINDOW_MS > endedAtMs) continue;
     const t = logged.get(key);
-    if (t === undefined || t > due) return 'attacks';
+    if (t === undefined || t > Math.max(r.atMs, startT) + VICTIM_WINDOW_MS) return 'attacks';
   }
 
   // Stop.

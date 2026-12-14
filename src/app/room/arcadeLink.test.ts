@@ -630,6 +630,17 @@ describe('ArcadeLink', () => {
       expect(vi.getTimerCount()).toBe(0);
     });
 
+    it('start reads at once when the clock already runs (a late lock-in), with no timer advanced', async () => {
+      const t = setup();
+      t.f.now = 9000;
+      t.answer([row('a', 1, 3000)]);
+      t.link.start();
+      expect(t.backend.roomArcade).toHaveBeenCalledTimes(1);
+      await flush();
+      expect(t.f.logged).toEqual([{ from: 0, seq: 1, kind: 'tiny', level: 1, sentMs: 10 }]);
+      t.link.dispose();
+    });
+
     it('a dispose mid-poll ignores the answer; mid-send it posts nothing more; a pending settle resolves', async () => {
       const t = setup();
       t.f.now = 10000;

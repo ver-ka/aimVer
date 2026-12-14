@@ -1,5 +1,5 @@
 import { describe, expect, it } from 'vitest';
-import { ATTACK_KINDS, EV_INCOMING, EV_STOP, replayRun, unpackIncoming, type ArcadeWin, type Incoming, type Level, type RunLog, type RunResult } from '../sim';
+import { ATTACK_KINDS, EV_INCOMING, EV_STOP, LogWriter, replay, replayRun, unpackIncoming, type ArcadeWin, type Incoming, type Level, type RunLog, type RunResult } from '../sim';
 import { STANDING_ALIVE } from '../sim/arcade/tuning';
 import type { RoomAttackOf } from '../server/store';
 import { STOP_SKEW_MS, VICTIM_WINDOW_MS, arcadeVerdict, type ArcadeRows } from './arcadeVerdict';
@@ -226,5 +226,48 @@ describe('arcadeVerdict', { timeout: 60000 }, () => {
     expect(judge(b, rows)).toBe('attacks');
     // Without the forged row, B is honest too.
     expect(judge(b, bRows.sent)).toBeNull();
+  });
+});
+
+describe('arcadeVerdict: a late lock-in', () => {
+  /** B's row aimed at A, inserted at 3000 into the round. */
+  const ROW: RoomAttackOf = { from: B, to: A, seq: 1, kind: 'tiny', level: 1, sentMs: 2900, atMs: 3000 };
+  /**
+   * A's score race run (slot 0) as a session logs a late lock-in: a waiting move at 0, the first event
+   * after 0 at `startT` (none when null), and ROW's incoming at `loggedAt` (never when null).
+   */
+  const judgeLate = (startT: number | null, loggedAt: number | null, rows: readonly RoomAttackOf[] = [ROW]) => {
+    const w = new LogWriter(arcadeRunCfg('gridshot', LEN, 7, 'score', 0, ROSTER.length));
+    w.move(0, 3, 1);
+    const evs: [number, () => void][] = [];
+    if (startT !== null) evs.push([startT, () => w.move(startT, 4, -2)]);
+    if (loggedAt !== null) evs.push([loggedAt, () => w.incoming(loggedAt, { from: 1, seq: ROW.seq, kind: ROW.kind, level: ROW.level, sentMs: ROW.sentMs })]);
+    for (const [, f] of evs.sort((x, y) => x[0] - y[0])) f();
+    const log = w.finish();
+    return arcadeVerdict(log, A, ROSTER, { attacks: [...rows], results: [] }, replay(log).endedAtMs);
+  };
+
+  it('a row sent before a late start has 5 s from the start: logged at 13000 after a start at 9000 passes, at 14001 voids', () => {
+    expect(judgeLate(9000, 13000)).toBeNull();
+    expect(judgeLate(9000, 14000)).toBeNull();
+    expect(judgeLate(9000, 14001)).toBe('attacks');
+    // every incoming must still match a row exactly
+    expect(judgeLate(9000, 13000, [{ ...ROW, sentMs: 2800 }])).toBe('attacks');
+  });
+
+  it('an early start keeps the old deadline: a row at 3000 logged at 8001 voids when the start is at or before 3000', () => {
+    expect(judgeLate(1000, 8001)).toBe('attacks');
+    expect(judgeLate(3000, 8001)).toBe('attacks');
+    expect(judgeLate(1000, 8000)).toBeNull();
+  });
+
+  it('a required row never logged still voids, however late the start', () => {
+    expect(judgeLate(9000, null)).toBe('attacks');
+    expect(judgeLate(20000, null)).toBe('attacks');
+  });
+
+  it('a log with no event after 0 voids when a required row is unlogged; a row too late to be required passes', () => {
+    expect(judgeLate(null, null)).toBe('attacks');
+    expect(judgeLate(null, null, [{ ...ROW, atMs: LEN - VICTIM_WINDOW_MS + 1, sentMs: LEN - VICTIM_WINDOW_MS }])).toBeNull();
   });
 });

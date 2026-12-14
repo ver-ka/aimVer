@@ -315,6 +315,7 @@ Both checks run at the player's own submit, since everything they need exists by
   - the targeting mode;
   - a cheater could hold an arrived attack back by up to about 2 s (the 5000 ms window minus telegraph and latency).
 - **Network-dependent, and documented:** an honest player whose connection drops for more than 5 s while being attacked gets a void ("you were offline when an attack landed"). Arcade needs a steady connection, like any versus game.
+- **Late lock-in:** rows sent before a late player locks in must be logged within 5 s of their start (their log's first event after 0), not within 5 s of each row.
 
 ### Testing
 - **Unit:**

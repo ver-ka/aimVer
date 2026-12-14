@@ -103,7 +103,7 @@ export class ArcadeLink {
     return this.current;
   }
 
-  /** The timers: a pump every PUMP_MS, and a read every ARCADE_POLL_MS while the run's clock runs. */
+  /** The timers: a pump every PUMP_MS, and a read every ARCADE_POLL_MS while the run's clock runs; a read at once when it already runs. */
   start(): void {
     if (this.dead || this.timers.length > 0) return;
     this.timers.push(
@@ -114,6 +114,8 @@ export class ArcadeLink {
       }, ARCADE_POLL_MS),
     );
     this.pump();
+    // A late lock-in opens after go: the rows aimed at it meanwhile are read at once, not a poll later.
+    if (this.o.control.now() >= 0) void this.poll();
   }
 
   /** Queues the run's new sends and posts the next, reports this player's own live data, then keeps the target current. */
