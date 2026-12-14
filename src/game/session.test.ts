@@ -62,6 +62,7 @@ function harness(
     keepOnLockLoss?: boolean;
     onLive?: (score: number) => void;
     pitch?: 'streak' | null;
+    onBlackout?: (on: boolean) => void;
   } = {},
 ) {
   const input = new FakeInput();
@@ -79,7 +80,20 @@ function harness(
   let targets: readonly Target[] = [];
   const aims: Aim[] = [];
   const pops: [number, number, number, number][] = [];
+  /** What the arena was told of gold and fog, in order. */
+  const visual: string[] = [];
+  let goldFn: ((id: number) => boolean) | null = null;
   const arena: Arena = {
+    setGold(f) {
+      visual.push(f === null ? 'gold null' : 'gold fn');
+      goldFn = f;
+    },
+    setFog(n, f) {
+      visual.push(`fog ${n} ${f}`);
+    },
+    resetFog() {
+      visual.push('fog reset');
+    },
     pop(x, y, z, r) {
       pops.push([x, y, z, r]);
     },
@@ -155,6 +169,7 @@ function harness(
     keepOnLockLoss: more.keepOnLockLoss,
     onLive: more.onLive,
     pitch: more.pitch,
+    onBlackout: more.onBlackout,
   });
   opened.push(session);
   /** Runs one frame at absolute time `at`. */
@@ -169,6 +184,8 @@ function harness(
     calls,
     aims,
     pops,
+    visual,
+    gold: () => goldFn,
     hud,
     ends,
     session,
@@ -1460,6 +1477,62 @@ describe('run sounds: miss and track', () => {
       for (let at = START + 16; at < START + 700; at += 16) h.frame(at);
       expect(h.calls.tracks, drill).toBe(0);
     }
+  });
+});
+
+describe('arcade visuals', () => {
+  const cfg = (arcade = true): RunConfig => ({ drill: 'gridshot', seed: 7, durationMs: 20000, degPerCount: 0.01, params: resolveParams('gridshot'), ...(arcade && { arcade: { v: 1, win: 'knockout' as const, slot: 1, roster: 3 } }) });
+  const open = (c: RunConfig, more: Parameters<typeof harness>[8] = {}) => {
+    const h = harness(c, true, false, undefined, undefined, undefined, undefined, undefined, more);
+    h.input.emitMove(START + 1, 0, 0);
+    return h;
+  };
+  const fogRow = { from: 0, seq: 1, kind: 'fog' as const, level: 1 as const, sentMs: 0 };
+
+  it('a plain run never touches gold or fog', () => {
+    const h = open(cfg(false));
+    h.frame(START + 16);
+    h.session.abort();
+    expect(h.visual).toEqual([]);
+  });
+
+  it('an arcade run gives the arena its gold test, and clears it at the end', () => {
+    const h = open(cfg());
+    expect(h.visual).toEqual(['gold fn']);
+    expect(typeof h.gold()).toBe('function');
+    h.session.abort();
+    expect(h.visual).toEqual(['gold fn', 'gold null']);
+  });
+
+  it('fog is set once when the attack lands and reset once when it ends', () => {
+    const h = open(cfg());
+    h.session.arcade!.incoming(fogRow);
+    for (let t = 16; t < 2900; t += 500) h.frame(START + t);
+    expect(h.visual).toEqual(['gold fn']);
+    const until = () => h.session.arcade!.state.activeUntil;
+    for (let t = 3000; t < 3300; t += 50) h.frame(START + t);
+    expect(h.visual).toEqual(['gold fn', 'fog 6 16']);
+    const end = Math.max(...until());
+    for (let t = 3300; t < end + 400; t += 100) h.frame(START + t);
+    expect(h.visual).toEqual(['gold fn', 'fog 6 16', 'fog reset']);
+  });
+
+  it('a fog still on at the end is reset', () => {
+    const h = open(cfg());
+    h.session.arcade!.incoming(fogRow);
+    for (let t = 3000; t < 3300; t += 50) h.frame(START + t);
+    h.session.abort();
+    expect(h.visual.slice(-3)).toEqual(['fog 6 16', 'fog reset', 'gold null']);
+  });
+
+  it('blackout calls onBlackout once on and once off', () => {
+    const calls: boolean[] = [];
+    const h = open(cfg(), { onBlackout: (on) => calls.push(on) });
+    h.session.arcade!.incoming({ ...fogRow, kind: 'blackout' });
+    for (let t = 3000; t < 3300; t += 50) h.frame(START + t);
+    expect(calls).toEqual([true]);
+    h.session.abort();
+    expect(calls).toEqual([true, false]);
   });
 });
 

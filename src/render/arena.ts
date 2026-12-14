@@ -37,6 +37,11 @@ import { sceneryGeometries } from './scenery';
 import { POP_POOL, PopTimes, popOpacity, popScale } from './pop';
 import { aspectOf, renderSize } from './view';
 
+/** The gold target's colour, the same on every theme. */
+export const GOLD = '#f2c14e';
+const FOG_NEAR = 22;
+const FOG_FAR = 60;
+
 export interface Arena {
   /**
    * Places the targets in instanced meshes, one per sphere level (spec B2). Writes and uploads
@@ -73,6 +78,15 @@ export interface Arena {
    * unchanged.
    */
   setDisplay(d: ResolvedDisplay): void;
+  /**
+   * Arcade only: while set, each target is coloured per instance, GOLD for ids it says are gold and the
+   * theme's target colour for the rest. Null (the default) restores the plain, uncoloured look. Render-only.
+   */
+  setGold(isGold: ((id: number) => boolean) | null): void;
+  /** Arcade fog attack: the scene fog's near and far, in world units. */
+  setFog(near: number, far: number): void;
+  /** Puts the scene fog back to its normal 22 / 60. */
+  resetFog(): void;
   /** Fills `out` from the last render's `renderer.info.render` and answers it. Allocation-free. */
   drawInfo(out: DrawInfo): DrawInfo;
   /** Mean GPU ms per frame since the last call, or null; the first call starts the timing. Null without the timer extension. */
@@ -272,7 +286,7 @@ export function createArena(canvas: HTMLCanvasElement, hooks: ArenaHooks = {}, o
   scene.matrixAutoUpdate = false;
   const sky = new Color(theme.bg2);
   scene.background = sky;
-  const fog = new Fog(theme.bg2, 22, 60);
+  const fog = new Fog(theme.bg2, FOG_NEAR, FOG_FAR);
   scene.fog = fog;
 
   const camera = new PerspectiveCamera(70.53, 1, 0.1, 100);
@@ -380,7 +394,17 @@ export function createArena(canvas: HTMLCanvasElement, hooks: ArenaHooks = {}, o
   const keptY = new Float64Array(POOL);
   const keptZ = new Float64Array(POOL);
   const keptR = new Float64Array(POOL);
+  const keptId = new Int32Array(POOL);
+  /** 1 where the target is gold (only meaningful while `goldOf` is set). */
+  const keptGold = new Uint8Array(POOL);
   let kept = 0;
+  /** Arcade only: which ids are gold; null for plain runs, which never colour an instance. */
+  let goldOf: ((id: number) => boolean) | null = null;
+  /** The theme's target colour as last set, for the non-gold instances. */
+  let targetHex: string = theme.red;
+  const goldColour = new Color(GOLD);
+  const plainColour = new Color(theme.red);
+  const white = new Color('#ffffff');
   /** Instances per level in the write under way. */
   const counts = new Int32Array(LEVELS);
 
@@ -436,11 +460,13 @@ export function createArena(canvas: HTMLCanvasElement, hooks: ArenaHooks = {}, o
       const hull = outlined ? outlineScale(r, outlineWidth, dist, pxToWorld) : 0;
       const level = hooks.fullDetail ? FINEST : DETAIL_LEVELS.indexOf(sphereDetail(projectedRadiusPx(outlined ? hull : r, dist, vfov, bufferH), stretch));
       const slot = counts[level]++;
+      if (goldOf) targetMeshes[level].setColorAt(slot, keptGold[i] === 1 ? goldColour : plainColour);
       place(targetMeshes[level].instanceMatrix.array, slot, x, y, z, r);
       if (outlined) place(hullMeshes[level].instanceMatrix.array, slot, x, y, z, hull);
     }
     for (let l = 0; l < LEVELS; l++) {
       show(targetMeshes[l], counts[l]);
+      if (goldOf && counts[l] > 0 && targetMeshes[l].instanceColor) targetMeshes[l].instanceColor!.needsUpdate = true;
       show(hullMeshes[l], outlined ? counts[l] : 0);
     }
     dirty = true;
@@ -622,8 +648,14 @@ export function createArena(canvas: HTMLCanvasElement, hooks: ArenaHooks = {}, o
     setDisplay(d) {
       dirty = true;
       warm();
-      paint(litMat.color, d.target);
-      paint(flatMat.color, d.target);
+      // While gold is on the instance colours carry the real colour and the material is white, so they multiply to it.
+      if (d.target !== targetHex) {
+        targetHex = d.target;
+        plainColour.set(d.target);
+      }
+      paint(litMat.color, goldOf ? '#ffffff' : d.target);
+      paint(flatMat.color, goldOf ? '#ffffff' : d.target);
+      if (goldOf) writeTargets();
       for (let i = 0; i < POP_POOL; i++) paint(popMats[i].color, d.target);
       targetMat = d.flat ? flatMat : litMat;
       for (let l = 0; l < LEVELS; l++) targetMeshes[l].material = targetMat;
@@ -657,6 +689,37 @@ export function createArena(canvas: HTMLCanvasElement, hooks: ArenaHooks = {}, o
       report();
       hooks.onDisplay?.(d);
     },
+    setGold(isGold) {
+      if (isGold === goldOf) return;
+      goldOf = isGold;
+      dirty = true;
+      paint(litMat.color, isGold ? '#ffffff' : targetHex);
+      paint(flatMat.color, isGold ? '#ffffff' : targetHex);
+      if (isGold) {
+        for (let i = 0; i < kept; i++) keptGold[i] = isGold(keptId[i]) ? 1 : 0;
+      } else {
+        // The colour buffers stay allocated (they cannot be dropped from a mesh in use), so write white: x material = the theme colour.
+        for (const m of targetMeshes) {
+          if (!m.instanceColor) continue;
+          for (let i = 0; i < POOL; i++) m.setColorAt(i, white);
+          m.instanceColor.needsUpdate = true;
+        }
+        keptGold.fill(0);
+      }
+      writeTargets();
+    },
+    setFog(near, far) {
+      if (fog.near === near && fog.far === far) return;
+      fog.near = near;
+      fog.far = far;
+      dirty = true;
+    },
+    resetFog() {
+      if (fog.near === FOG_NEAR && fog.far === FOG_FAR) return;
+      fog.near = FOG_NEAR;
+      fog.far = FOG_FAR;
+      dirty = true;
+    },
     pop(x, y, z, r) {
       if (!hitEffect) return;
       dirty = true;
@@ -673,8 +736,14 @@ export function createArena(canvas: HTMLCanvasElement, hooks: ArenaHooks = {}, o
       let changed = n !== kept;
       for (let i = 0; i < n; i++) {
         const t = targets[i];
-        if (t.x === keptX[i] && t.y === keptY[i] && t.z === keptZ[i] && t.r === keptR[i]) continue;
+        const g = goldOf && goldOf(t.id) ? 1 : 0;
+        const same = t.x === keptX[i] && t.y === keptY[i] && t.z === keptZ[i] && t.r === keptR[i];
+        // Plain runs ignore ids and gold: only a set that moved writes.
+        const colourSame = !goldOf || g === keptGold[i];
+        keptId[i] = t.id;
+        if (same && colourSame) continue;
         changed = true;
+        keptGold[i] = g;
         keptX[i] = t.x;
         keptY[i] = t.y;
         keptZ[i] = t.z;

@@ -22,7 +22,7 @@ import { Hud, HudExtra, StartCue } from '../components/Hud';
 import { getSettings } from '../components/useSettings';
 import { elementsOrUnlock, lockForRun, readMode, restoreSky, sessionDeps, usePlayEngine } from '../play/engine';
 import { comboScale, flashlightScale } from '../play/funbox';
-import { Stage } from '../play/ui';
+import { FLASH_HIDDEN, Stage } from '../play/ui';
 import { LIVE_DOM_MS } from '../../rooms/constants';
 import { ArcadeLink, liveArcadeOf, type ArcadeLiveData } from './arcadeLink';
 import { LiveBatch, liveLine, readLiveShown, writeLiveShown } from './live';
@@ -131,6 +131,8 @@ function RoomArena(props: RoomArenaProps): ReactElement {
   /** The go instant on this page's performance clock: fixed for the round at mount, from the read that carried it. */
   const [goLocal] = useState(() => performance.now() + (round.goAt - clock.now(Date.now())));
   const flashlight = round.twist === 'flashlight';
+  /** An arcade round: its blackout attack reuses the flashlight mask, hidden until the attack is on. */
+  const arcadeRound = round.config.arcade !== undefined;
 
   const stage = useRef<HTMLDivElement>(null);
   const canvas = useRef<HTMLCanvasElement>(null);
@@ -243,7 +245,7 @@ function RoomArena(props: RoomArenaProps): ReactElement {
       offLost();
       const e = engineRef.current;
       if (e && e.runId === runId) e.running = null;
-      if (flashlight) restoreSky(stage.current, settings);
+      if (flashlight || arcadeRound) restoreSky(stage.current, settings);
       // an abort is the forfeit's (or the page going): it has its own path
       if (end.kind === 'aborted') dropLink();
       if (end.kind === 'aborted' || ended.current) return;
@@ -265,7 +267,7 @@ function RoomArena(props: RoomArenaProps): ReactElement {
       const status = await submit(code, round, run, clock, () => cb.current.refresh());
       cb.current.onEnd(status);
     },
-    [engineRef, flashlight, round, roomId, code, clock, dropLink],
+    [engineRef, flashlight, arcadeRound, round, roomId, code, clock, dropLink],
   );
 
   /** A click on the stage: the lock and the session; while the run goes on unlocked, the lock again. */
@@ -293,7 +295,8 @@ function RoomArena(props: RoomArenaProps): ReactElement {
     const hud = elementsOrUnlock(e, { time, primary, secondary, cue });
     if (!hud) return;
     if (flashlight && stage.current) stage.current.dataset.sky = 'dark';
-    const k = flashlight ? flashlightScale(runVerticalFov(settings)) : null;
+    // An arcade run always has the mask, drawn only while a blackout attack lasts.
+    const k = flashlight || arcadeRound ? flashlightScale(runVerticalFov(settings)) : null;
     setFlashK(k);
     setRawMissing(!raw);
     const seat = arcade === null ? undefined : { slot, roster: round.roster.length };
@@ -318,7 +321,16 @@ function RoomArena(props: RoomArenaProps): ReactElement {
         if (readArcade === null) cb.current.onLive(score);
         else cb.current.onLive(score, readArcade());
       },
-      ...(k !== null && {
+      ...(arcadeRound && {
+        // The blackout attack shows the mask and darkens the sky for the HUD; its end puts both back.
+        onBlackout: (on: boolean) => {
+          flash.current?.style.setProperty('--flash-c', on ? '1' : String(FLASH_HIDDEN));
+          if (on) {
+            if (stage.current) stage.current.dataset.sky = 'dark';
+          } else restoreSky(stage.current, settings);
+        },
+      }),
+      ...(flashlight && {
         onStreak: (n: number) => {
           flash.current?.style.setProperty('--flash-c', String(comboScale(n)));
         },
@@ -350,7 +362,7 @@ function RoomArena(props: RoomArenaProps): ReactElement {
       made.start();
     }
     if (mode.e2e) window.__aimverRoom = { goLocal, targets: JSON.stringify(new Run(cfg).targets()), openedAt: performance.now() };
-  }, [engineRef, round, flashlight, setRawMissing, goLocal, finish, mode.e2e, me, roomId]);
+  }, [engineRef, round, flashlight, arcadeRound, setRawMissing, goLocal, finish, mode.e2e, me, roomId]);
 
   // Keys 1–4 pick the target mode while an arcade run plays, never in 1v1 (one opponent), never with a
   // modifier, a repeat or typing (as the reactions' keys).
@@ -383,6 +395,7 @@ function RoomArena(props: RoomArenaProps): ReactElement {
         escKey={null}
         flashlight={playing ? flashK : null}
         flashlightRef={flash}
+        flashlightHidden={arcadeRound}
         hud={
           <Hud
             drill={drill}

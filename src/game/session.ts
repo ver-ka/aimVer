@@ -23,6 +23,7 @@ import type { Incoming } from '../sim/arcade/types';
 import { LOG_POOL, packable } from '../sim/log';
 import type { StartMode } from '../store';
 import { createArcadeCues } from './arcadeCues';
+import { FOG_ATTACK_FAR, FOG_ATTACK_NEAR, visualsWatcher } from './arcadeVisuals';
 import type { FrameStats } from './frames';
 import { scoresPoints } from './setup';
 import { createStreak } from './streak';
@@ -186,6 +187,11 @@ export interface SessionOptions {
    * An arcade run ignores it: its hits and tracking ticks always climb with the arcade combo.
    */
   pitch?: 'streak' | null;
+  /**
+   * An arcade run's blackout attack, told on and off as it changes (never per frame), and off at the end
+   * if it was on. The page draws it; the session draws gold and fog itself. Render-only.
+   */
+  onBlackout?: (on: boolean) => void;
 }
 
 /** Tracking's live percentage is refreshed this often (run time), not every frame. */
@@ -420,6 +426,15 @@ export function startTask<C extends TaskConfig, R extends { endedAtMs: number }>
   // under pitch `streak`, the hit streak pitches the hits.
   const layer = drill?.arcade ?? null;
   const cues = layer === null ? null : createArcadeCues();
+  // Arcade, render-only: gold targets from the start, and fog and blackout as the layer's attacks come and go.
+  const visuals =
+    layer === null
+      ? null
+      : visualsWatcher({
+          fog: (on) => (on ? arena.setFog(FOG_ATTACK_NEAR, FOG_ATTACK_FAR) : arena.resetFog()),
+          blackout: (on) => opts.onBlackout?.(on),
+        });
+  if (layer !== null) arena.setGold((id) => layer.isGold(id));
   const streak = drill !== null && layer === null && opts.pitch === 'streak' ? createStreak() : null;
 
   /** Run time for an event or frame at `ts`: -1 before the session opened, 0 while waiting. */
@@ -538,6 +553,11 @@ export function startTask<C extends TaskConfig, R extends { endedAtMs: number }>
     input.setSink(null);
     unsubscribeLost();
     frames?.end();
+    // the next run in this arena starts plain
+    if (visuals !== null) {
+      visuals.clear();
+      arena.setGold(null);
+    }
     // no stale wait mark once the session is over (an abort mid-wait included)
     if (hud.cue) delete hud.cue.dataset.waiting;
   };
@@ -643,6 +663,7 @@ export function startTask<C extends TaskConfig, R extends { endedAtMs: number }>
     run.advance(t);
     if (!waiting && !run.finished && run.liveOnTarget && ticks.step(t, run.liveOnTarget())) deps.sfx?.fire('track', layer === null ? 0 : layer.combo);
     if (cues !== null && layer !== null) cues.see(layer, deps.sfx);
+    if (visuals !== null && layer !== null) visuals.see(layer, t);
     arena.setTargets(run.targets());
     if (waiting) {
       waitAim.yaw = 0;
