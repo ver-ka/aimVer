@@ -377,6 +377,79 @@ describe('Run with the arcade layer', () => {
     expect(m.hi - m.lo).toBeCloseTo(2 * range, 6);
   });
 
+  it('drift never makes two gridshot targets overlap, with big or without', () => {
+    const p = resolveParams('gridshot');
+    /** The least gap between two live targets' surfaces (centre distance less both radii). */
+    const leastGap = (list: readonly Target[]): number => {
+      let gap = Infinity;
+      for (let i = 0; i < list.length; i++) {
+        for (let j = i + 1; j < list.length; j++) {
+          const a = list[i];
+          const b = list[j];
+          gap = Math.min(gap, Math.hypot(a.x - b.x, a.y - b.y, a.z - b.z) - (a.r + b.r));
+        }
+      }
+      return gap;
+    };
+    /**
+     * From `from`, a level-4 drift lands at once and stays topped up; every live slot is shot in turn
+     * every 40 ms for 6 s, then the run goes on 2 s. Every tick and every spawn is checked. Returns the
+     * least gap and how many big targets spawned.
+     */
+    const play = (run: Run, from: number): { gap: number; big: number } => {
+      let gap = Infinity;
+      let big = 0;
+      let seq = 100;
+      let k = 0;
+      for (let t = from; t < from + 8000; t += TICK_MS) {
+        if ((t - from) % 4000 === 0) run.incoming(t, atk('drift', t - TELEGRAPH_MS, seq++, 4));
+        run.advance(t);
+        gap = Math.min(gap, leastGap(run.targets()));
+        if (t - from < 6000 && (t - from) % 40 === 0) {
+          const list = run.targets();
+          expect(shoot(run, t, list[k++ % list.length])).toBe(true);
+          gap = Math.min(gap, leastGap(run.targets()));
+          for (const tg of run.targets()) if (tg.r > p.radius) big++;
+        }
+      }
+      return { gap, big };
+    };
+
+    // Drift and big together, over every seed below SEED + 300 whose first gold rolls big.
+    let runs = 0;
+    let bigs = 0;
+    let closest = Infinity;
+    for (let seed = 1; seed < SEED + 300 && runs < 12; seed++) {
+      const run = new Run({ ...arcadeCfg('gridshot', 'score'), seed, durationMs: 60000 });
+      const a = run.arcade!;
+      let t = 50;
+      for (; t < 20000 && a.counts.golds === 0; t += 50) shoot(run, t);
+      if (a.lastPowerUp !== 'big') continue;
+      runs++;
+      const { gap, big } = play(run, t);
+      expect(gap).toBeGreaterThanOrEqual(0);
+      closest = Math.min(closest, gap);
+      bigs += big;
+    }
+    expect(runs).toBe(12);
+    expect(bigs).toBeGreaterThan(1000);
+    // Big drifting neighbours do come close: the check has teeth.
+    expect(closest).toBeLessThan(0.05);
+
+    // Drift alone: the runs whose gold hits never rolled big (every run is checked all the same).
+    let alone = 0;
+    for (let seed = 1; seed <= 200 && alone < 6; seed++) {
+      const run = new Run({ ...arcadeCfg('gridshot', 'score'), seed, durationMs: 60000 });
+      const { gap, big } = play(run, 1000);
+      expect(gap).toBeGreaterThanOrEqual(0);
+      if (run.arcade!.bigUntil === 0) {
+        expect(big).toBe(0);
+        alone++;
+      }
+    }
+    expect(alone).toBe(6);
+  });
+
   it('knockout: expiries are misses that cost health, and the run ends at 0 with endedAtMs on that tick', () => {
     const cfg: RunConfig = { ...arcadeCfg('gridshot', 'knockout'), durationMs: 2_000_000 };
     const run = new Run(cfg);
