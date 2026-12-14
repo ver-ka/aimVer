@@ -157,8 +157,8 @@ export type RoomRun = { summary: RunSummary; logGz: Uint8Array } | 'forfeit';
  * room_attack's refusals, first to last (supabase/migrations/20261204000025_arcade.sql); `network` is
  * a call that did not work out (the service failed or answered something this app does not know).
  */
-export type RoomAttackError = 'not_found' | 'closed' | 'done' | 'judging' | 'bad_target' | 'bad_seq' | 'bad_time' | 'too_fast' | 'network';
-export const ROOM_ATTACK_ERRORS: readonly Exclude<RoomAttackError, 'network'>[] = ['not_found', 'closed', 'done', 'judging', 'bad_target', 'bad_seq', 'bad_time', 'too_fast'];
+export type RoomAttackError = 'banned' | 'not_found' | 'closed' | 'done' | 'judging' | 'bad_target' | 'bad_seq' | 'bad_time' | 'too_fast' | 'network';
+export const ROOM_ATTACK_ERRORS: readonly Exclude<RoomAttackError, 'network'>[] = ['banned', 'not_found', 'closed', 'done', 'judging', 'bad_target', 'bad_seq', 'bad_time', 'too_fast'];
 /** An attack the player sends: `seq` rises per sender per round (gaps allowed), `sentMs` is the sender's run time. */
 export interface AttackSend { to: string; seq: number; kind: AttackKind; level: Level; sentMs: number }
 /** An attack aimed at the caller, as room_arcade gives it: `atMs` is the server's time since go. */

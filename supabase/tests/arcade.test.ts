@@ -263,6 +263,7 @@ describe('arcade', () => {
           // Everything dated from the call's own now(), so the windows' edges are exact.
           const prep = async (q: Q) => {
             if (u.closed) await q(`update public.room_rounds set closed_at = now() where room_id = $1`, [id]);
+            for (const x of u.banned ?? []) await q(`update public.profiles set banned = true where id = $1`, [members[x]]);
             if (u.claim) {
               await q(`insert into public.room_limits (user_id, kind, room_id, round, at) values ($1, 'replay', $2, 1, now() - $3::integer * interval '1 millisecond')`, [
                 members[u.claim.player],
@@ -604,6 +605,19 @@ describe('arcade', () => {
       }
       // the server reads it (the judge goes through room_arcade_of)
       expect(await db.as(SERVICE, (q) => q(`select seq from public.room_attacks`))).toEqual([{ seq: 1 }]);
+    });
+
+    it("an account's deletion finds its rows through an index on from_id and one on to_id, and takes them both ways", async () => {
+      const idx = await db.sql<{ indexname: string; indexdef: string }>(`select indexname, indexdef from pg_indexes where schemaname = 'public' and tablename = 'room_attacks' order by indexname`);
+      const def = (name: string) => idx.find((x) => x.indexname === name)?.indexdef ?? '';
+      expect(def('room_attacks_from_id')).toMatch(/\(from_id\)$/);
+      expect(def('room_attacks_to_id')).toMatch(/\(to_id\)$/);
+      const { id, members: [a, b, c] } = await playing(3);
+      expect(await attack(a, id, { to: b, seq: 1 })).toBe('ok');
+      expect(await attack(c, id, { to: a, seq: 1, prep: age(id, 1000) })).toBe('ok');
+      expect(await attack(b, id, { to: c, seq: 1, prep: age(id, 1000) })).toBe('ok');
+      await db.sql(`delete from auth.users where id = $1`, [a]);
+      expect((await rows(id)).map((r) => [r.from_id, r.to_id])).toEqual([[b, c]]);
     });
 
     it('anon is denied room_attack and room_arcade; service_role is denied the member calls', async () => {

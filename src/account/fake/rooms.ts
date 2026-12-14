@@ -686,6 +686,7 @@ const has = (room: FakeRoom, n: number, u: string): boolean => room.results.some
  * room_attack: an attack from `userId` to `a.to` in round `round` of room `roomId`: 'ok' (a row
  * written; the caller broadcasts the ping) or the first refusal, in the SQL's order, on the fake's
  * clock `now` (for created_at, go_at and every window):
+ *  0. banned: the caller's profile is banned (as every member call answers first);
  *  1. not_found: no such round, not an arcade round, the caller off the roster or with no account;
  *  2. closed: closed, or `now` before go_at or past go_at + the config's durationMs;
  *  3. done: the caller has a result;
@@ -699,6 +700,7 @@ const has = (room: FakeRoom, n: number, u: string): boolean => room.results.some
  * No member write: nothing is counted, marked seen or nudged.
  */
 export function fakeRoomAttack(s: FakeState, userId: string, roomId: string, round: number, a: AttackSend, now: number): Exclude<RoomAttackError, 'network'> | 'ok' {
+  if (s.profiles.some((p) => p.id === userId && p.banned)) return 'banned';
   const found = arcadeRound(s, roomId, round);
   if (found === undefined || !found.rr.roster.includes(userId) || !hasUser(s, userId)) return 'not_found';
   const { room, rr } = found;

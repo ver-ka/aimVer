@@ -7,7 +7,7 @@
 
 import { ARCADE_SENDS_MAX, ARCADE_SENDS_PER_SEC, ARCADE_RECEIVED_PER_SEC, ROOM_REPLAY_CLAIM_MS } from './constants';
 
-export type AttackWant = 'ok' | 'not_found' | 'closed' | 'done' | 'judging' | 'bad_target' | 'bad_seq' | 'bad_time' | 'too_fast';
+export type AttackWant = 'ok' | 'banned' | 'not_found' | 'closed' | 'done' | 'judging' | 'bad_target' | 'bad_seq' | 'bad_time' | 'too_fast';
 
 /** A player with an account who is not on the roster. */
 export const STRANGER = -1;
@@ -28,6 +28,8 @@ export interface AttackSetup {
   closed?: boolean;
   /** Players with a result for the round. */
   results?: number[];
+  /** Players banned at the call (their profile's banned set). */
+  banned?: number[];
   /** A replay claim (room_round's) on the round, taken `agoMs` before the call. */
   claim?: { player: number; agoMs: number };
   /** Rows already sent in the round: `seqs` from `from` to `to`, created `agoMs` before the call. */
@@ -60,6 +62,16 @@ const ago = (from: number, to: number, list: number[], agoMs: number) => ({ from
 export const ATTACK_CASES: readonly AttackCase[] = [
   { name: 'a plain attack', setup: { players: 3 }, input: send(0, 1, 1), want: 'ok' },
   { name: 'every kind and level the table takes', setup: { players: 2 }, input: send(0, 1, 1, { kind: 'fog', level: 4 }), want: 'ok' },
+
+  // 0. banned, as every member call answers a banned caller first
+  { name: 'a banned caller is banned', setup: { players: 3, banned: [0] }, input: send(0, 1, 1), want: 'banned' },
+  {
+    name: 'banned comes before not_found and every other rule',
+    setup: { players: 3, classic: true, banned: [0], runMs: 70_000, results: [0] },
+    input: send(0, 0, 0, { kind: 'nuke', sentMs: -5 }),
+    want: 'banned',
+  },
+  { name: "another player's ban holds nobody else", setup: { players: 3, banned: [2] }, input: send(0, 1, 1), want: 'ok' },
 
   // 1. not_found
   { name: 'a stranger is not_found', setup: { players: 3 }, input: send(STRANGER, 1, 1), want: 'not_found' },

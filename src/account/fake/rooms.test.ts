@@ -1291,6 +1291,7 @@ describe('arcade: room_attack, room_arcade, room_arcade_of', () => {
         room.results.push({ round: 1, userId: members[x], status: 'ok', reason: null, score: 0, hits: 0, shots: 0, accuracy: 0, place: null, points: null, at: t });
       }
       if (u.closed) rr.closedAt = t;
+      for (const x of u.banned ?? []) s.profiles.find((p) => p.id === members[x])!.banned = true;
       if (u.claim) s.roomLimits = [...(s.roomLimits ?? []), { userId: members[u.claim.player], kind: 'replay', at: t - u.claim.agoMs, roomId: id, round: 1 }];
       for (const x of u.rows ?? []) {
         room.attacks = [
@@ -1315,7 +1316,7 @@ describe('arcade: room_attack, room_arcade, room_arcade_of', () => {
 
   it('the table covers every refusal code at least once', () => {
     const wanted = new Set(ATTACK_CASES.map((c) => c.want));
-    for (const code of ['ok', 'not_found', 'closed', 'done', 'judging', 'bad_target', 'bad_seq', 'bad_time', 'too_fast']) expect(wanted.has(code as never)).toBe(true);
+    for (const code of ['ok', 'banned', 'not_found', 'closed', 'done', 'judging', 'bad_target', 'bad_seq', 'bad_time', 'too_fast']) expect(wanted.has(code as never)).toBe(true);
   });
 
   it('a refused attack writes nothing; a call as a stranger of the room or an unknown room is not_found', () => {

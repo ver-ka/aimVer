@@ -12,6 +12,8 @@
 --
 -- room_attack (authenticated; the caller is auth.uid()) is the only way a row is written. It answers
 -- 'ok' or the first refusal, in this order:
+--   0. 'banned': the caller's profile is banned (every member call of 20261204000022_rooms.sql answers
+--      a banned caller first; a caller with no profile, whose account is gone, is 1's);
 --   1. 'not_found': no such round, a round that is no arcade round (its config's 'arcade' is not an
 --      object: a classic round, which takes no attacks), or the caller is not on its roster (or has no
 --      account any more);
@@ -23,7 +25,7 @@
 --   6. 'bad_seq': the seq is not above the caller's highest this round, or is past 1023;
 --   7. 'bad_time': sent_ms is more than 3000 off the server's run time (room_ms(now()) - room_ms(go_at)),
 --      or out of 0..2000000, or the kind or the level is not one of the table's;
---   8. 'too_fast': the caller sent 3 in the last second or ARCADE_SENDS_MAX (120, src/account/verify.ts)
+--   8. 'too_fast': the caller sent 3 in the last second or ARCADE_SENDS_MAX (120, src/rooms/constants.ts)
 --      this round, or the target received 2 in the last second from anyone.
 -- A null argument answers the first of these that it fails. The call never raises: every value the
 -- table checks is checked first, and an account deleted between the checks and the insert answers as
@@ -38,8 +40,13 @@
 -- row: no two calls pass a limit or the rising seq together. A result written for the round (a submit,
 -- a forfeit's dnf) takes a key share on the round's row through its foreign key, which `for update`
 -- waits for (and the other way round), so the 'done' and 'bad_target' checks see every result written
--- before them. room_attack takes no other row lock first, so it waits on no room lock and cannot
--- deadlock with the member calls, which lock the room and then the round.
+-- before them. room_attack takes no other row lock before the round's, so it never waits on a room
+-- lock while holding one. It can still close a three-way cycle with an account deletion and a submit:
+-- room_attack holds the round's row and its insert's foreign keys wait on a player's auth.users row;
+-- that player's deletion holds the row and its cascade (rooms.host, set null) waits on the rooms row
+-- they host; room_submit holds that rooms row and waits on the round's. Postgres finds the cycle and
+-- aborts one of the three: at worst a send is dropped (the client never retries a post) or a submit
+-- fails and is retried, the same class of rare abort as 20261204000022_rooms.sql's.
 --
 -- The replay claim and the 'judging' check: room_round (replaced below, its 000022 body with one
 -- change) takes the round's row `for update` too when a claim is asked for the latest open round,
@@ -97,6 +104,9 @@ create table public.room_attacks (
 );
 -- room_arcade's read and the per-target limit
 create index room_attacks_to on public.room_attacks (room_id, round, to_id, created_at);
+-- an account's deletion: its rows go by from_id and to_id (on delete cascade), found without a scan
+create index room_attacks_from_id on public.room_attacks (from_id);
+create index room_attacks_to_id on public.room_attacks (to_id);
 
 -- Server only: no client rights and no policies.
 alter table public.room_attacks enable row level security;
@@ -119,6 +129,11 @@ declare
   rr public.room_rounds;
   dur integer;
 begin
+  -- 0. a banned caller, first, as every member call
+  if exists (select 1 from public.profiles p where p.id = me and p.banned) then
+    return 'banned';
+  end if;
+
   -- 1. an arcade round and on its roster, proven before the lock; then the round's row lock, and every
   -- check under it
   select * into rr from public.room_rounds x where x.room_id = p_room and x.round = p_round;
@@ -170,7 +185,7 @@ begin
     return 'bad_time';
   end if;
 
-  -- 8. 3 a second and ARCADE_SENDS_MAX (120, src/account/verify.ts) a round per sender; 2 a second per target
+  -- 8. 3 a second and ARCADE_SENDS_MAX (120, src/rooms/constants.ts) a round per sender; 2 a second per target
   if (select count(*) from public.room_attacks k
       where k.room_id = p_room and k.round = p_round and k.from_id = me and k.created_at > now() - interval '1 second') >= 3
     or (select count(*) from public.room_attacks k where k.room_id = p_room and k.round = p_round and k.from_id = me) >= 120
