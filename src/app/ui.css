@@ -1439,6 +1439,9 @@ td.lb-date { color: var(--fg); }
 .rm-settings { margin: 0; font-size: 17px; color: var(--hi); }
 .rm-picker { display: grid; gap: 10px; justify-items: start; padding: 16px; background: var(--bg2); border: var(--card-edge); border-radius: var(--card-radius); }
 .rm-picker .seg { background: var(--bg); }
+.rm-rules { display: grid; gap: 4px; padding: 14px 16px; color: var(--fg); background: var(--bg2); border: var(--card-edge); border-radius: var(--card-radius); font-size: 15px; }
+.rm-rules p { margin: 0; }
+.rm-rules .rm-rules-head { color: var(--hi); }
 .rm-fixed { padding: 7px 14px; color: var(--fg); background: var(--bg); border-radius: 8px; white-space: nowrap; }
 .rm-codeform { display: flex; align-items: center; gap: 12px; width: 100%; }
 .rm-codefield { width: 100%; max-width: 420px; }

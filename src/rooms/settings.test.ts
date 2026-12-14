@@ -1,7 +1,7 @@
 import { describe, expect, it } from 'vitest';
 import { defaultStep, encodePreset, type Preset } from '../preset';
-import { ARCADE_DRILLS, CLUSTERS_CAP_MS, RULES_VERSION, resolveParams, type ArcadeWin } from '../sim';
-import { ARCADE_DEFAULT_MS, ARCADE_LENGTHS, DEFAULT_ROOM_SETTINGS, resolveRoomSettings, roundRunConfig, storedSettingsOf, type StoredRoomSettings } from './settings';
+import { ARCADE_DRILLS, CLUSTERS_CAP_MS, DRILL_IDS, RULES_VERSION, resolveParams, type ArcadeWin } from '../sim';
+import { arcadeInput, ROOM_LENGTHS, type ArcadeChange, ARCADE_DEFAULT_MS, ARCADE_LENGTHS, DEFAULT_ROOM_SETTINGS, resolveRoomSettings, roundRunConfig, storedSettingsOf, type StoredRoomSettings } from './settings';
 
 const NOW = '2026-12-09T10:00:00.000Z';
 const b64 = (s: string) => 'aimver1.' + Buffer.from(s).toString('base64url');
@@ -172,5 +172,46 @@ describe('arcade settings', () => {
     const c = resolveRoomSettings(DEFAULT_ROOM_SETTINGS, NOW) as StoredRoomSettings;
     expect(roundRunConfig(c.config, 5, 0.02)).not.toHaveProperty('arcade');
     expect(roundRunConfig(c.config, 5, 0.02, { slot: 0, roster: 2 })).not.toHaveProperty('arcade');
+  });
+});
+
+describe('arcadeInput', () => {
+  const ok = (i: Parameters<typeof resolveRoomSettings>[0]) => resolveRoomSettings(i, NOW) as StoredRoomSettings;
+  it('switching to knockout from clusters 120 s yields gridshot 90 s', () => {
+    const cur = { drill: 'clusters', durationMs: 120000, twist: null, match: 'one', arcade: { win: 'score' } } as const;
+    const r = arcadeInput(cur, { win: 'knockout' });
+    expect(r).toMatchObject({ drill: 'gridshot', durationMs: 90000, arcade: { win: 'knockout' } });
+    expect(ok(r)).not.toBeNull();
+  });
+  it('switching to arcade clears the twist', () => {
+    const r = arcadeInput({ drill: 'gridshot', durationMs: 30000, twist: 'tiny', match: 'ft3', arcade: null }, { mode: 'arcade' });
+    expect(r).toEqual({ drill: 'gridshot', durationMs: 30000, twist: null, match: 'ft3', arcade: { win: 'score' } });
+    expect(ok(r)).not.toBeNull();
+  });
+  it('classic clusters becomes score-race clusters at its cap', () => {
+    expect(arcadeInput({ drill: 'clusters', durationMs: CLUSTERS_CAP_MS, twist: null, match: 'one', arcade: null }, { mode: 'arcade' })).toMatchObject({ drill: 'clusters', durationMs: CLUSTERS_CAP_MS });
+  });
+  it('a length arcade lacks falls to the win default; arcade back to classic keeps or resets', () => {
+    expect(arcadeInput({ drill: 'flicks', durationMs: 15000, twist: null, match: 'one', arcade: null }, { mode: 'arcade' }).durationMs).toBe(60000);
+    expect(arcadeInput({ drill: 'flicks', durationMs: 90000, twist: null, match: 'one', arcade: { win: 'score' } }, { mode: 'classic' })).toEqual({ drill: 'flicks', durationMs: 30000, twist: null, match: 'one', arcade: null });
+    expect(arcadeInput({ drill: 'flicks', durationMs: 60000, twist: null, match: 'one', arcade: { win: 'score' } }, { mode: 'classic' }).durationMs).toBe(60000);
+  });
+  it('every state and change resolves', () => {
+    const wins: (ArcadeWin | null)[] = [null, 'score', 'knockout'];
+    const lengths = [...new Set([...ROOM_LENGTHS, ...ARCADE_LENGTHS.score, ...ARCADE_LENGTHS.knockout, CLUSTERS_CAP_MS])];
+    const changes: ArcadeChange[] = [{ mode: 'classic' }, { mode: 'arcade' }, { win: 'score' }, { win: 'knockout' }, ...DRILL_IDS.map((drill) => ({ drill })), ...lengths.map((durationMs) => ({ durationMs }))];
+    let n = 0;
+    for (const win of wins) for (const drill of DRILL_IDS) for (const durationMs of lengths) {
+      // only states the lobby can hold: valid under builtin()
+      const cur = { drill, durationMs, twist: null, match: 'one' as const, arcade: win && { win } };
+      if (resolveRoomSettings(cur, NOW) === null) continue;
+      for (const c of changes) {
+        if ('win' in c && !win) continue; // the win row exists only in arcade
+        const r = arcadeInput(cur, c);
+        expect(resolveRoomSettings(r, NOW), JSON.stringify([cur, c, r])).not.toBeNull();
+        n++;
+      }
+    }
+    expect(n).toBeGreaterThan(500);
   });
 });

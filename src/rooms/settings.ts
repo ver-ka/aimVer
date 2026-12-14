@@ -26,6 +26,31 @@ export const ARCADE_LENGTHS: Record<ArcadeWin, readonly number[]> = { score: [30
 
 export const ARCADE_DEFAULT_MS: Record<ArcadeWin, number> = { score: 60000, knockout: 90000 };
 
+type BuiltinInput = Extract<RoomSettingsInput, { drill: DrillId }>;
+
+/** One lobby change: the mode, the win condition (arcade only), the drill, or the length. */
+export type ArcadeChange = { mode: 'classic' | 'arcade' } | { win: ArcadeWin } | { drill: DrillId } | { durationMs: number };
+
+/**
+ * The settings the picker sends after a change, so arcade's rules hold by construction: no twist, built-in
+ * drills of the win, lengths of the win (clusters in a score race at its cap), else the win's default.
+ * Pure; `resolveRoomSettings` is still the judge (the property test runs every state and change through it).
+ */
+export function arcadeInput(current: BuiltinInput, change: ArcadeChange): BuiltinInput {
+  const win: ArcadeWin | null = 'win' in change ? change.win : 'mode' in change ? (change.mode === 'arcade' ? (current.arcade?.win ?? 'score') : null) : (current.arcade?.win ?? null);
+  let drill = 'drill' in change ? change.drill : current.drill;
+  if (win !== null && !ARCADE_DRILLS[win].includes(drill)) drill = 'gridshot';
+  // clusters' length is its cap, not a pick: leaving clusters takes the new drill's own default
+  const wanted = 'durationMs' in change ? change.durationMs : current.drill === 'clusters' && drill !== 'clusters' ? NaN : current.durationMs;
+  if (win === null) {
+    const durationMs = (ROOM_LENGTHS as readonly number[]).includes(wanted) ? wanted : 30000;
+    const twist = current.twist !== null && twistsFor(drill).includes(current.twist) ? current.twist : null;
+    return { drill, durationMs, twist, match: current.match, arcade: null };
+  }
+  const durationMs = drill === 'clusters' ? CLUSTERS_CAP_MS : ARCADE_LENGTHS[win].includes(wanted) ? wanted : ARCADE_DEFAULT_MS[win];
+  return { drill, durationMs, twist: null, match: current.match, arcade: { win } };
+}
+
 export const DEFAULT_ROOM_SETTINGS: RoomSettingsInput = { drill: 'gridshot', durationMs: 30000, twist: null, match: 'one' };
 
 const isObject = (v: unknown): v is Record<string, unknown> => typeof v === 'object' && v !== null && !Array.isArray(v);

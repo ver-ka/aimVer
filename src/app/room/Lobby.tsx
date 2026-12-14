@@ -51,6 +51,24 @@ function useTick(): number {
   return now;
 }
 
+const RULES: readonly string[] = [
+  'streaks charge your meter. fill it to send an attack.',
+  'attacks land after 3 s: fill your meter first to block one.',
+  'gold targets give a power-up.  1–4 picks who you attack.',
+  'misses and attacks cost health. last one standing wins.',
+];
+
+function ArcadeRules({ win }: { win: 'score' | 'knockout' }): ReactElement {
+  return (
+    <div className="rm-rules" data-testid="arcade-rules">
+      <p className="rm-rules-head">{win === 'knockout' ? 'arcade · knockout' : 'arcade · score race'}</p>
+      {(win === 'knockout' ? RULES : RULES.slice(0, 3)).map((line) => (
+        <p key={line}>{line}</p>
+      ))}
+    </div>
+  );
+}
+
 export function Lobby(p: LobbyProps): ReactElement {
   const { state, me } = p;
   const router = useRouter();
@@ -151,6 +169,7 @@ export function Lobby(p: LobbyProps): ReactElement {
           <p className="rm-settings" data-testid="room-settings">
             {roomSettingsText(state.settings)}
           </p>
+          {state.settings.arcade && <ArcadeRules win={state.settings.arcade.win} />}
           {host && <SettingsPicker state={state} refresh={p.refresh} />}
           <div className="rm-own">
             <Button className="rm-toggle" aria-pressed={mine?.ready ?? false} disabled={mine?.watching ?? false} onClick={() => void act({ kind: 'ready', on: !(mine?.ready ?? false) })}>
