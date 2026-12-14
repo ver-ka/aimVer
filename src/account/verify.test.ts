@@ -722,7 +722,7 @@ function roomRun(c: RoundConfig, seed: number): { log: RunLog; result: RunResult
   }
   return run;
 }
-const check = (config: RoundConfig, over: Partial<RoomRoundCheck> = {}): RoomRoundCheck => ({ roomId: ROOM_ID, round: 2, config, seed: 777, ...over });
+const check = (config: RoundConfig, over: Partial<RoomRoundCheck> = {}): RoomRoundCheck => ({ roomId: ROOM_ID, round: 2, config, seed: 777, seat: null, ...over });
 const roomSummary = (run: { log: RunLog; result: RunResult }, over = {}) => summaryFor(run, { room: { id: ROOM_ID, round: 2 }, ...over });
 
 describe('verifyRoomRun', { timeout: 30000 }, () => {
@@ -813,6 +813,67 @@ describe('verifyRoomRun', { timeout: 30000 }, () => {
       kind[i] = 0;
       expect(why(s, { ...run.log, t, kind })?.kind).toBe('mismatch');
     });
+  });
+});
+
+describe('verifyRoomRun: arcade round', { timeout: 30000 }, () => {
+  const roundOf = (win: 'score' | 'knockout'): RoundConfig => {
+    const s = resolveRoomSettings({ drill: 'gridshot', durationMs: 60000, twist: null, match: 'one', arcade: { win } }, '2026-12-09T00:00:00Z');
+    if (!s || s === 'one_drill') throw new Error('round');
+    return s.config;
+  };
+  const round = roundOf('knockout');
+  const SEAT = { slot: 1, roster: 3 };
+  const room = { kind: 'ineligible', why: 'room' };
+  const run = arcadeRun(arcadeRunCfg('gridshot', 60000, 777, 'knockout', SEAT.slot, SEAT.roster), 40000);
+  const s = roomSummary(run, { standing: run.result.standing });
+  const withArcade = (arcade: unknown): RunLog => ({ ...run.log, cfg: { ...run.log.cfg, arcade } as RunConfig });
+  const why = (log: RunLog, r: RoomRoundCheck) => failure(verifyRoomRun(s, log, r));
+  const good = { v: 1, win: 'knockout', ...SEAT };
+
+  it('a matching seat verifies', () => {
+    expect(why(run.log, check(round, { seat: SEAT }))).toBeNull();
+  });
+  it('is not the round when cfg.arcade is missing for an arcade round', () => {
+    const log = { ...run.log, cfg: { ...run.log.cfg } };
+    delete log.cfg.arcade;
+    expect(why(log, check(round, { seat: SEAT }))).toEqual(room);
+  });
+  it('is not the round when a classic round meets cfg.arcade', () => {
+    expect(why(run.log, check({ ...round, arcade: undefined }, { seat: SEAT }))).toEqual(room);
+    const classic = { ...round };
+    delete classic.arcade;
+    expect(why(run.log, check(classic))).toEqual(room);
+  });
+  it('is not the round when win, slot, roster or v differ, or an extra key is there', () => {
+    const r = check(round, { seat: SEAT });
+    for (const bad of [{ ...good, win: 'score' }, { ...good, slot: 0 }, { ...good, roster: 4 }, { ...good, v: 2 }, { ...good, extra: 1 }]) {
+      expect(why(withArcade(bad), r)).toEqual(room);
+    }
+  });
+  it('is not the round when the round has arcade and the seat is null or off the roster', () => {
+    expect(why(run.log, check(round, { seat: null }))).toEqual(room);
+    expect(why(run.log, check(round, { seat: { slot: -1, roster: 3 } }))).toEqual(room);
+    expect(why(run.log, check(round, { seat: { slot: 2, roster: 3 } }))).toEqual(room);
+  });
+  it('is not the round when the round is a score race and the log a knockout', () => {
+    expect(why(run.log, check(roundOf('score'), { seat: SEAT }))).toEqual(room);
+  });
+  it('standing: the summary must carry the replay standing exactly', () => {
+    const standing = run.result.standing;
+    expect(standing).toBeTypeOf('number');
+    const f = (over: object) => failure(verifyRoomRun({ ...s, ...over }, run.log, check(round, { seat: SEAT })));
+    expect(f({})).toBeNull();
+    expect(f({ standing: (standing as number) + 1 })?.kind).toBe('mismatch');
+    expect(f({ standing: undefined })?.kind).toBe('mismatch');
+  });
+});
+
+describe('verifyRun: standing', () => {
+  it('a standing the replay does not have is a mismatch', () => {
+    const run = humanRun(runCfg('gridshot', 15000, 7));
+    expect(failure(verifyRun(summaryFor(run, { standing: 5 }), run.log))?.kind).toBe('mismatch');
+    expect(failure(verifyRun(summaryFor(run), run.log))).toBeNull();
   });
 });
 

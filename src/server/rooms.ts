@@ -151,13 +151,15 @@ function metaOf(meta: unknown): { round: number; forfeit: boolean; summary: unkn
 }
 
 /** The judging of a run of round `row` (step 7): void with the reason, or ok with the replayed numbers. */
-async function judgeRoomRun(deps: ServerDeps, row: RoomRoundRow, summary: RunSummary, logGz: Uint8Array): Promise<RoomResultRow> {
+async function judgeRoomRun(deps: ServerDeps, row: RoomRoundRow, user: string, summary: RunSummary, logGz: Uint8Array): Promise<RoomResultRow> {
   const log = await logOf(logGz);
   if (log === null) return zero('void', 'bad_log');
   if (!isUint32(log.cfg.seed)) return zero('void', 'ineligible:room');
   const seed = seedOf(row.seed);
   if (seed === null) throw new Error(`room round ${row.roomId}/${row.round}: no uint32 seed`);
-  const v = verifyRoomRun(summary, log, { roomId: row.roomId, round: row.round, config: row.config, seed });
+  // An arcade round names the player's seat: their roster index, which is -1 (never a match) for one off the roster.
+  const seat = row.config.arcade ? { slot: row.roster.indexOf(user), roster: row.roster.length } : null;
+  const v = verifyRoomRun(summary, log, { roomId: row.roomId, round: row.round, config: row.config, seed, seat });
   if (!v.ok) {
     const f = v.failure;
     return zero('void', f.kind === 'mismatch' ? 'mismatch' : f.kind === 'ineligible' ? `ineligible:${f.why}` : `shape:${f.why}`);
@@ -232,7 +234,7 @@ export async function handleRoomSubmit(deps: ServerDeps, token: string | null, c
     if (early !== 'ok') result = zero('void', early);
     else {
       try {
-        result = await judgeRoomRun(deps, row, summary, logGz);
+        result = await judgeRoomRun(deps, row, p.user, summary, logGz);
       } catch (e) {
         console.error('room-submit', e instanceof Error ? e.message : String(e));
         result = zero('void', 'error');

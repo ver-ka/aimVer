@@ -1,10 +1,11 @@
 import { drillName } from '../app/copy';
 import { runLabel } from '../app/play/result/stats';
-import type { ClustersParams } from '../sim';
+import type { ArcadeWin, ClustersParams } from '../sim';
 import { TWIST_NAME } from '../daily/twists';
 import type { RoomMatch, RoomSettings } from './settings';
 import type { RoomPhase } from './state';
 
+const WIN_TEXT: Record<ArcadeWin, string> = { score: 'score race', knockout: 'knockout' };
 const MATCH_TEXT: Record<RoomMatch, string> = { one: 'one round', ft3: 'first to 3' };
 
 /**
@@ -12,7 +13,7 @@ const MATCH_TEXT: Record<RoomMatch, string> = { one: 'one round', ft3: 'first to
  * and never its preset's name (other players chose none of it); clusters reads its kills.
  */
 export function roomSettingsText(s: RoomSettings): string {
-  const parts: string[] = [];
+  const parts: string[] = s.arcade ? ['arcade', WIN_TEXT[s.arcade.win]] : [];
   if (s.drill.kind === 'code') {
     const { drill, durationMs, params } = s.drill.step;
     parts.push('custom', drillName(drill), drill === 'clusters' ? runLabel(drill, durationMs, (params as ClustersParams).total) : runLabel(drill, durationMs));

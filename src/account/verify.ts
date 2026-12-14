@@ -54,7 +54,7 @@ export const ARCADE_TARGETS_MAX = 2000;
 
 export type Ineligible = 'drill' | 'length' | 'params' | 'modifiers' | 'rules' | 'playlist' | 'sens' | 'daily' | 'room';
 export type BadShape = 'cfg' | 'arrays' | 'kind' | 'arcade' | 'times' | 'late' | 'rate' | 'peak' | 'clicks';
-export interface Numbers { score: number; hits: number; shots: number; accuracy: number; endedAtMs: number }
+export interface Numbers { score: number; hits: number; shots: number; accuracy: number; endedAtMs: number; standing?: number }
 export type VerifyFailure = { kind: 'ineligible'; why: Ineligible } | { kind: 'shape'; why: BadShape } | { kind: 'mismatch'; submitted: Numbers; replayed: Numbers };
 
 /** Relative slack for float rounding between the config's degPerCount and one recomputed from the summary's cm360 and dpi. */
@@ -269,12 +269,13 @@ export function badShape(log: RunLog): BadShape | null {
   return null;
 }
 
-const numbersOf = (r: Pick<RunResult, 'score' | 'hits' | 'shots' | 'accuracy' | 'endedAtMs'>): Numbers => ({
+const numbersOf = (r: Pick<RunResult, 'score' | 'hits' | 'shots' | 'accuracy' | 'endedAtMs' | 'standing'>): Numbers => ({
   score: r.score,
   hits: r.hits,
   shots: r.shots,
   accuracy: r.accuracy,
   endedAtMs: r.endedAtMs,
+  ...(r.standing !== undefined && { standing: r.standing }),
 });
 
 /**
@@ -313,7 +314,7 @@ export function verifyDailyRun(summary: RunSummary, log: RunLog, d: DailyToday):
 }
 
 /** The round a room run is judged against, built on the server from the round's row, never from the run. */
-export interface RoomRoundCheck { roomId: string; round: number; config: RoundConfig; seed: number }
+export interface RoomRoundCheck { roomId: string; round: number; config: RoundConfig; seed: number; seat: { slot: number; roster: number } | null }
 
 const sameFields = (a: object, b: object): boolean => {
   const x = a as Record<string, unknown>;
@@ -337,6 +338,14 @@ function notTheRound(summary: RunSummary, cfg: RunConfig, r: RoomRoundCheck): bo
   if (!sameFields(resolveParams(cfg.drill, cfg.params), resolveParams(cfg.drill, r.config.params))) return true;
   if (!sameFields(resolveModifiers(cfg.drill, cfg.modifiers), resolveModifiers(cfg.drill, r.config.modifiers))) return true;
   if (!sameFields(resolveVariant(cfg.variant), resolveVariant(r.config.variant))) return true;
+  const a = r.config.arcade;
+  if (a === undefined) {
+    if (cfg.arcade !== undefined) return true;
+  } else {
+    if (cfg.arcade === undefined || r.seat === null) return true;
+    const want = { v: 1, win: a.win, slot: r.seat.slot, roster: r.seat.roster };
+    if (typeof cfg.arcade !== 'object' || cfg.arcade === null || !sameFields(cfg.arcade, want)) return true;
+  }
   if (summary.room?.id !== r.roomId || summary.room.round !== r.round) return true;
   return summary.twist !== undefined || summary.daily !== undefined;
 }
@@ -381,7 +390,8 @@ function checked(summary: RunSummary, log: RunLog, why: Ineligible | null): Veri
   if (early && log.n > 0 && log.t[log.n - 1] >= result.endedAtMs + TICK_MS) return { ok: false, failure: { kind: 'shape', why: 'late' } };
   const submitted = numbersOf({ ...summary, endedAtMs: summary.endedAtMs ?? summary.durationMs });
   const replayed = numbersOf(result);
-  if ((Object.keys(replayed) as (keyof Numbers)[]).some((k) => submitted[k] !== replayed[k])) {
+  const keys = new Set([...Object.keys(replayed), ...Object.keys(submitted)]) as Set<keyof Numbers>;
+  if ([...keys].some((k) => submitted[k] !== replayed[k])) {
     return { ok: false, failure: { kind: 'mismatch', submitted, replayed } };
   }
 

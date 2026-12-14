@@ -1,7 +1,7 @@
 import { describe, expect, it } from 'vitest';
 import { defaultStep, encodePreset, type Preset } from '../preset';
-import { CLUSTERS_CAP_MS, RULES_VERSION, resolveParams } from '../sim';
-import { DEFAULT_ROOM_SETTINGS, resolveRoomSettings, roundRunConfig, storedSettingsOf, type StoredRoomSettings } from './settings';
+import { ARCADE_DRILLS, CLUSTERS_CAP_MS, RULES_VERSION, resolveParams, type ArcadeWin } from '../sim';
+import { ARCADE_DEFAULT_MS, ARCADE_LENGTHS, DEFAULT_ROOM_SETTINGS, resolveRoomSettings, roundRunConfig, storedSettingsOf, type StoredRoomSettings } from './settings';
 
 const NOW = '2026-12-09T10:00:00.000Z';
 const b64 = (s: string) => 'aimver1.' + Buffer.from(s).toString('base64url');
@@ -102,5 +102,75 @@ describe('roundRunConfig', () => {
     expect(r.params).not.toBe(s.config.params);
     expect(r.variant).not.toBe(s.config.variant);
     expect(r).not.toHaveProperty('modifiers');
+  });
+});
+
+describe('arcade settings', () => {
+  const wins: ArcadeWin[] = ['score', 'knockout'];
+  it('exports the lengths and defaults', () => {
+    expect(ARCADE_LENGTHS).toEqual({ score: [30000, 60000, 90000], knockout: [60000, 90000, 120000] });
+    expect(ARCADE_DEFAULT_MS).toEqual({ score: 60000, knockout: 90000 });
+  });
+  it('resolves arcade for each win x drill x length', () => {
+    for (const win of wins) {
+      for (const drill of ARCADE_DRILLS[win]) {
+        for (const ms of ARCADE_LENGTHS[win]) {
+          const s = resolveRoomSettings({ drill, durationMs: ms, twist: null, match: 'one', arcade: { win } }, NOW) as StoredRoomSettings;
+          const len = drill === 'clusters' ? CLUSTERS_CAP_MS : ms;
+          expect(s.drill).toEqual({ kind: 'builtin', drill, durationMs: len });
+          expect(s.arcade).toEqual({ win });
+          expect(s.config.durationMs).toBe(len);
+          expect(storedSettingsOf(JSON.parse(JSON.stringify(s)))).toEqual(s);
+        }
+      }
+    }
+  });
+  it('config.arcade is { v: 1, win } and classic carries no arcade key', () => {
+    const s = resolveRoomSettings({ drill: 'flicks', durationMs: 60000, twist: null, match: 'ft3', arcade: { win: 'score' } }, NOW) as StoredRoomSettings;
+    expect(s.config.arcade).toEqual({ v: 1, win: 'score' });
+    for (const a of [undefined, null]) {
+      const c = resolveRoomSettings({ drill: 'flicks', durationMs: 60000, twist: null, match: 'one', arcade: a }, NOW) as StoredRoomSettings;
+      expect(c).not.toHaveProperty('arcade');
+      expect(c.config).not.toHaveProperty('arcade');
+    }
+  });
+  it('refuses clusters in knockout, a twist, a classic length, a code input with arcade, a bad win', () => {
+    const a = { win: 'knockout' as const };
+    expect(resolveRoomSettings({ drill: 'clusters', durationMs: 90000, twist: null, match: 'one', arcade: a }, NOW)).toBeNull();
+    expect(resolveRoomSettings({ drill: 'gridshot', durationMs: 90000, twist: 'tiny', match: 'one', arcade: a }, NOW)).toBeNull();
+    expect(resolveRoomSettings({ drill: 'gridshot', durationMs: 15000, twist: null, match: 'one', arcade: a }, NOW)).toBeNull();
+    expect(resolveRoomSettings({ drill: 'gridshot', durationMs: 30000, twist: null, match: 'one', arcade: { win: 'score' } }, NOW)).not.toBeNull();
+    expect(resolveRoomSettings({ drill: 'gridshot', durationMs: 120000, twist: null, match: 'one', arcade: { win: 'score' } }, NOW)).toBeNull();
+    expect(resolveRoomSettings({ drill: 'gridshot', durationMs: 90000, twist: null, match: 'one', arcade: { win: 'x' } }, NOW)).toBeNull();
+    expect(resolveRoomSettings({ code: encodePreset(preset([flicks45])), match: 'one', arcade: a }, NOW)).toBeNull();
+  });
+  it('a stored classic room without the key resolves unchanged', () => {
+    const stored = {
+      drill: { kind: 'builtin', drill: 'gridshot', durationMs: 30000 },
+      twist: 'tiny',
+      match: 'ft3',
+      config: { drill: 'gridshot', durationMs: 30000, params: resolveParams('gridshot'), variant: { sizeMul: 0.6 } },
+    };
+    expect(storedSettingsOf(stored)).toEqual(stored);
+  });
+  it('storedSettingsOf refuses a doctored arcade (win changed in config only)', () => {
+    const s = resolveRoomSettings({ drill: 'gridshot', durationMs: 60000, twist: null, match: 'one', arcade: { win: 'knockout' } }, NOW) as StoredRoomSettings;
+    const v = structuredClone(s) as unknown as { config: { arcade: { win: string } } };
+    v.config.arcade.win = 'score';
+    expect(storedSettingsOf(v)).toBeNull();
+    const w = structuredClone(s) as unknown as { config: { arcade?: unknown } };
+    delete w.config.arcade;
+    expect(storedSettingsOf(w)).toBeNull();
+    const c = structuredClone(storedSettingsOf(resolveRoomSettings(DEFAULT_ROOM_SETTINGS, NOW)) as StoredRoomSettings) as unknown as { config: { arcade?: unknown } };
+    c.config.arcade = { v: 1, win: 'score' };
+    expect(storedSettingsOf(c)).toBeNull();
+  });
+  it('roundRunConfig adds the seat, throws without one, and classic has no arcade key', () => {
+    const s = resolveRoomSettings({ drill: 'gridshot', durationMs: 60000, twist: null, match: 'one', arcade: { win: 'knockout' } }, NOW) as StoredRoomSettings;
+    expect(roundRunConfig(s.config, 5, 0.02, { slot: 2, roster: 4 }).arcade).toEqual({ v: 1, win: 'knockout', slot: 2, roster: 4 });
+    expect(() => roundRunConfig(s.config, 5, 0.02)).toThrow();
+    const c = resolveRoomSettings(DEFAULT_ROOM_SETTINGS, NOW) as StoredRoomSettings;
+    expect(roundRunConfig(c.config, 5, 0.02)).not.toHaveProperty('arcade');
+    expect(roundRunConfig(c.config, 5, 0.02, { slot: 0, roster: 2 })).not.toHaveProperty('arcade');
   });
 });

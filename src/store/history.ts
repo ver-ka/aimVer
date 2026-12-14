@@ -30,6 +30,8 @@ export interface RunSummary {
   daily?: number;
   /** A room run's room id and round number: such runs never count toward any best and are never synced. */
   room?: { id: string; round: number };
+  /** An arcade knockout run's placement (RunResult.standing): higher is better. */
+  standing?: number;
   /** When the run ended, set only when that was before durationMs (clusters cleared before its cap). */
   endedAtMs?: number;
   /** Clusters only: the kill count the run was a race to. Summaries saved before it existed lack it. */

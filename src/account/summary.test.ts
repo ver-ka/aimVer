@@ -92,4 +92,15 @@ describe('parseRunSummary', () => {
     expect(out && Object.keys(out)).not.toContain('twist');
     expect(out && Object.keys(out)).not.toContain('daily');
   });
+
+  it('keeps a finite standing and drops a non-finite one', () => {
+    expect(parseRunSummary({ ...s, standing: 12345.5 })?.standing).toBe(12345.5);
+    expect(parseRunSummary({ ...s, standing: 0 })?.standing).toBe(0);
+    for (const bad of [NaN, Infinity, '5', null]) {
+      const r = parseRunSummary({ ...s, standing: bad });
+      expect(r).not.toBeNull();
+      expect(r).not.toHaveProperty('standing');
+    }
+    expect(parseRunSummary(s)).not.toHaveProperty('standing');
+  });
 });
