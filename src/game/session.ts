@@ -122,6 +122,12 @@ export interface ArcadeControl {
   target(slot: number): void;
   /** Last standing (knockout only): logs the stop, plays the win cue and ends the session as finished, at once. */
   stop(): void;
+  /**
+   * The run time now, never behind anything logged or any frame's advance; -1 before the clock starts
+   * (the countdown, or a first shot not yet taken) and once the session has ended. Reads only: it
+   * starts no clock and logs nothing.
+   */
+  now(): number;
 }
 
 /** When the run clock starts: at the call (`now`), or after free aim, on the first click or a countdown. */
@@ -603,6 +609,13 @@ export function startTask<C extends TaskConfig, R extends { endedAtMs: number }>
         cues?.see(state, deps.sfx);
         end(null);
       },
+      now() {
+        if (!live) return -1;
+        const ts = deps.now();
+        // While waiting the clock starts at the countdown's end (Infinity for a first shot not yet taken).
+        const zero = waiting ? countdownEnd : startTs;
+        return ts < zero ? -1 : Math.max(clock, ts - zero);
+      },
     };
   };
 
@@ -643,6 +656,8 @@ export function startTask<C extends TaskConfig, R extends { endedAtMs: number }>
       return;
     }
     taskHud.write(t);
+    // A stop from inside the write (its onLive caller) has ended the session: no frame work, no next frame.
+    if (!live) return;
     frames?.work(deps.now() - begin);
     rafId = deps.raf(frame);
   };

@@ -1817,6 +1817,51 @@ describe('arcade control', () => {
     expect(replay(end.log)).toEqual(end.result);
   });
 
+  it('now() reads the run time: -1 in the countdown, the run time once it runs, never behind a frame, -1 once ended; it logs nothing', () => {
+    const h = open(arcadeCfg(), { startAt: START + 3000 });
+    const c = control(h);
+    h.frame(START + 16);
+    h.setNow(START + 2999);
+    expect(c.now()).toBe(-1);
+    h.setNow(START + 3100); // the countdown ran out; no frame has seen it
+    expect(c.now()).toBe(100);
+    h.frame(START + 3500);
+    h.setNow(START + 3400); // behind the frame's advance
+    expect(c.now()).toBe(500);
+    h.setNow(START + 3600);
+    expect(c.now()).toBe(600);
+    c.stop();
+    expect(c.now()).toBe(-1);
+    expect(events(finished(h).log)).toEqual([[EV_STOP, 600]]);
+    // a first-shot start waits for its click: -1 until then
+    const f = harness(arcadeCfg(), true, false, undefined, 'first shot');
+    f.setNow(START + 5000);
+    expect(control(f as ReturnType<typeof open>).now()).toBe(-1);
+  });
+
+  it('a stop from inside the frame’s HUD write ends the frame there: no frame work after the end, no next frame', () => {
+    const frames = new FrameStats();
+    const work = vi.spyOn(frames, 'work');
+    let c: ReturnType<typeof control> | null = null;
+    let stopped = false;
+    const h = open(arcadeCfg(), {
+      frames,
+      // the onLive caller stopping the run, once
+      onLive: () => {
+        if (stopped || c === null) return;
+        stopped = true;
+        c.stop();
+      },
+    });
+    c = control(h);
+    h.frame(START + 16);
+    expect(stopped).toBe(true);
+    expect(h.ends).toHaveLength(1);
+    expect(events(finished(h).log)).toEqual([[EV_STOP, 16]]);
+    expect(h.hasPending()).toBe(false);
+    expect(work).not.toHaveBeenCalled();
+  });
+
   it('before the clock starts every call is ignored; once the countdown has run out a call starts the clock and counts at its own run time', () => {
     const h = open(arcadeCfg(), { startAt: START + 3000 });
     const c = control(h);

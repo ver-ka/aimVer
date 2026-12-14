@@ -6,7 +6,7 @@ import { useCallback, useEffect, useRef, useState, type ReactElement } from 'rea
 import type { RoomJoinError } from '../../account/backend';
 import { ROOM_MAX } from '../../rooms/constants';
 import { roomPhaseText, roomSettingsText } from '../../rooms/label';
-import { LiveThrottle, liveIntervalMs } from '../../rooms/live';
+import { LiveThrottle, liveIntervalMs, liveKey, type LiveArcade } from '../../rooms/live';
 import type { RoomPeek, RoomRoundView, RoomState } from '../../rooms/state';
 import { Button, ButtonLink } from '../components/Button';
 import { DASH } from '../components/dash';
@@ -132,15 +132,18 @@ function RoomRound(p: RoundProps): ReactElement {
 function RoundLive({ state, room, me, muted, setMuted, round }: RoundProps & { round: RoomRoundView }): ReactElement {
   const [ended, setEnded] = useState<ArenaEnd | null>(null);
   const myScore = useRef<number | null>(null);
-  const [throttle] = useState(() => new LiveThrottle(liveIntervalMs(round.roster.length)));
+  // An arcade run's hp (knockout) and ko, sent with the score; a change of either is a change to send.
+  const myArcade = useRef<LiveArcade | undefined>(undefined);
+  const [throttle] = useState(() => new LiveThrottle<number | string>(liveIntervalMs(round.roster.length)));
   const { sendLive, roundDone, refresh } = room;
   const onRoster = round.roster.includes(me);
   const playing = onRoster && round.seed !== null && room.forfeited !== round.round && ended === null;
 
   const onLive = useCallback(
-    (score: number) => {
+    (score: number, arcade?: LiveArcade) => {
       myScore.current = score;
-      if (throttle.offer(score, performance.now())) sendLive(score);
+      myArcade.current = arcade;
+      if (throttle.offer(liveKey(score, arcade), performance.now())) sendLive(score, arcade);
     },
     [throttle, sendLive],
   );
@@ -150,14 +153,15 @@ function RoundLive({ state, room, me, muted, setMuted, round }: RoundProps & { r
     if (!playing) return;
     const t = setInterval(() => {
       const s = myScore.current;
-      if (s !== null && throttle.offer(s, performance.now())) sendLive(s);
+      if (s !== null && throttle.offer(liveKey(s, myArcade.current), performance.now())) sendLive(s, myArcade.current);
     }, liveIntervalMs(round.roster.length));
     return () => clearInterval(t);
   }, [playing, throttle, sendLive, round.roster.length]);
   const onEnd = useCallback(
     (status: ArenaEnd) => {
       // the run's last live score goes once at its end (the frame loop gave it just before)
-      if (status === 'submitted' && myScore.current !== null && throttle.last(myScore.current)) sendLive(myScore.current);
+      const s = myScore.current;
+      if (status === 'submitted' && s !== null && throttle.last(liveKey(s, myArcade.current))) sendLive(s, myArcade.current);
       setEnded(status);
     },
     [throttle, sendLive],
@@ -165,20 +169,35 @@ function RoundLive({ state, room, me, muted, setMuted, round }: RoundProps & { r
 
   // What the live views read on their own timers, through a ref: their callbacks stay the same for the round,
   // so a live message re-renders neither the arena (memo) nor the standings list (memo).
-  const src = useRef({ round, members: state.members, live: room.live, online: room.online, liveOff: room.liveOff });
+  const src = useRef({ round, members: state.members, live: room.live, liveArcade: room.liveArcade, online: room.online, liveOff: room.liveOff });
   useEffect(() => {
-    src.current = { round, members: state.members, live: room.live, online: room.online, liveOff: room.liveOff };
+    src.current = { round, members: state.members, live: room.live, liveArcade: room.liveArcade, online: room.online, liveOff: room.liveOff };
   });
   const read = useCallback(() => {
     const s = src.current;
     return liveRows(s.round, s.members, s.live, me, myScore.current, s.online);
   }, [me]);
   const liveNow = useCallback(() => ({ rows: read(), liveOff: src.current.liveOff }), [read]);
+  // the arcade link's targeting reads the others' scores, hp and ko (src.current has them)
+  const arcadeLive = useCallback(() => src.current, []);
   const drill = round.config.drill;
 
   if (playing) {
     return (
-      <RoomArena code={state.code} roomId={state.id} round={round} me={me} clock={room.clock} onLive={onLive} onEnd={onEnd} roundDone={roundDone} refresh={refresh} live={liveNow} />
+      <RoomArena
+        code={state.code}
+        roomId={state.id}
+        round={round}
+        me={me}
+        clock={room.clock}
+        onLive={onLive}
+        onEnd={onEnd}
+        roundDone={roundDone}
+        refresh={refresh}
+        live={liveNow}
+        arcadeLive={arcadeLive}
+        onAttack={room.onAttack}
+      />
     );
   }
   const tag = !onRoster || room.forfeited === round.round ? 'watching' : ended === 'dnf' || ended === 'void' ? ended : null;

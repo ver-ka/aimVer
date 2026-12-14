@@ -99,6 +99,7 @@ function setup(answers: RoomStateRes[] | (() => RoomStateRes), locks: StubLocks 
     }),
   };
   const views: RoomView[] = [];
+  const attacked = vi.fn();
   const ctl = new RoomController({
     backend: backend as unknown as Backend,
     code: 'K7QX',
@@ -115,9 +116,10 @@ function setup(answers: RoomStateRes[] | (() => RoomStateRes), locks: StubLocks 
     setTimeout: (f, ms) => setTimeout(f, ms),
     clearTimeout: (t) => clearTimeout(t),
     emit: (v) => views.push(v),
+    attacked,
   });
   const view = () => views.at(-1)!;
-  return { ctl, backend, buses, store, listeners, docListeners, doc, view, locks };
+  return { ctl, backend, buses, store, listeners, docListeners, doc, view, locks, attacked };
 }
 
 const flush = () => vi.advanceTimersByTimeAsync(0);
@@ -764,6 +766,71 @@ describe('RoomController', () => {
       await vi.advanceTimersByTimeAsync(60000);
       expect(t.backend.roomState).toHaveBeenCalledTimes(1);
       t.ctl.stop();
+    });
+
+    it('arcade live messages keep hp and ko per player; an unchanged one emits nothing; a new round starts empty', async () => {
+      const t = setup([inState(openRound(1, [ME, 'b', 'c']))]);
+      t.backend.roomState.mockResolvedValueOnce(inState());
+      t.ctl.start();
+      await flush();
+      t.buses[0].h!.nudge();
+      await flush();
+      const h = t.buses[0].h!;
+      expect(t.view().liveArcade.size).toBe(0);
+      h.live({ uid: 'b', round: 1, score: 300, hp: 80, ko: false });
+      h.live({ uid: 'c', round: 1, score: 100 }); // a classic-shaped message: no arcade entry
+      expect([...t.view().liveArcade]).toEqual([['b', { hp: 80, ko: false }]]);
+      expect([...t.view().live]).toEqual([
+        ['b', 300],
+        ['c', 100],
+      ]);
+      // the same score with new hp is a change; the same everything is not
+      h.live({ uid: 'b', round: 1, score: 300, hp: 60, ko: false });
+      expect(t.view().liveArcade.get('b')).toEqual({ hp: 60, ko: false });
+      const n = t.view();
+      h.live({ uid: 'b', round: 1, score: 300, hp: 60, ko: false });
+      expect(t.view()).toBe(n);
+      // a bad field is dropped and the last good one kept
+      h.live({ uid: 'b', round: 1, score: 300, hp: NaN, ko: true });
+      expect(t.view().liveArcade.get('b')).toEqual({ hp: 60, ko: true });
+      h.live({ uid: 'b', round: 1, score: 300, hp: 500, ko: 'yes' });
+      expect(t.view().liveArcade.get('b')).toEqual({ hp: 100, ko: true });
+      // my own echo and strangers are not kept
+      h.live({ uid: ME, round: 1, score: 1, hp: 1, ko: true });
+      h.live({ uid: 'x', round: 1, score: 1, hp: 1, ko: true });
+      expect([...t.view().liveArcade.keys()]).toEqual(['b']);
+      // sendLive carries hp and ko when given, and only then
+      t.ctl.sendLive(120, { hp: 55, ko: false });
+      t.ctl.sendLive(130, { ko: true });
+      t.ctl.sendLive(140);
+      expect(t.buses[0].sent).toEqual([
+        ['live', { uid: ME, round: 1, score: 120, hp: 55, ko: false }],
+        ['live', { uid: ME, round: 1, score: 130, ko: true }],
+        ['live', { uid: ME, round: 1, score: 140 }],
+      ]);
+      // the next round starts with none
+      t.backend.roomState.mockResolvedValueOnce(inState(openRound(2, [ME, 'b', 'c'])));
+      t.ctl.refresh();
+      await flush();
+      expect(t.view().liveArcade.size).toBe(0);
+      expect(t.view().live.size).toBe(0);
+      t.ctl.stop();
+    });
+
+    it('an attack ping aimed at me wakes the arcade link; one aimed at another does not', async () => {
+      const t = setup([inState(openRound(1))]);
+      t.ctl.start();
+      await flush();
+      const h = t.buses[0].h!;
+      h.attack({ to: 'b', from: ME, seq: 1 });
+      expect(t.attacked).not.toHaveBeenCalled();
+      h.attack({ to: ME, from: 'b', seq: 1 });
+      h.attack({ to: ME, from: 'b', seq: 2 });
+      expect(t.attacked).toHaveBeenCalledTimes(2);
+      // a closed bus's handler is dropped
+      t.ctl.stop();
+      h.attack({ to: ME, from: 'b', seq: 3 });
+      expect(t.attacked).toHaveBeenCalledTimes(2);
     });
 
     it('an unchanged live score emits nothing; presence counts current members only', async () => {

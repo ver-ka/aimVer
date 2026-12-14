@@ -1,6 +1,6 @@
 import { describe, expect, it } from 'vitest';
 import { REACT_GAP_MS } from './constants';
-import { coalesce, liveAccepted, liveIntervalMs, LiveThrottle, ReactGate, reactAccepted, REACTIONS } from './live';
+import { coalesce, liveAccepted, liveIntervalMs, liveKey, LiveThrottle, ReactGate, reactAccepted, REACTIONS } from './live';
 
 describe('liveIntervalMs', () => {
   it('scales with the roster', () => {
@@ -32,6 +32,23 @@ describe('LiveThrottle', () => {
     expect(u.offer(10, 0)).toBe(true);
     expect(u.last(10)).toBe(false);
   });
+
+  it('throttles any key: an arcade message whose hp changed with the same score is a change', () => {
+    const t = new LiveThrottle<number | string>(1000);
+    expect(t.offer('10|100|0', 0)).toBe(true);
+    expect(t.offer('10|100|0', 1500)).toBe(false);
+    expect(t.offer('10|95|0', 1500)).toBe(true);
+    expect(t.offer('10|0|1', 1600)).toBe(false);
+    expect(t.last('10|0|1')).toBe(true);
+  });
+
+  it('liveKey: the score alone for a classic message; score, hp and ko for an arcade one', () => {
+    expect(liveKey(12)).toBe(12);
+    expect(liveKey(12, { hp: 40, ko: false })).toBe('12|40|0');
+    expect(liveKey(12, { hp: 0, ko: true })).toBe('12|0|1');
+    expect(liveKey(12, { ko: false })).toBe('12||0');
+    expect(liveKey(12, { hp: 40, ko: false })).not.toBe(liveKey(12, { hp: 39, ko: false }));
+  });
 });
 
 describe('liveAccepted', () => {
@@ -43,6 +60,32 @@ describe('liveAccepted', () => {
     expect(liveAccepted({ uid: 'a', round: 2, score: 1e300 }, round)).toEqual({ uid: 'a', round: 2, score: 1e7 });
     expect(liveAccepted({ uid: 'a', round: 2, score: -5 }, round)).toEqual({ uid: 'a', round: 2, score: 0 });
     expect(liveAccepted({ uid: 'a', round: 2, score: 12.5 }, round)).toEqual({ uid: 'a', round: 2, score: 12.5 });
+  });
+
+  it('liveAccepted keeps hp 0..100 and ko, drops bad ones, and stays valid without them', () => {
+    const base = { uid: 'a', round: 2, score: 10 };
+    expect(liveAccepted({ ...base, hp: 64.5, ko: false }, round)).toEqual({ ...base, hp: 64.5, ko: false });
+    expect(liveAccepted({ ...base, hp: 0, ko: true }, round)).toEqual({ ...base, hp: 0, ko: true });
+    // held to 0..100
+    expect(liveAccepted({ ...base, hp: 250 }, round)).toEqual({ ...base, hp: 100 });
+    expect(liveAccepted({ ...base, hp: -3 }, round)).toEqual({ ...base, hp: 0 });
+    // a bad field is dropped; the message stays
+    for (const hp of [NaN, Infinity, -Infinity, '50', null, true, {}]) {
+      const m = liveAccepted({ ...base, hp, ko: true }, round);
+      expect(m).toEqual({ ...base, ko: true });
+      expect(m).not.toHaveProperty('hp');
+    }
+    for (const ko of ['true', 1, 0, null, {}]) {
+      const m = liveAccepted({ ...base, hp: 20, ko }, round);
+      expect(m).toEqual({ ...base, hp: 20 });
+      expect(m).not.toHaveProperty('ko');
+    }
+    // without them: as before, no extra keys
+    const plain = liveAccepted(base, round);
+    expect(plain).toEqual(base);
+    expect(Object.keys(plain!).sort()).toEqual(['round', 'score', 'uid']);
+    // a bad score still drops the whole message
+    expect(liveAccepted({ ...base, score: NaN, hp: 50, ko: false }, round)).toBeNull();
   });
 
   it('drops a uid off the roster, an old round, NaN and a string score', () => {
