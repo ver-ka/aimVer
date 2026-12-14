@@ -112,7 +112,7 @@ function rgbOf(hex: string): string {
 }
 
 for (const t of [
-  { theme: 'moss', mode: 'dark' },
+  { theme: 'tokyo night', mode: 'dark' },
   { theme: 'paper', mode: 'light' },
 ] as const) {
   test(`the result screen wears the theme: ${t.theme}`, async ({ page }) => {

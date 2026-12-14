@@ -233,8 +233,8 @@ html[data-session] .wk-slot:empty { height: 85px; margin: 0 0 16px; background: 
 .btn { font: inherit; background: transparent; color: var(--fg); border: 1px solid var(--line); border-radius: 6px; padding: 5px 12px; cursor: pointer; }
 .btn:hover { border-color: var(--dim); color: var(--hi); }
 /* a page's one primary action: filled --accent, the page's --bg as ink (>= 4.5 in every theme, tested), no edge */
-.btn.primary { background: var(--accent); color: var(--bg); border-color: var(--accent); }
-.btn.primary:enabled:hover { background: color-mix(in srgb, var(--accent) 86%, var(--hi)); border-color: transparent; color: var(--bg); }
+.btn.primary { background: var(--accent-fill); color: var(--on-accent); border-color: var(--accent-fill); }
+.btn.primary:enabled:hover { background: color-mix(in srgb, var(--accent-fill) 86%, var(--hi)); border-color: transparent; color: var(--on-accent); }
 .btn > svg { vertical-align: -2px; margin-right: 6px; }
 /* a disabled primary is outlined, not filled (this rule outranks .btn:disabled's order, so it is explicit) */
 .btn.primary:disabled { background: transparent; color: var(--dim); border-color: var(--line); cursor: default; opacity: 0.5; }
@@ -321,8 +321,8 @@ html[data-session] .wk-slot:empty { height: 85px; margin: 0 0 16px; background: 
 /* a switch: the part's checkbox, drawn as a track and a knob */
 .field input[type='checkbox'][role='switch'] { appearance: none; -webkit-appearance: none; position: relative; width: 36px; height: 20px; margin: 0; border-radius: 10px; background: var(--bg3); border: 1px solid var(--edge); cursor: pointer; justify-self: end; transition: background 0.15s; }
 .field input[type='checkbox'][role='switch']::after { content: ''; position: absolute; top: 2px; left: 2px; width: 14px; height: 14px; border-radius: 50%; background: var(--dim); transition: transform 0.15s, background 0.15s; }
-.field input[type='checkbox'][role='switch']:checked { background: var(--accent); border-color: var(--accent); }
-.field input[type='checkbox'][role='switch']:checked::after { transform: translateX(16px); background: var(--bg); }
+.field input[type='checkbox'][role='switch']:checked { background: var(--accent-fill); border-color: var(--accent-fill); }
+.field input[type='checkbox'][role='switch']:checked::after { transform: translateX(16px); background: var(--on-accent); }
 
 @media (max-width: 820px) {
   .modes { grid-template-columns: repeat(2, minmax(0, 1fr)); gap: 10px; }
@@ -1456,7 +1456,7 @@ td.lb-date { color: var(--fg); }
 .rm-who { display: flex; align-items: center; gap: 6px; min-width: 0; }
 .rm-handle { overflow: hidden; text-overflow: ellipsis; white-space: nowrap; color: var(--hi); }
 .rm-crown { display: inline-grid; color: var(--yellow); }
-.rm-bubble { padding: 1px 8px; color: var(--bg); background: var(--accent); border-radius: 10px; font-size: 13px; white-space: nowrap; }
+.rm-bubble { padding: 1px 8px; color: var(--on-accent); background: var(--accent-fill); border-radius: 10px; font-size: 13px; white-space: nowrap; }
 .rm-state { color: var(--dim); font-size: 13px; white-space: nowrap; }
 .rm-state.ready { color: var(--green); }
 .rm-acts { display: flex; justify-content: flex-end; align-items: center; gap: 12px; }
@@ -1653,7 +1653,7 @@ td.lb-date { color: var(--fg); }
 .fb-row:hover { background: var(--bg3); }
 .fb-row[aria-pressed='true'] { background: var(--bg3); box-shadow: inset 0 0 0 1px var(--accent); }
 .fb-mark { width: 10px; height: 10px; border-radius: 50%; box-shadow: inset 0 0 0 1.5px var(--edge); }
-.fb-row[aria-pressed='true'] .fb-mark { background: var(--accent); box-shadow: none; }
+.fb-row[aria-pressed='true'] .fb-mark { background: var(--accent-fill); box-shadow: none; }
 .fb-name { color: var(--hi); font-weight: 500; }
 .fb-row[aria-pressed='true'] .fb-name { color: var(--accent); }
 .fb-note { color: var(--dim); font-size: 14px; }

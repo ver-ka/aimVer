@@ -199,11 +199,11 @@ test('the theme pickers: a dark pick on dark, a light pick on light, kept per br
   await page.goto('/settings?tab=display');
   const html = page.locator('html');
   const stored = (key: string) => page.evaluate((k) => localStorage.getItem(k), key);
-  const ember = page.getByTestId('display-dark-theme-ember');
-  await ember.click();
-  await expect(html).toHaveAttribute('data-theme', 'ember');
-  expect(await stored(DARK_THEME_KEY)).toBe('ember');
-  await expect(ember.getByRole('radio')).toBeChecked();
+  const dracula = page.getByTestId('display-dark-theme-dracula');
+  await dracula.click();
+  await expect(html).toHaveAttribute('data-theme', 'dracula');
+  expect(await stored(DARK_THEME_KEY)).toBe('dracula');
+  await expect(dracula.getByRole('radio')).toBeChecked();
   // the navbar's toggle to light: frost, the light default, has no mark
   const toggle = page.locator('nav.nav').getByRole('button', { name: 'light mode', exact: true });
   await toggle.click();
@@ -216,13 +216,13 @@ test('the theme pickers: a dark pick on dark, a light pick on light, kept per br
   await expect(page.getByTestId('display-light-theme-paper').getByRole('radio')).toBeChecked();
   // back to dark: the dark pick
   await toggle.click();
-  await expect(html).toHaveAttribute('data-theme', 'ember');
+  await expect(html).toHaveAttribute('data-theme', 'dracula');
   await page.getByTestId('display-dark-theme-ice').click();
   await expect(html).not.toHaveAttribute('data-theme');
   expect(await stored(DARK_THEME_KEY)).toBeNull();
   // the picks are this browser's, not the account's
   const synced = (await stored(SETTINGS_KEY)) ?? '';
-  expect(synced).not.toContain('ember');
+  expect(synced).not.toContain('dracula');
   expect(synced).not.toContain('paper');
 });
 
@@ -253,8 +253,8 @@ test('each option names its theme with six swatches, in the selected-state vocab
   expect(await css('display-dark-theme-ice', 'background-color')).toBe(await paletteColour(page, '--bg3'));
   expect(await css('display-dark-theme-ice', 'border-top-color')).toBe(await paletteColour(page, '--blue'));
   await expect(page.getByTestId('display-dark-theme-ice').locator('.opt-check')).toBeVisible();
-  await expect(page.getByTestId('display-dark-theme-ember').locator('.opt-check')).toBeHidden();
-  expect(await css('display-dark-theme-ember', 'border-top-color')).toBe(await paletteColour(page, '--edge'));
+  await expect(page.getByTestId('display-dark-theme-dracula').locator('.opt-check')).toBeHidden();
+  expect(await css('display-dark-theme-dracula', 'border-top-color')).toBe(await paletteColour(page, '--edge'));
   await expect(page.getByTestId('display-light-theme-frost').locator('.opt-check')).toBeVisible();
   await noSentences(page, 'display-panel', [], STRICT);
 });
@@ -279,8 +279,8 @@ test('a mouse resting on a theme shows it on the page; leaving the list puts the
   await expect(html).not.toHaveAttribute('data-theme');
   // the footer's theme panel
   await page.getByTestId('footer-theme').click();
-  await page.getByTestId('theme-pop-ember').hover();
-  await expect(html).toHaveAttribute('data-theme', 'ember');
+  await page.getByTestId('theme-pop-dracula').hover();
+  await expect(html).toHaveAttribute('data-theme', 'dracula');
   await page.getByTestId('theme-pop-paper').hover();
   await expect(html).toHaveAttribute('data-theme', 'paper');
   await expect(html).toHaveAttribute('data-mode', 'light');
@@ -292,18 +292,18 @@ test('a mouse resting on a theme shows it on the page; leaving the list puts the
   await expect(html).not.toHaveAttribute('data-mode');
   await expect(page.getByTestId('footer-theme')).toHaveText('aimVer dark');
   // a pick while previewing sticks once the pointer leaves
-  await page.getByTestId('theme-pop-moss').hover();
-  await page.getByTestId('theme-pop-moss').click();
+  await page.getByTestId('theme-pop-tokyo night').hover();
+  await page.getByTestId('theme-pop-tokyo night').click();
   await page.mouse.move(700, 120);
-  await expect(html).toHaveAttribute('data-theme', 'moss');
+  await expect(html).toHaveAttribute('data-theme', 'tokyo night');
   // the settings picker previews too, and a preview stores nothing
   await page.goto('/settings?tab=display');
   await page.getByTestId('display-light-theme-mint').hover();
   await expect(html).toHaveAttribute('data-theme', 'mint');
   await page.mouse.move(5, 5);
-  await expect(html).toHaveAttribute('data-theme', 'moss');
+  await expect(html).toHaveAttribute('data-theme', 'tokyo night');
   await page.reload();
-  await expect(html).toHaveAttribute('data-theme', 'moss');
+  await expect(html).toHaveAttribute('data-theme', 'tokyo night');
 });
 
 /** Stores this browser's performance settings over the defaults, from a page already on the site. */
@@ -565,5 +565,5 @@ test('the map theme options and the theme pickers use the new names', async ({ p
   await expect(page.getByRole('group', { name: 'mode', exact: true }).getByRole('button')).toHaveText(['system', 'dark', 'light']);
   await expect(page.getByTestId('display-dark-theme-ice')).toContainText('aimVer dark');
   await expect(page.getByTestId('display-light-theme-frost')).toContainText('aimVer light');
-  await expect(page.getByTestId('display-dark-theme-ember')).toContainText('ember');
+  await expect(page.getByTestId('display-dark-theme-dracula')).toContainText('dracula');
 });

@@ -43,17 +43,17 @@ test('the footer palette button shows the theme and picks one', async ({ page })
   await expect(panel(page).locator('[aria-pressed="true"]')).toHaveCount(1);
   await expect(page.getByTestId('theme-pop-ice')).toHaveAttribute('aria-pressed', 'true');
   await expect(page.getByTestId('theme-pop-ice').locator('.opt-check')).toBeVisible();
-  await expect(page.getByTestId('theme-pop-ember').locator('.opt-check')).toBeHidden();
+  await expect(page.getByTestId('theme-pop-catppuccin').locator('.opt-check')).toBeHidden();
 
   // a dark theme: shown at once, the mode dark, the panel still open
-  await page.getByTestId('theme-pop-ember').click();
-  await expect(html).toHaveAttribute('data-theme', 'ember');
+  await page.getByTestId('theme-pop-catppuccin').click();
+  await expect(html).toHaveAttribute('data-theme', 'catppuccin');
   await expect(html).not.toHaveAttribute('data-mode');
   expect(await stored(page, MODE_KEY)).toBe('dark');
-  expect(await stored(page, DARK_THEME_KEY)).toBe('ember');
-  await expect(btn).toHaveText('ember');
+  expect(await stored(page, DARK_THEME_KEY)).toBe('catppuccin');
+  await expect(btn).toHaveText('catppuccin');
   await expect(panel(page)).toBeVisible();
-  await expect(page.getByTestId('theme-pop-ember')).toHaveAttribute('aria-pressed', 'true');
+  await expect(page.getByTestId('theme-pop-catppuccin')).toHaveAttribute('aria-pressed', 'true');
   await expect(page.getByTestId('theme-pop-ice')).toHaveAttribute('aria-pressed', 'false');
 
   // a light theme from a dark page: the mode goes light with it
@@ -110,12 +110,12 @@ test('the palette button works by keyboard', async ({ page }) => {
   await page.keyboard.press('Tab');
   await expect(page.getByTestId('theme-pop-ice')).toBeFocused();
   await page.keyboard.press('Tab');
-  await expect(page.getByTestId('theme-pop-ember')).toBeFocused();
+  await expect(page.getByTestId('theme-pop-catppuccin')).toBeFocused();
   await page.keyboard.press('Space');
-  await expect(page.locator('html')).toHaveAttribute('data-theme', 'ember');
+  await expect(page.locator('html')).toHaveAttribute('data-theme', 'catppuccin');
   await page.keyboard.press('Tab');
   await page.keyboard.press('Enter');
-  await expect(page.locator('html')).toHaveAttribute('data-theme', 'moss');
+  await expect(page.locator('html')).toHaveAttribute('data-theme', 'tokyo night');
   await expect(panel(page)).toBeVisible();
   await page.keyboard.press('Escape');
   await expect(panel(page)).toHaveCount(0);
@@ -144,7 +144,7 @@ test('the footer and the open panel are labels only', async ({ page }) => {
 
 test('at 360 the button and the links do not overlap, and the open panel stays on the screen', async ({ page }) => {
   await page.setViewportSize({ width: 360, height: 740 });
-  for (const t of ['ice', 'frost', 'graphite'] as const) {
+  for (const t of ['ice', 'frost', 'nord'] as const) {
     await page.goto('/');
     await button(page).click();
     await page.getByTestId(`theme-pop-${t}`).click();

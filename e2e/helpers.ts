@@ -272,32 +272,38 @@ export function declaredToken(theme: Theme, token: `--${string}`): string {
  */
 export const ACCENT_TOKEN: Record<Theme, `--${string}`> = {
   ice: '--blue',
-  ember: '--orange',
-  moss: '--green',
-  dusk: '--purple',
-  graphite: '--yellow',
+  catppuccin: '--orange',
+  'tokyo night': '--blue',
+  dracula: '--purple',
+  nord: '--cyan',
+  gruvbox: '--yellow',
   'pink noir': '--blue',
+  'noir rose': '--blue',
   nebula: '--cyan',
   frost: '--blue',
   paper: '--red',
   mint: '--green',
-  'pink berry': '--blue',
+  'pink latte': '--blue',
+  'white dragon': '--blue',
   sand: '--orange',
 };
 
 /** The token each theme's second colour is (globals.css --tool), the tools cards'. */
 export const TOOL_TOKEN: Record<Theme, `--${string}`> = {
   ice: '--purple',
-  ember: '--cyan',
-  moss: '--yellow',
-  dusk: '--red',
-  graphite: '--blue',
+  catppuccin: '--purple',
+  'tokyo night': '--purple',
+  dracula: '--green',
+  nord: '--yellow',
+  gruvbox: '--green',
   'pink noir': '--cyan',
+  'noir rose': '--silver',
   nebula: '--purple',
   frost: '--purple',
   paper: '--blue',
   mint: '--purple',
-  'pink berry': '--green',
+  'pink latte': '--purple',
+  'white dragon': '--silver',
   sand: '--blue',
 };
 

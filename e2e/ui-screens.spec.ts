@@ -463,7 +463,7 @@ test('profile with seasons', async ({ page }) => {
 test('settings display with the pickers', async ({ page }) => {
   await page.goto('/settings?tab=display');
   await expect(page.getByTestId('display-dark-theme-ice')).toBeVisible();
-  await page.getByTestId('display-dark-theme-ember').click();
+  await page.getByTestId('display-dark-theme-catppuccin').click();
   await page.getByTestId('display-light-theme-paper').click();
   await shoot(page, 'settings-display-pickers');
 });
@@ -482,8 +482,8 @@ test('home at 1024', async ({ page }) => {
   }
 });
 
-/** Home and past seasons in ember (dark) and paper (light), the palette button closed and open, at both widths: `<SCREENS>/themes/<page>-<theme>-<width>[-palette].png`. */
-for (const t of THEMES.filter((x) => x.theme === 'ember' || x.theme === 'paper')) {
+/** Home and past seasons in catppuccin (dark) and paper (light), the palette button closed and open, at both widths: `<SCREENS>/themes/<page>-<theme>-<width>[-palette].png`. */
+for (const t of THEMES.filter((x) => x.theme === 'catppuccin' || x.theme === 'paper')) {
   for (const [name, url] of [['home', '/'], ['seasons', '/leaderboards/seasons']] as const) {
     test(`${name} in ${t.theme}`, async ({ page }) => {
       fs.mkdirSync(path.join(DIR!, 'themes'), { recursive: true });

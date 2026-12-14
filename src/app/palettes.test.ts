@@ -44,6 +44,20 @@ const accentTokenOf = (theme: Theme) => tokenOf(theme, '--accent');
 /** A theme's --accent, as the colour its token is in the theme's block. */
 const accentOf = (theme: Theme) => blockOf(theme).props[accentTokenOf(theme)];
 
+/**
+ * A theme's filled-control colour and the text on it: the --accent-fill and --on-accent its accent rule
+ * sets, else the root's (the accent and the page's --bg).
+ */
+function fillProp(theme: Theme, prop: '--accent-fill' | '--on-accent'): string {
+  const own = blocks.filter((b) => prop in b.props && b.selectors.includes(`[data-theme='${theme}']`)).at(-1);
+  if (own !== undefined) return own.props[prop];
+  const root = blocks.filter((b) => prop in b.props && b.selectors.includes(':root')).at(-1);
+  expect(root?.props[prop]).toBe(prop === '--accent-fill' ? 'var(--accent)' : 'var(--bg)');
+  return prop === '--accent-fill' ? accentOf(theme) : blockOf(theme).props['--bg'];
+}
+const fillOf = (theme: Theme) => fillProp(theme, '--accent-fill');
+const onAccentOf = (theme: Theme) => fillProp(theme, '--on-accent');
+
 const ratio = (a: string, b: string) => {
   const [hi, lo] = [relativeLuminance(a), relativeLuminance(b)].sort((x, y) => y - x);
   return (hi + 0.05) / (lo + 0.05);
@@ -109,16 +123,19 @@ describe('the accent', () => {
   it("each theme's two colours are its own tokens: the accent it is known by, and the tools' second colour", () => {
     expect(Object.fromEntries(THEMES.map((t) => [t, [accentTokenOf(t), tokenOf(t, '--tool')]]))).toEqual({
       ice: ['--blue', '--purple'],
-      ember: ['--orange', '--cyan'],
-      moss: ['--green', '--yellow'],
-      dusk: ['--purple', '--red'],
-      graphite: ['--yellow', '--blue'],
+      catppuccin: ['--orange', '--purple'],
+      'tokyo night': ['--blue', '--purple'],
+      dracula: ['--purple', '--green'],
+      nord: ['--cyan', '--yellow'],
+      gruvbox: ['--yellow', '--green'],
       'pink noir': ['--blue', '--cyan'],
+      'noir rose': ['--blue', '--silver'],
       nebula: ['--cyan', '--purple'],
       frost: ['--blue', '--purple'],
       paper: ['--red', '--blue'],
       mint: ['--green', '--purple'],
-      'pink berry': ['--blue', '--green'],
+      'pink latte': ['--blue', '--purple'],
+      'white dragon': ['--blue', '--silver'],
       sand: ['--orange', '--blue'],
     });
   });
@@ -146,10 +163,10 @@ describe('the accent', () => {
 });
 
 describe('buttons', () => {
-  it('primary buttons read in every theme: --bg on --accent is at least 4.5', () => {
+  it('primary buttons read in every theme: --on-accent on --accent-fill is at least 4.5', () => {
     const low: string[] = [];
     for (const theme of THEMES) {
-      const r = ratio(blockOf(theme).props['--bg'], accentOf(theme));
+      const r = ratio(onAccentOf(theme), fillOf(theme));
       if (r < 4.5) low.push(`${theme}: ${r.toFixed(2)}`);
     }
     expect(low).toEqual([]);

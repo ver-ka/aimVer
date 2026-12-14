@@ -32,88 +32,130 @@
  * layout's inline script (mode.ts). Same specificity as :root and later, so each wins over ice. Each holds
  * the rule ice's comment sets out.
  */
-/* Ember: warm brown, with orange accents. */
-[data-theme='ember'] {
+/* Catppuccin: the Mocha slate-navy, with its peach as the accent and its mauve for the tools. */
+[data-theme='catppuccin'] {
   color-scheme: dark;
-  --bg: #251e1a;
-  --bg2: #1e1815;
-  --bg3: #2e2621;
-  --line: #4b3d33;
-  --edge: #8a7462;
-  --fg: #d2c0ad;
-  --dim: #ab9581;
-  --hi: #fbefe2;
-  --silver: #d0ccc8;
-  --red: #f0806e;
-  --green: #a9c47c;
-  --yellow: #f0c36b;
-  --blue: #7fb8e6;
-  --purple: #cf8fd8;
-  --cyan: #6fc2bb;
-  --orange: #f59a55;
+  --bg: #1e1e2e;
+  --bg2: #181825;
+  --bg3: #26263a;
+  --line: #45475a;
+  --edge: #7f849c;
+  --fg: #cdd6f4;
+  --dim: #a6adc8;
+  --hi: #f5f7ff;
+  --silver: #bac2de;
+  --red: #f38ba8;
+  --green: #a6e3a1;
+  --yellow: #f9e2af;
+  --blue: #89b4fa;
+  --purple: #cba6f7;
+  --cyan: #94e2d5;
+  --orange: #fab387;
 }
 
-/* Moss: deep green. */
-[data-theme='moss'] {
+/* Tokyo Night: midnight indigo, with its electric blue and its violet. */
+[data-theme='tokyo night'] {
   color-scheme: dark;
-  --bg: #18231e;
-  --bg2: #121c17;
-  --bg3: #1f2c26;
-  --line: #33493e;
-  --edge: #688a78;
-  --fg: #b5cabc;
-  --dim: #8fa999;
-  --hi: #e7f4ea;
-  --silver: #cfd5da;
-  --red: #ec7f78;
-  --green: #8fd18a;
-  --yellow: #e6c879;
-  --blue: #6cc0ea;
-  --purple: #c690dc;
-  --cyan: #5cc8bd;
-  --orange: #e39d63;
+  --bg: #1a1b26;
+  --bg2: #16161e;
+  --bg3: #222436;
+  --line: #2f334d;
+  --edge: #646d9b;
+  --fg: #c0caf5;
+  --dim: #9aa5ce;
+  --hi: #eef1ff;
+  --silver: #cfd6ee;
+  --red: #f7768e;
+  --green: #9ece6a;
+  --yellow: #e0af68;
+  --blue: #7aa2f7;
+  --purple: #bb9af7;
+  --cyan: #7dcfff;
+  --orange: #ff9e64;
 }
 
-/* Dusk: violet. */
-[data-theme='dusk'] {
+/* Dracula: charcoal purple, with its purple and its neon green. */
+[data-theme='dracula'] {
   color-scheme: dark;
-  --bg: #201b2e;
-  --bg2: #1a1626;
-  --bg3: #29233a;
-  --line: #41385a;
-  --edge: #7e72a3;
-  --fg: #c6bce0;
-  --dim: #a297c2;
-  --hi: #f3eefd;
-  --silver: #d3d5df;
-  --red: #f07f8f;
-  --green: #a3d08a;
-  --yellow: #ecc77f;
-  --blue: #82b6ff;
-  --purple: #c99bff;
-  --cyan: #6ccbd8;
-  --orange: #eb9d70;
+  --bg: #282a36;
+  --bg2: #21222c;
+  --bg3: #303341;
+  --line: #44475a;
+  --edge: #7c80a0;
+  --fg: #e2e2dc;
+  --dim: #b0b4d0;
+  --hi: #f8f8f2;
+  --silver: #c9cbd6;
+  --red: #ff7979;
+  --green: #50fa7b;
+  --yellow: #f1fa8c;
+  --blue: #9aa9ff;
+  --purple: #bd93f9;
+  --cyan: #8be9fd;
+  --orange: #ffb86c;
 }
 
-/* Graphite: neutral grey. */
-[data-theme='graphite'] {
+/* Nord: calm arctic slate, with frost cyan and aurora yellow; its pale reds, blues and purples raised to read as text. */
+[data-theme='nord'] {
   color-scheme: dark;
-  --bg: #1f2022;
-  --bg2: #18191b;
-  --bg3: #28292c;
-  --line: #3c3e42;
-  --edge: #76797e;
-  --fg: #c1c3c7;
-  --dim: #9c9fa4;
-  --hi: #f3f4f6;
-  --silver: #d5d8de;
-  --red: #e8787a;
-  --green: #9cc681;
-  --yellow: #e4c47f;
-  --blue: #6db6f2;
-  --purple: #c28cda;
-  --cyan: #5fbac6;
-  --orange: #dc9c6a;
+  --bg: #2e3440;
+  --bg2: #272c36;
+  --bg3: #323845;
+  --line: #434c5e;
+  --edge: #7b88a1;
+  --fg: #d8dee9;
+  --dim: #b3bccc;
+  --hi: #eceff4;
+  --silver: #c8ced9;
+  --red: #dfa1aa;
+  --green: #a3be8c;
+  --yellow: #ebcb8b;
+  --blue: #a1b1d1;
+  --purple: #c3a9bc;
+  --cyan: #88c0d0;
+  --orange: #dea38c;
+}
+
+/* Gruvbox: retro warm brown-grey, with mustard and sage. */
+[data-theme='gruvbox'] {
+  color-scheme: dark;
+  --bg: #282828;
+  --bg2: #1d2021;
+  --bg3: #32302f;
+  --line: #504945;
+  --edge: #928374;
+  --fg: #ebdbb2;
+  --dim: #bdae93;
+  --hi: #fbf1c7;
+  --silver: #cfcac0;
+  --red: #fb816d;
+  --green: #b8bb26;
+  --yellow: #fabd2f;
+  --blue: #89ab9e;
+  --purple: #d890a5;
+  --cyan: #8ec07c;
+  --orange: #fe821f;
+}
+
+/* Noir rose: true black, with a hot pink accent and silver for the tools. */
+[data-theme='noir rose'] {
+  color-scheme: dark;
+  --bg: #0c0b0d;
+  --bg2: #070608;
+  --bg3: #17151a;
+  --line: #2e2a31;
+  --edge: #6e6672;
+  --fg: #e6dfe3;
+  --dim: #a99ea6;
+  --hi: #ffffff;
+  --silver: #cfd2d8;
+  --red: #ff6b6b;
+  --green: #8fe3a5;
+  --yellow: #f6d27a;
+  --blue: #ff6fb1;
+  --purple: #c79bf2;
+  --cyan: #6fd6d6;
+  --orange: #ffa06a;
 }
 
 /* Frost: the light mode, marked on <html> by the layout's inline script (mode.ts); and a picker's strip of frost. */
@@ -203,25 +245,46 @@
   --orange: #f7a66c;
 }
 
-/* Pink berry: cream with lighter blush cards and a raspberry accent. */
-[data-theme='pink berry'] {
+/* Pink latte: the owner's own palette: cream #f8f3ea, #ffdbd1 cards, #fa9ebc lines and buttons (plum text on them); pink text a deeper pink. */
+[data-theme='pink latte'] {
   color-scheme: light;
   --bg: #f8f3ea;
-  --bg2: #fbe4e2;
-  --bg3: #fffaf5;
-  --line: #f2b9c8;
+  --bg2: #ffdbd1;
+  --bg3: #fff8f3;
+  --line: #fa9ebc;
   --edge: #a8607b;
   --fg: #5a3443;
-  --dim: #74485a;
+  --dim: #6e4254;
   --hi: #2c111d;
   --silver: #5f5a66;
   --red: #a8342c;
   --green: #3d6a27;
   --yellow: #77590c;
-  --blue: #b0305f;
+  --blue: #b43068;
   --purple: #87398f;
   --cyan: #1d6569;
   --orange: #924914;
+}
+
+/* White dragon: bright white and icy blue, with sky-blue #5cc8fa buttons (navy text on them), a deep sky ink and silver for the tools. */
+[data-theme='white dragon'] {
+  color-scheme: light;
+  --bg: #f6fafd;
+  --bg2: #e6f1fa;
+  --bg3: #ffffff;
+  --line: #c4def2;
+  --edge: #698ead;
+  --fg: #2d4560;
+  --dim: #4b6580;
+  --hi: #0b1a2c;
+  --silver: #5b6675;
+  --red: #b4363f;
+  --green: #2f7340;
+  --yellow: #7d5f0f;
+  --blue: #0a6aa6;
+  --purple: #6a4fb5;
+  --cyan: #0b7285;
+  --orange: #9a5320;
 }
 
 /*
@@ -274,22 +337,24 @@
 /*
  * Each theme's two colours, both its own tokens. --accent is the colour the theme is known by: the drill
  * cards, the daily, the logo, the buttons, links, focus rings and picked states wear it. No two themes of
- * a side share one: the dark side is ice's blue, ember's orange, moss's green, dusk's purple, graphite's
- * yellow, pink noir's pink (its blue) and nebula's cyan; the light side frost's blue, paper's red, mint's
- * green, pink berry's raspberry (its blue) and sand's orange. --tool is the second, the tools cards',
- * set against the first: ice and frost purple, ember and pink noir cyan, moss yellow, dusk rose (its
- * red), graphite, paper and sand blue, nebula and mint purple, pink berry green.
+ * a side share one. --tool is the second, the tools cards', set against the first. --accent-fill is what a
+ * filled control (a primary button, a switch, a bubble) is painted, and --on-accent its text: the accent
+ * and the page's ground, except in pink latte and white dragon, whose fills are the light pink and sky blue
+ * the theme is made of, with dark text on them, and whose --accent is a deeper ink of the same hue.
  */
-:root, [data-theme] { --accent: var(--blue); --tool: var(--purple); }
-[data-theme='ember'] { --accent: var(--orange); --tool: var(--cyan); }
-[data-theme='moss'] { --accent: var(--green); --tool: var(--yellow); }
-[data-theme='dusk'] { --accent: var(--purple); --tool: var(--red); }
-[data-theme='graphite'] { --accent: var(--yellow); --tool: var(--blue); }
+:root, [data-theme] { --accent: var(--blue); --tool: var(--purple); --accent-fill: var(--accent); --on-accent: var(--bg); }
+[data-theme='catppuccin'] { --accent: var(--orange); --tool: var(--purple); }
+[data-theme='tokyo night'] { --tool: var(--purple); }
+[data-theme='dracula'] { --accent: var(--purple); --tool: var(--green); }
+[data-theme='nord'] { --accent: var(--cyan); --tool: var(--yellow); }
+[data-theme='gruvbox'] { --accent: var(--yellow); --tool: var(--green); }
 [data-theme='pink noir'] { --tool: var(--cyan); }
+[data-theme='noir rose'] { --tool: var(--silver); }
 [data-theme='nebula'] { --accent: var(--cyan); --tool: var(--purple); }
 [data-theme='paper'] { --accent: var(--red); --tool: var(--blue); }
 [data-theme='mint'] { --accent: var(--green); --tool: var(--purple); }
-[data-theme='pink berry'] { --tool: var(--green); }
+[data-theme='pink latte'] { --tool: var(--purple); --accent-fill: #fa9ebc; --on-accent: #3a1626; }
+[data-theme='white dragon'] { --tool: var(--silver); --accent-fill: #5cc8fa; --on-accent: #06243a; }
 [data-theme='sand'] { --accent: var(--orange); --tool: var(--blue); }
 
 /*

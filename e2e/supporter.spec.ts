@@ -487,8 +487,8 @@ test.describe('supporter themes', () => {
     expect(await stored(page, LIGHT_THEME_KEY)).toBeNull();
     await expect(page.getByTestId('display-light-theme-perk')).toHaveAttribute('href', '/supporter');
     // an open theme still picks, and clears the link
-    await option(page, 'dark', 'moss').click();
-    await expect(html(page)).toHaveAttribute('data-theme', 'moss');
+    await option(page, 'dark', 'nord').click();
+    await expect(html(page)).toHaveAttribute('data-theme', 'nord');
     await expect(page.getByTestId('display-dark-theme-perk')).toHaveCount(0);
     await noSentences(page, 'display-panel', [], STRICT);
 
@@ -498,10 +498,10 @@ test.describe('supporter themes', () => {
     // off the menu: no preview, and the page as it was
     await page.mouse.move(700, 120);
     await expect(html(page)).not.toHaveAttribute('data-mode');
-    await expect(html(page)).toHaveAttribute('data-theme', 'moss');
+    await expect(html(page)).toHaveAttribute('data-theme', 'nord');
     expect(await stored(page, MODE_KEY)).toBeNull();
     expect(await stored(page, LIGHT_THEME_KEY)).toBeNull();
-    await expect(page.getByTestId('theme-pop-moss')).toHaveAttribute('aria-pressed', 'true');
+    await expect(page.getByTestId('theme-pop-nord')).toHaveAttribute('aria-pressed', 'true');
     await expect(page.getByTestId('theme-pop-sand')).toHaveAttribute('aria-pressed', 'false');
     const popPerk = page.getByTestId('theme-pop-perk');
     await expect(popPerk).toHaveText('supporter perk');
@@ -534,8 +534,8 @@ test.describe('supporter themes', () => {
     await page.reload();
     await expect(html(page)).not.toHaveAttribute('data-theme');
     // an open theme replaces the kept pick
-    await option(page, 'dark', 'dusk').click();
-    await expect(html(page)).toHaveAttribute('data-theme', 'dusk');
+    await option(page, 'dark', 'gruvbox').click();
+    await expect(html(page)).toHaveAttribute('data-theme', 'gruvbox');
     await expect(page.getByTestId('display-dark-theme-note')).toHaveCount(0);
     await expect(page.getByTestId('display-dark-theme-perk')).toHaveCount(0);
   });

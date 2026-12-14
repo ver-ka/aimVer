@@ -159,7 +159,7 @@ test('the play stage wears the theme in light and dark mode, and has no toggle',
   // frost (the light mode), then a dark theme and another light one
   for (const t of [
     { theme: 'frost', mode: 'light' },
-    { theme: 'ember', mode: 'dark' },
+    { theme: 'catppuccin', mode: 'dark' },
     { theme: 'paper', mode: 'light' },
   ] as const) {
     await withTheme(page, t);
@@ -176,7 +176,7 @@ test('the play stage wears the theme in light and dark mode, and has no toggle',
 
 test('the pre-paint theme does not flash', async ({ context, request }) => {
   for (const [mode, key, theme] of [
-    ['dark', DARK_THEME_KEY, 'ember'],
+    ['dark', DARK_THEME_KEY, 'catppuccin'],
     ['light', LIGHT_THEME_KEY, 'mint'],
   ] as const) {
     const page = await context.newPage();
@@ -218,9 +218,9 @@ test("another tab's theme pick shows here", async ({ page, context }) => {
   // subscribed once hydrated: the toggle replaces its blank
   await expect(other.locator('nav.nav .modebtn')).toBeVisible();
   await page.goto('/settings?tab=display');
-  await page.getByTestId('display-dark-theme-moss').click();
-  await expect(page.locator('html')).toHaveAttribute('data-theme', 'moss');
-  await expect(other.locator('html')).toHaveAttribute('data-theme', 'moss');
+  await page.getByTestId('display-dark-theme-tokyo night').click();
+  await expect(page.locator('html')).toHaveAttribute('data-theme', 'tokyo night');
+  await expect(other.locator('html')).toHaveAttribute('data-theme', 'tokyo night');
   await other.close();
 });
 

@@ -48,19 +48,19 @@ describe('mode', () => {
 
 describe('themes', () => {
   it('parses the theme picks, unknown names as the defaults', () => {
-    expect(parseDarkTheme('ember')).toBe('ember');
+    expect(parseDarkTheme('dracula')).toBe('dracula');
     expect(parseDarkTheme('paper')).toBe('ice');
     expect(parseDarkTheme(null)).toBe('ice');
     expect(parseLightTheme('mint')).toBe('mint');
-    expect(parseLightTheme('ember')).toBe('frost');
+    expect(parseLightTheme('dracula')).toBe('frost');
   });
 
   it('shows the light pick on light and the dark pick on dark', () => {
-    expect(shownTheme(true, 'ember', 'paper', false)).toBe('paper');
-    expect(shownTheme(false, 'ember', 'paper', false)).toBe('ember');
+    expect(shownTheme(true, 'dracula', 'paper', false)).toBe('paper');
+    expect(shownTheme(false, 'dracula', 'paper', false)).toBe('dracula');
     expect(themeAttr('ice')).toBeNull();
     expect(themeAttr('frost')).toBeNull();
-    expect(themeAttr('moss')).toBe('moss');
+    expect(themeAttr('nord')).toBe('nord');
   });
 
   it('the supporter themes, nebula (dark) and sand (light), close each side', () => {
@@ -81,7 +81,7 @@ describe('themes', () => {
     expect(shownTheme(true, 'ice', 'sand', true)).toBe('sand');
     // the other side's supporter pick does not matter
     expect(shownTheme(true, 'nebula', 'paper', false)).toBe('paper');
-    expect(shownTheme(false, 'moss', 'sand', false)).toBe('moss');
+    expect(shownTheme(false, 'nord', 'sand', false)).toBe('nord');
   });
 
   /** Runs the pre-paint script over a stored mode and picks and the system's preference; answers the marks it leaves on <html>. */
@@ -98,10 +98,10 @@ describe('themes', () => {
   it.each([
     [NONE, NONE, NONE, false, NONE, NONE],
     ['light', NONE, 'paper', false, 'light', 'paper'],
-    ['dark', 'ember', 'paper', true, NONE, 'ember'],
-    [NONE, 'moss', 'mint', true, 'light', 'mint'],
-    [NONE, 'moss', 'mint', false, NONE, 'moss'],
-    ['light', 'ember', NONE, false, 'light', NONE],
+    ['dark', 'dracula', 'paper', true, NONE, 'dracula'],
+    [NONE, 'nord', 'mint', true, 'light', 'mint'],
+    [NONE, 'nord', 'mint', false, NONE, 'nord'],
+    ['light', 'dracula', NONE, false, 'light', NONE],
     ['dark', 'neon', NONE, false, NONE, NONE],
     ['dark', 'ice', NONE, false, NONE, NONE],
   ] as const)('the pre-paint script marks mode and theme: mode %s, dark %s, light %s, system light %s', (mode, dark, light, systemLight, wantMode, wantTheme) => {
@@ -122,7 +122,7 @@ describe('themes', () => {
     ['light', NONE, 'sand', '0', 'light', NONE],
     ['light', NONE, 'sand', 'yes', 'light', NONE],
     // the hint opens the supporter themes only: the others mark as before
-    ['dark', 'moss', NONE, '0', NONE, 'moss'],
+    ['dark', 'nord', NONE, '0', NONE, 'nord'],
     ['light', 'nebula', 'mint', '1', 'light', 'mint'],
   ] as const)('the pre-paint script marks a supporter theme only under the supporter hint: mode %s, dark %s, light %s, hint %s', (mode, dark, light, hint, wantMode, wantTheme) => {
     const stored: Record<string, string> = { [MODE_KEY]: mode };
@@ -238,9 +238,9 @@ describe('theme picks', () => {
     const t = stub();
     const seen = vi.fn();
     const off = m.subscribeMode(seen);
-    t.items.set(DARK_THEME_KEY, 'dusk');
+    t.items.set(DARK_THEME_KEY, 'gruvbox');
     t.storage(DARK_THEME_KEY);
-    expect(t.attrs.get('data-theme')).toBe('dusk');
+    expect(t.attrs.get('data-theme')).toBe('gruvbox');
     expect(seen).toHaveBeenCalledTimes(1);
     // another key's write is not the mode's
     t.storage('aimver.settings.v1');
@@ -250,11 +250,11 @@ describe('theme picks', () => {
 
   it('a cleared storage re-applies the defaults and notifies', async () => {
     const m = await fresh();
-    const t = stub({ [DARK_THEME_KEY]: 'moss' });
+    const t = stub({ [DARK_THEME_KEY]: 'nord' });
     const seen = vi.fn();
     const off = m.subscribeMode(seen);
     m.applyMode('system');
-    expect(t.attrs.get('data-theme')).toBe('moss');
+    expect(t.attrs.get('data-theme')).toBe('nord');
     t.items.clear();
     t.storage(null);
     expect(t.attrs.has('data-theme')).toBe(false);
@@ -267,10 +267,10 @@ describe('theme picks', () => {
     const t = stub();
     const seen = vi.fn();
     const off = m.subscribeMode(seen);
-    m.setDarkTheme('graphite');
-    expect(t.items.get(DARK_THEME_KEY)).toBe('graphite');
-    expect(t.attrs.get('data-theme')).toBe('graphite');
-    expect(m.readDarkTheme()).toBe('graphite');
+    m.setDarkTheme('catppuccin');
+    expect(t.items.get(DARK_THEME_KEY)).toBe('catppuccin');
+    expect(t.attrs.get('data-theme')).toBe('catppuccin');
+    expect(m.readDarkTheme()).toBe('catppuccin');
     m.setDarkTheme('ice');
     expect(t.items.has(DARK_THEME_KEY)).toBe(false);
     expect(t.attrs.has('data-theme')).toBe(false);
@@ -296,12 +296,12 @@ describe('theme picks', () => {
   it('a theme pick without storage applies for the page and does not throw', async () => {
     const m = await fresh();
     const t = stub({}, { refuse: true });
-    expect(() => m.setDarkTheme('ember')).not.toThrow();
-    expect(t.attrs.get('data-theme')).toBe('ember');
+    expect(() => m.setDarkTheme('dracula')).not.toThrow();
+    expect(t.attrs.get('data-theme')).toBe('dracula');
     // the pick is held for the page: a later apply keeps it, and the reader answers it
     m.applyMode('dark');
-    expect(t.attrs.get('data-theme')).toBe('ember');
-    expect(m.readDarkTheme()).toBe('ember');
+    expect(t.attrs.get('data-theme')).toBe('dracula');
+    expect(m.readDarkTheme()).toBe('dracula');
     expect(() => m.setLightTheme('paper')).not.toThrow();
     expect(m.readLightTheme()).toBe('paper');
   });
@@ -310,11 +310,11 @@ describe('theme picks', () => {
     const m = await fresh();
     const t = stub({}, { refuse: true });
     const off = m.subscribeMode(() => {});
-    m.setDarkTheme('ember');
-    t.items.set(DARK_THEME_KEY, 'moss');
+    m.setDarkTheme('dracula');
+    t.items.set(DARK_THEME_KEY, 'nord');
     t.storage(DARK_THEME_KEY);
-    expect(m.readDarkTheme()).toBe('moss');
-    expect(t.attrs.get('data-theme')).toBe('moss');
+    expect(m.readDarkTheme()).toBe('nord');
+    expect(t.attrs.get('data-theme')).toBe('nord');
     off();
   });
 
@@ -397,19 +397,19 @@ describe('the palette button', () => {
     const m = await fresh();
     expect(m.themeLabel('ice')).toBe('aimVer dark');
     expect(m.themeLabel('frost')).toBe('aimVer light');
-    expect(['ice', 'frost', 'ember', 'moss', 'dusk', 'graphite', 'paper', 'mint'].map((t) => m.themeLabel(t as never))).toEqual([
+    expect(['ice', 'frost', 'dracula', 'nord', 'gruvbox', 'catppuccin', 'paper', 'mint'].map((t) => m.themeLabel(t as never))).toEqual([
       'aimVer dark',
       'aimVer light',
-      'ember',
-      'moss',
-      'dusk',
-      'graphite',
+      'dracula',
+      'nord',
+      'gruvbox',
+      'catppuccin',
       'paper',
       'mint',
     ]);
     // guard: the stored names and the page's marks are the lowercase ids
-    expect(m.parseDarkTheme('ember')).toBe('ember');
-    expect(m.themeAttr('ember')).toBe('ember');
+    expect(m.parseDarkTheme('dracula')).toBe('dracula');
+    expect(m.themeAttr('dracula')).toBe('dracula');
     expect(m.MODE_LABEL).toEqual({ system: 'system', light: 'light', dark: 'dark' });
   });
 
@@ -418,10 +418,10 @@ describe('the palette button', () => {
     const t = stub();
     const seen = vi.fn();
     const off = m.subscribeMode(seen);
-    m.pickTheme('ember');
-    expect(t.items.get(DARK_THEME_KEY)).toBe('ember');
+    m.pickTheme('dracula');
+    expect(t.items.get(DARK_THEME_KEY)).toBe('dracula');
     expect(t.items.get(MODE_KEY)).toBe('dark');
-    expect(t.attrs.get('data-theme')).toBe('ember');
+    expect(t.attrs.get('data-theme')).toBe('dracula');
     expect(t.attrs.has('data-mode')).toBe(false);
     expect(seen).toHaveBeenCalledTimes(1);
     m.pickTheme('paper');
@@ -443,9 +443,9 @@ describe('the palette button', () => {
     expect(() => m.pickTheme('paper')).not.toThrow();
     expect(t.attrs.get('data-mode')).toBe('light');
     expect(t.attrs.get('data-theme')).toBe('paper');
-    expect(() => m.pickTheme('dusk')).not.toThrow();
+    expect(() => m.pickTheme('gruvbox')).not.toThrow();
     expect(t.attrs.has('data-mode')).toBe(false);
-    expect(t.attrs.get('data-theme')).toBe('dusk');
+    expect(t.attrs.get('data-theme')).toBe('gruvbox');
     // the mode is held for the page too: the toggle flips from what the page shows (dark, dusk) to light, paper
     m.toggleMode();
     expect(t.attrs.get('data-mode')).toBe('light');
