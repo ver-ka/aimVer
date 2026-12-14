@@ -87,9 +87,11 @@ export function ArcadeHud(p: ArcadeHudProps): ReactElement {
       const handleOf = (slot: number) => handles.get(ro[slot]) ?? 'player';
       const arc = arcadeLive().liveArcade;
       const outSet = out();
+      // Greyed: out, or a live ko (shown at once, cosmetic). The feed's "is out" only from out (stored
+      // results): a live ko is any member's unsigned claim, and one that is true reaches out soon.
       const knocked = new Set<string>(outSet);
       for (const r of rows) if (!r.me && arc.get(r.userId)?.ko === true) knocked.add(r.userId);
-      for (const u of newOuts(seen, knocked, ro[cur.current.me])) feed = feedAdd(feed, `${handles.get(u) ?? 'player'} is out`, at);
+      for (const u of newOuts(seen, outSet, ro[cur.current.me])) feed = feedAdd(feed, `${handles.get(u) ?? 'player'} is out`, at);
       feed = feed.filter((l) => at - l.at < FEED_MS);
       const target = ro[s.target];
       const over = s.over;

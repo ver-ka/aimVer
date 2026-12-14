@@ -4,7 +4,7 @@ import type { ArcadeControl } from '../../game/session';
 import type { LiveArcade } from '../../rooms/live';
 import type { ArcadeWin, AttackKind, Incoming, Level, Send } from '../../sim';
 import type { Arcade } from '../../sim/arcade/layer';
-import { ArcadeLink, ATTACK_SETTLE_MS, ARCADE_POLL_MS, LAST_STAND_CUTOFF_MS, liveArcadeOf, PUMP_MS, type ArcadeLinkOptions } from './arcadeLink';
+import { ArcadeLink, ATTACK_SETTLE_MS, ARCADE_POLL_MS, KO_TRUST_MS, LAST_STAND_CUTOFF_MS, LINK_TIMEOUT_MS, liveArcadeOf, PUMP_MS, type ArcadeLinkOptions } from './arcadeLink';
 
 const ROSTER = ['a', 'me', 'c', 'd'];
 const DURATION = 60000;
@@ -217,6 +217,35 @@ describe('ArcadeLink', () => {
       t.link.dispose();
     });
 
+    it('a post with no answer in LINK_TIMEOUT_MS is dropped and the next one goes; its late answer changes nothing', async () => {
+      expect(LINK_TIMEOUT_MS).toBe(3000);
+      const t = setup();
+      t.f.now = 100;
+      t.state.sends.push(send(1, 0), send(2, 2));
+      t.link.pump();
+      expect(t.posted()).toEqual([['a', 1]]);
+      await vi.advanceTimersByTimeAsync(LINK_TIMEOUT_MS - 1);
+      expect(t.posted()).toEqual([['a', 1]]);
+      await vi.advanceTimersByTimeAsync(1);
+      expect(t.posted()).toEqual([
+        ['a', 1],
+        ['c', 2],
+      ]);
+      // the hung one answers late: never retried, and the queue is not disturbed
+      await t.settleSend(0);
+      t.link.pump();
+      expect(t.posted()).toEqual([
+        ['a', 1],
+        ['c', 2],
+      ]);
+      await t.settleSend(1);
+      t.state.sends.push(send(3, 3));
+      t.link.pump();
+      expect(t.posted().map(([, seq]) => seq)).toEqual([1, 2, 3]);
+      await t.settleSend(2);
+      t.link.dispose();
+    });
+
     it('settle waits for the queue, collecting sends made since the last pump', async () => {
       const t = setup();
       t.f.now = 100;
@@ -337,6 +366,36 @@ describe('ArcadeLink', () => {
       void t.link.poll();
       expect(reads).toHaveLength(3);
       reads[2].resolve({ ok: true, data: { attacks: [], out: [] } });
+      t.link.dispose();
+    });
+
+    it('a read with no answer in LINK_TIMEOUT_MS releases the poll: the queued one and later ones run', async () => {
+      const t = setup();
+      t.f.now = 100;
+      const hung = deferred<ArcadeRes>();
+      t.backend.roomArcade.mockImplementationOnce(() => hung.p);
+      const first = t.link.poll();
+      const second = t.link.poll(); // queued behind the hung one
+      expect(t.backend.roomArcade).toHaveBeenCalledTimes(1);
+      t.answer([row('a', 1)]);
+      await vi.advanceTimersByTimeAsync(LINK_TIMEOUT_MS - 1);
+      expect(t.backend.roomArcade).toHaveBeenCalledTimes(1);
+      await vi.advanceTimersByTimeAsync(1);
+      await first;
+      await second;
+      expect(t.backend.roomArcade).toHaveBeenCalledTimes(2);
+      expect(t.f.logged.map((a) => a.seq)).toEqual([1]);
+      // and a later poll runs at once
+      t.answer([row('a', 1), row('a', 2)]);
+      await t.link.poll();
+      expect(t.backend.roomArcade).toHaveBeenCalledTimes(3);
+      expect(t.f.logged.map((a) => a.seq)).toEqual([1, 2]);
+      // the hung read's late answer is dropped: nothing fed from it
+      const fed = t.f.fed.length;
+      hung.resolve({ ok: true, data: { attacks: [row('a', 1), row('a', 2)], out: ['c'] } });
+      await flush();
+      expect(t.f.fed).toHaveLength(fed);
+      expect(t.outs).toHaveLength(0);
       t.link.dispose();
     });
   });
@@ -547,6 +606,66 @@ describe('ArcadeLink', () => {
       t.link.setMode('leader');
       expect(t.state.target).toBe(2);
       expect(t.link.mode).toBe('leader');
+      t.link.dispose();
+    });
+
+    it('a live ko hides a player for at most KO_TRUST_MS, once per player; a read listing them out hides them for good', async () => {
+      expect(KO_TRUST_MS).toBe(3000);
+      let now = 50_000;
+      const t = setup({ clock: () => now });
+      t.f.now = 100;
+      const arc = (cKo: boolean) =>
+        new Map<string, LiveArcade>([
+          ['a', { hp: 30, ko: false }],
+          ['c', { hp: 80, ko: cKo }],
+          ['d', { hp: 50, ko: false }],
+        ]);
+      // any member can broadcast a ko for c: the leader (most hp) skips c while it is trusted
+      t.live.liveArcade = arc(true);
+      t.link.setMode('leader');
+      expect(t.state.target).toBe(3);
+      now += KO_TRUST_MS - 1;
+      t.link.pump();
+      expect(t.state.target).toBe(3);
+      now += 1;
+      t.link.pump();
+      expect(t.state.target).toBe(2);
+      // c's own broadcast clears it, and a fresh forged ko gains nothing: each player's trust is spent once
+      t.live.liveArcade = arc(false);
+      t.link.pump();
+      t.live.liveArcade = arc(true);
+      now += 500;
+      t.link.pump();
+      expect(t.state.target).toBe(2);
+      // room_arcade's out (stored results) is permanent, whatever the live data says
+      t.answer([], ['c']);
+      await t.link.poll();
+      t.link.pump();
+      expect(t.state.target).toBe(3);
+      t.live.liveArcade = arc(false);
+      now += 60_000;
+      t.link.pump();
+      t.link.setMode('leader');
+      expect(t.state.target).toBe(3);
+      t.link.dispose();
+    });
+
+    it('a live ko on a player already out never starts a trust window that ends', async () => {
+      let now = 0;
+      const t = setup({ clock: () => now });
+      t.f.now = 100;
+      t.answer([], ['c']);
+      await t.link.poll();
+      t.live.liveArcade = new Map<string, LiveArcade>([
+        ['a', { hp: 30, ko: false }],
+        ['c', { hp: 0, ko: true }],
+        ['d', { hp: 50, ko: false }],
+      ]);
+      t.link.setMode('leader');
+      expect(t.state.target).toBe(3);
+      now += 10 * KO_TRUST_MS;
+      t.link.pump();
+      expect(t.state.target).toBe(3);
       t.link.dispose();
     });
 

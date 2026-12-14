@@ -13,6 +13,11 @@
 //   early-submitting survivor is listed out too, and the judge would void the stop. Alive at the end
 //   ranks the same. stop() ends the session inside the call (its onEnd runs there), so the link does
 //   nothing after it.
+// - A live ko is any member's unsigned broadcast, so it hides a player from targeting for at most
+//   KO_TRUST_MS, once per player; only room_arcade's `out` (stored results) hides them for good.
+// - Every read and post gives up after LINK_TIMEOUT_MS: one that hangs never blocks the later ones.
+//   A late answer is dropped (a hung read's rows come again on the next read; a hung post is a send
+//   lost, as a failed one is).
 // - The control is called from timers, the bus and a read's answer, never from inside a frame.
 // - Once disposed every call is a no-op and late answers are ignored.
 
@@ -31,6 +36,19 @@ export const ARCADE_POLL_MS = 1500;
 export const ATTACK_SETTLE_MS = 2000;
 /** No last-standing stop this close to the run's end: the run plays out instead. */
 export const LAST_STAND_CUTOFF_MS = 5000;
+/** How long a live ko (unconfirmed by `out`) hides a player from targeting, at most, once per player. */
+export const KO_TRUST_MS = 3000;
+/** A room_arcade read or room_attack post with no answer by then is given up, and the next one goes. */
+export const LINK_TIMEOUT_MS = 3000;
+
+/** `p`, or a rejection once LINK_TIMEOUT_MS passes first; the timer goes either way. */
+function timed<T>(p: Promise<T>): Promise<T> {
+  let timer: ReturnType<typeof setTimeout> | undefined;
+  const late = new Promise<never>((_, reject) => {
+    timer = setTimeout(() => reject(new Error('timed out')), LINK_TIMEOUT_MS);
+  });
+  return Promise.race([p, late]).finally(() => clearTimeout(timer));
+}
 
 /** This player's own live arcade data: hp (knockout only, whole, never 0 while alive) and ko. */
 export function liveArcadeOf(state: Pick<Arcade, 'health' | 'over'>, win: ArcadeWin): LiveArcade {
@@ -62,6 +80,8 @@ export interface ArcadeLinkOptions {
   onSelf?(a: LiveArcade): void;
   /** Math.random unless given (tests seed it). */
   random?(): number;
+  /** Milliseconds for the live ko's trust window: performance.now unless given (tests set it). */
+  clock?(): number;
 }
 
 const NO_LIVE: ArcadeLiveData = { live: new Map(), liveArcade: new Map() };
@@ -71,6 +91,7 @@ type ArcadeRead = Awaited<ReturnType<Backend['roomArcade']>>;
 export class ArcadeLink {
   private readonly slot: number;
   private readonly random: () => number;
+  private readonly clock: () => number;
   private dead = false;
   /** The link has called stop(): nothing more is read or fed. */
   private stopped = false;
@@ -90,12 +111,15 @@ export class ArcadeLink {
   private out: ReadonlySet<string> = new Set();
   private lastAttacker: number | null = null;
   private reported: LiveArcade | null = null;
-  /** The targeting sets, rebuilt only when `out` or the live arcade map changes. */
-  private sets: { out: ReadonlySet<string>; arcade: ReadonlyMap<string, LiveArcade>; skip: ReadonlySet<string>; hp: ReadonlyMap<string, number> } | null = null;
+  /** When the link first saw a live ko for each player not yet out: the start of their one trust window. */
+  private readonly koSince = new Map<string, number>();
+  /** The targeting sets, rebuilt only when `out` or the live arcade map changes, or a trusted live ko's window ends (`until`). */
+  private sets: { out: ReadonlySet<string>; arcade: ReadonlyMap<string, LiveArcade>; until: number; skip: ReadonlySet<string>; hp: ReadonlyMap<string, number> } | null = null;
 
   constructor(private readonly o: ArcadeLinkOptions) {
     this.slot = o.roster.indexOf(o.me);
     this.random = o.random ?? Math.random;
+    this.clock = o.clock ?? (() => performance.now());
     this.roll = this.random();
   }
 
@@ -206,11 +230,11 @@ export class ArcadeLink {
       this.sending = true;
       let p: Promise<unknown>;
       try {
-        p = this.o.backend.roomAttack(this.o.roomId, this.o.round, { to, seq: s.seq, kind: s.kind, level: s.level, sentMs: s.sentMs });
+        p = timed(this.o.backend.roomAttack(this.o.roomId, this.o.round, { to, seq: s.seq, kind: s.kind, level: s.level, sentMs: s.sentMs }));
       } catch (e) {
         p = Promise.reject(e);
       }
-      // refused or failed: dropped, never retried; the next one goes either way
+      // refused, failed or timed out: dropped, never retried; the next one goes either way
       void p
         .catch(() => undefined)
         .then(() => {
@@ -238,17 +262,33 @@ export class ArcadeLink {
 
   // Targeting.
 
-  /** Out (stored results) and live ko skipped; live hp by user id. */
+  /**
+   * Skipped: the out (stored results), for good, and a live ko inside its trust window (KO_TRUST_MS
+   * from when the link first saw a ko for that player, once per player). Live hp by user id.
+   */
   private targetSets(data: ArcadeLiveData): { skip: ReadonlySet<string>; hp: ReadonlyMap<string, number> } {
+    const now = this.clock();
     const c = this.sets;
-    if (c !== null && c.out === this.out && c.arcade === data.liveArcade) return c;
+    if (c !== null && c.out === this.out && c.arcade === data.liveArcade && now < c.until) return c;
     const skip = new Set(this.out);
     const hp = new Map<string, number>();
+    let until = Infinity;
     for (const [uid, a] of data.liveArcade) {
-      if (a.ko === true) skip.add(uid);
+      if (a.ko === true && !this.out.has(uid)) {
+        let since = this.koSince.get(uid);
+        if (since === undefined) {
+          since = now;
+          this.koSince.set(uid, now);
+        }
+        const end = since + KO_TRUST_MS;
+        if (now < end) {
+          skip.add(uid);
+          if (end < until) until = end;
+        }
+      }
       if (a.hp !== undefined) hp.set(uid, a.hp);
     }
-    this.sets = { out: this.out, arcade: data.liveArcade, skip, hp };
+    this.sets = { out: this.out, arcade: data.liveArcade, until, skip, hp };
     return this.sets;
   }
 
@@ -272,12 +312,12 @@ export class ArcadeLink {
   /** One room_arcade read and its answer; never rejects. */
   private async read(): Promise<void> {
     try {
-      const res: ArcadeRead = await this.o.backend.roomArcade(this.o.roomId, this.o.round);
+      const res: ArcadeRead = await timed(this.o.backend.roomArcade(this.o.roomId, this.o.round));
       // disposed or stopped meanwhile: the answer is no longer this run's
       if (this.dead || this.stopped || !res.ok) return;
       this.take(res.data.attacks, res.data.out);
     } catch {
-      // a read that did not work out: the next one catches up
+      // a read that did not work out (or timed out, its late answer dropped): the next one catches up
     }
   }
 

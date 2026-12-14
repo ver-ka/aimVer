@@ -37,7 +37,9 @@ export class LiveThrottle<T = number> {
 
 /**
  * What an arcade run's live message carries besides its score: `hp` (knockout only, 0..HEALTH) and
- * `ko` (knocked out). Cosmetic and anyone's, like the score: shown, and read for targeting.
+ * `ko` (knocked out). Cosmetic and anyone's, like the score (any member can send one with any roster
+ * uid): shown, and read for targeting, where a ko hides a player for at most KO_TRUST_MS
+ * (src/app/room/arcadeLink.ts). Only room_arcade's `out` is trusted as out.
  */
 export interface LiveArcade {
   hp?: number;
