@@ -26,6 +26,7 @@ function vfovs(): number[] {
   return out;
 }
 
+// Arcade rounds always play the built-in drill's default params (rooms/settings.ts builtin(): resolveParams(drill); a code drill refuses arcade), so default params are the whole space.
 /** How far below the rest direction a target's bottom edge can reach (degrees), per arcade drill: the lowest centre, less the angular radius at the big power-up's size, less a drift's slide. */
 function lowestEdges(): Record<string, number> {
   const g = DEFAULT_PARAMS.gridshot;
@@ -39,7 +40,7 @@ function lowestEdges(): Record<string, number> {
   let clusters = 0;
   for (let k = 0; k < 3; k++) {
     waveRoom(c, k, room);
-    clusters = Math.max(clusters, edge(room.low, waveRadius(c, k), c.distance, 1, 0));
+    clusters = Math.max(clusters, edge(room.low, waveRadius(c, k), c.distance, BIG_MUL, 0));
   }
   return {
     gridshot: edge(-gridLow, g.radius, g.distance, BIG_MUL, MOVE_RANGE_DEG),

@@ -232,7 +232,7 @@ export function startSession(
   let hud = drillHud(cfg, run, deps.hud);
   if (opts.onStreak) hud = streakHud(hud, run, opts.onStreak);
   if (opts.onLive) hud = liveHud(hud, run, opts.onLive);
-  if (opts.onFrame) hud = frameHud(hud, opts.onFrame);
+  if (opts.onFrame) hud = frameHud(hud, run, opts.onFrame);
   return startTask(cfg, run, log, hud, raw, deps, onEnd, opts, run);
 }
 
@@ -256,15 +256,15 @@ function liveHud(hud: TaskHud, run: Run, onLive: (score: number) => void): TaskH
   };
 }
 
-/** `hud`, and `onFrame` after each of its writes. */
-function frameHud(hud: TaskHud, onFrame: () => void): TaskHud {
+/** `hud`, and `onFrame` after each of its writes, unless a caller inside the write (onLive) has just ended the run. */
+function frameHud(hud: TaskHud, run: Run, onFrame: () => void): TaskHud {
   return {
     reset() {
       hud.reset();
     },
     write(t) {
       hud.write(t);
-      onFrame();
+      if (!run.finished) onFrame();
     },
   };
 }

@@ -63,6 +63,7 @@ function harness(
     onLive?: (score: number) => void;
     pitch?: 'streak' | null;
     onBlackout?: (on: boolean) => void;
+    onFrame?: () => void;
   } = {},
 ) {
   const input = new FakeInput();
@@ -170,6 +171,7 @@ function harness(
     onLive: more.onLive,
     pitch: more.pitch,
     onBlackout: more.onBlackout,
+    onFrame: more.onFrame,
   });
   opened.push(session);
   /** Runs one frame at absolute time `at`. */
@@ -1933,6 +1935,25 @@ describe('arcade control', () => {
     expect(events(finished(h).log)).toEqual([[EV_STOP, 16]]);
     expect(h.hasPending()).toBe(false);
     expect(work).not.toHaveBeenCalled();
+  });
+
+  it('onFrame runs after each frame’s HUD write, but not after an onLive caller has stopped the run inside it', () => {
+    let plain = 0;
+    const p = open(arcadeCfg(), { onFrame: () => plain++ });
+    p.frame(START + 16);
+    p.frame(START + 32);
+    expect(plain).toBe(2);
+    let c: ReturnType<typeof control> | null = null;
+    let frames = 0;
+    const h = open(arcadeCfg(), {
+      onFrame: () => frames++,
+      // the first live score stops the run, inside the HUD write
+      onLive: () => c?.stop(),
+    });
+    c = control(h);
+    h.frame(START + 16);
+    expect(h.ends).toHaveLength(1);
+    expect(frames).toBe(0);
   });
 
   it('before the clock starts every call is ignored; once the countdown has run out a call starts the clock and counts at its own run time', () => {
