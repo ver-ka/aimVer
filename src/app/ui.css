@@ -1479,9 +1479,14 @@ td.lb-date { color: var(--fg); }
 /* The arcade HUD's two bands: nothing over the playfield (bottomBand.test.ts bounds the bottom one by BOTTOM_BAND_PX). Ink and halo are the HUD's own tokens. */
 .ah-top, .ah-bottom { position: fixed; pointer-events: none; color: var(--hud-value); font-size: 13px; line-height: 16px;
   text-shadow: 1px 0 var(--hud-halo), -1px 0 var(--hud-halo), 0 1px var(--hud-halo), 0 -1px var(--hud-halo), 0 0 2px var(--hud-halo); }
-.ah-top { top: 16px; right: 20px; display: flex; align-items: flex-start; justify-content: flex-end; gap: 22px; max-width: 70vw; }
-.ah-feed { display: flex; flex-direction: column; color: var(--hud-label); font-size: 12px; line-height: 14px; }
-.ah-list { display: flex; gap: 14px; }
+/* The top group stays right of the HUD row (its widest, clusters' kills and a 5-figure gap with `live off`,
+   ends near 510 px at 1440) and inside its band (HUD_BAND_PX): the feed's two lines beside two rows, the
+   incoming queue over the active attacks. A row never wraps into view: the entries that do not fit (the
+   newest incoming, when six come from long handles) wait on a clipped second line until the first land. */
+.ah-top { top: 16px; left: 560px; right: 20px; display: grid; grid-template-columns: auto auto; grid-template-rows: 16px 16px; justify-content: end; justify-items: end; column-gap: 22px; }
+.ah-feed { grid-column: 1; grid-row: 1 / span 2; display: flex; flex-direction: column; color: var(--hud-label); font-size: 12px; line-height: 14px; white-space: nowrap; }
+.ah-list { grid-column: 2; display: flex; flex-wrap: wrap; justify-content: flex-end; column-gap: 14px; height: 16px; padding: 0 2px; overflow: hidden; }
+.ah-list > span { white-space: nowrap; }
 .ah-bottom { bottom: 16px; left: 220px; right: 220px; height: 44px; display: grid; grid-template-columns: 1fr auto 1fr; align-items: center; gap: 22px; }
 .ah-left { justify-self: start; color: var(--hud-label); }
 .ah-modes, .ah-opps { display: flex; gap: 12px; white-space: nowrap; }
