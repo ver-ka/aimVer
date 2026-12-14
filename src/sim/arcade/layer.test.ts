@@ -31,15 +31,33 @@ function goldId(seed: number, drill: ClickDrill): number {
   return id;
 }
 
-/** A gridshot layer whose first gold hit, made after `setup`, rolled `p`. `setup` must not fill the meter. */
-function withPowerUp(p: PowerUp, setup: (a: Arcade) => void = () => {}): { a: Arcade; seed: number } {
+/** A gridshot layer (made with `o`) whose first gold hit, made after `setup`, rolled `p`. `setup` must not fill the meter. */
+function withPowerUp(p: PowerUp, setup: (a: Arcade) => void = () => {}, o: Opts = {}): { a: Arcade; seed: number } {
   for (let seed = 1; seed < 1000; seed++) {
-    const a = make('gridshot', { seed });
+    const a = make('gridshot', { ...o, seed });
     setup(a);
     a.hit(goldId(seed, 'gridshot'));
     if (a.lastPowerUp === p) return { a, seed };
   }
   throw new Error(`no seed rolls ${p}`);
+}
+
+/** A knockout layer. */
+const ko = (drill: DrillId, o: Opts = {}): Arcade => make(drill, { ...o, win: 'knockout' });
+
+/** Drives `a` in fixed 2 ms ticks after run time `from`: each tick is `begin(T)` then `tickEnd(on)`. */
+function ticker(a: Arcade, from = 0): { run: (on: boolean | null, ms: number) => void; now: () => number } {
+  let T = from;
+  return {
+    run(on, ms) {
+      for (let i = 0; i < ms / 2; i++) {
+        T += 2;
+        a.begin(T);
+        a.tickEnd(on);
+      }
+    },
+    now: () => T,
+  };
 }
 
 describe('Arcade', () => {
@@ -586,5 +604,404 @@ describe('Arcade', () => {
     }
     expect(t.combo).toBe(0);
     expect(t.counts.breaks).toBe(1);
+  });
+});
+
+describe('Arcade knockout', () => {
+  it("misses cost the drill's damage", () => {
+    for (const [drill, dmg] of [['gridshot', 5], ['precision', 7], ['flicks', 9]] as const) {
+      const a = ko(drill);
+      expect(a.health).toBe(100);
+      a.miss();
+      expect(a.health).toBe(100 - dmg);
+      a.miss();
+      expect(a.health).toBe(100 - 2 * dmg);
+      expect(a.over).toBe(false);
+    }
+    // Score race has no health to lose.
+    const s = make('flicks');
+    for (let i = 0; i < 20; i++) s.miss();
+    expect(s.health).toBe(100);
+    expect(s.over).toBe(false);
+  });
+
+  it('tracking off target costs 10/s after a 300 ms grace', () => {
+    const a = ko('tracking');
+    const t = ticker(a);
+    t.run(false, 300);
+    expect(a.health).toBe(100);
+    t.run(false, 700);
+    expect(Math.abs(a.health - (100 - 7))).toBeLessThanOrEqual(0.02);
+    // Back on target starts a new grace.
+    t.run(true, 2);
+    const h = a.health;
+    t.run(false, 300);
+    expect(a.health).toBe(h);
+    t.run(false, 2);
+    expect(a.health).toBeCloseTo(h - 0.02, 9);
+
+    const s = make('tracking');
+    ticker(s).run(false, 5000);
+    expect(s.health).toBe(100);
+  });
+
+  it('a landed attack costs 3 × level; a shrugged or absorbed one costs nothing', () => {
+    for (const level of [1, 2, 3, 4] as const) {
+      const a = ko('gridshot');
+      a.incoming(atk('drift', level, 0));
+      a.begin(3000);
+      expect(a.health).toBe(100 - 3 * level);
+    }
+
+    const s = ko('gridshot');
+    s.incoming(atk('tiny', 4, 0, 1));
+    s.incoming(atk('mirror', 4, 0, 2));
+    s.incoming(atk('fog', 4, 0, 3));
+    s.begin(3000);
+    expect(s.health).toBe(64);
+    s.incoming(atk('drift', 4, 0, 4));
+    s.begin(3002);
+    expect(s.counts.shrugs).toBe(1);
+    expect(s.health).toBe(64);
+
+    const { a: sh } = withPowerUp('shield', () => {}, { win: 'knockout' });
+    sh.incoming(atk('tiny', 4, 0, 1));
+    sh.begin(3000);
+    expect(sh.counts.absorbs).toBe(1);
+    expect(sh.health).toBe(100);
+    sh.incoming(atk('tiny', 4, 3000, 2));
+    sh.begin(6000);
+    expect(sh.counts.lands).toBe(1);
+    expect(sh.health).toBe(88);
+
+    // Score race: landings cost nothing.
+    const r = make('gridshot');
+    r.incoming(atk('drift', 4, 0));
+    r.begin(3000);
+    expect(r.counts.lands).toBe(1);
+    expect(r.health).toBe(100);
+  });
+
+  it('a send or a block heals 3; heal adds 25; health never exceeds 100', () => {
+    const s = ko('flicks');
+    s.miss();
+    s.miss();
+    expect(s.health).toBe(82);
+    while (s.sends.length === 0) s.hit(null);
+    expect(s.health).toBe(85);
+
+    const b = ko('flicks');
+    b.miss();
+    b.incoming(atk('tiny', 1, 0)); // waits for 3000; no begin, so it stays queued
+    while (b.counts.blocks === 0) b.hit(null);
+    expect(b.sends).toHaveLength(0);
+    expect(b.health).toBe(94);
+
+    const full = ko('flicks');
+    while (full.sends.length === 0) full.hit(null);
+    expect(full.health).toBe(100);
+
+    // Heal rolls only under pressure: here, attacks landed within the last 10 s.
+    const { a: h } = withPowerUp('heal', (a) => {
+      a.incoming(atk('tiny', 4, 0, 1));
+      a.incoming(atk('mirror', 4, 0, 2));
+      a.incoming(atk('fog', 4, 0, 3));
+      a.begin(3000);
+      expect(a.health).toBe(64);
+    }, { win: 'knockout' });
+    expect(h.health).toBe(89);
+    const { a: c } = withPowerUp('heal', (a) => {
+      a.incoming(atk('tiny', 1, 0, 1));
+      a.incoming(atk('fog', 1, 0, 2));
+      a.begin(3000);
+      expect(a.health).toBe(94);
+    }, { win: 'knockout' });
+    expect(c.health).toBe(100);
+  });
+
+  it('a fill heals once: a double sends twice and heals 3', () => {
+    const { a: d } = withPowerUp('double', (a) => {
+      a.miss();
+      a.miss();
+    }, { win: 'knockout' });
+    expect(d.health).toBe(90);
+    while (d.sends.length === 0) d.hit(null);
+    expect(d.sends).toHaveLength(2);
+    expect(d.health).toBe(93);
+  });
+
+  it('focus: misses cost no health', () => {
+    const { a: f } = withPowerUp('focus', (a) => a.begin(1000), { win: 'knockout' });
+    f.begin(6999);
+    for (let i = 0; i < 5; i++) f.miss();
+    expect(f.health).toBe(100);
+    f.begin(7000);
+    f.miss();
+    expect(f.health).toBe(95);
+  });
+
+  it('focus holds off tracking off-target damage, but not the overtime drain', () => {
+    // A knockout tracking layer held on target from the start until its first gold window rolls focus.
+    let a: Arcade | null = null;
+    let T = 0;
+    for (let seed = 1; seed < 200 && a === null; seed++) {
+      const b = ko('tracking', { seed });
+      T = 0;
+      while (b.counts.golds === 0) {
+        T += 2;
+        b.begin(T);
+        b.tickEnd(true);
+      }
+      if (b.lastPowerUp === 'focus') a = b;
+    }
+    if (a === null) throw new Error('no seed rolls focus on tracking');
+    const t = a;
+    const tk = ticker(t, T);
+    expect(t.health).toBe(100);
+    tk.run(false, 1000);
+    expect(t.health).toBe(100);
+    while (tk.now() + 2 < t.focusUntil) tk.run(false, 2);
+    expect(t.health).toBe(100);
+    tk.run(false, 100); // from focusUntil on: 50 ticks of 0.02
+    expect(t.health).toBeCloseTo(99, 9);
+
+    // Overtime from 1000 in a 2 s round: focus stops neither the drain (0.002 a tick) nor anything but misses.
+    const { a: g } = withPowerUp('focus', (b) => b.begin(1000), { win: 'knockout', durationMs: 2000 });
+    expect(g.focusUntil).toBe(7000);
+    ticker(g, 1000).run(null, 1000);
+    expect(g.health).toBeCloseTo(99, 9);
+    g.miss();
+    expect(g.health).toBeCloseTo(99, 9);
+  });
+
+  it('overtime from durationMs / 2 doubles damage and drains 1/s, rising by 1/s every 15 s', () => {
+    const m = ko('gridshot', { durationMs: 90000 });
+    m.begin(44998);
+    m.miss();
+    expect(m.health).toBe(95);
+    m.begin(45000);
+    m.miss();
+    expect(m.health).toBe(85);
+
+    const l = ko('gridshot', { durationMs: 90000 });
+    l.incoming(atk('tiny', 2, 41998, 1)); // lands at 44998
+    l.incoming(atk('fog', 2, 42000, 2)); // lands at 45000
+    l.begin(44998);
+    expect(l.health).toBe(94);
+    l.begin(45000);
+    expect(l.health).toBe(82);
+
+    // Tracking in a 2 s round, off target from 1000: the grace drains only, then 0.04 + 0.002 a tick.
+    const tr = ko('tracking', { durationMs: 2000 });
+    const tt = ticker(tr, 998);
+    tt.run(false, 300);
+    expect(tr.health).toBeCloseTo(100 - 0.3, 9);
+    tt.run(false, 100);
+    expect(tr.health).toBeCloseTo(100 - 0.3 - 50 * 0.042, 9);
+
+    // The drain in a 90 s round, idle: none before 45 s, 1/s to 60 s, 2/s to 75 s.
+    const d = ko('gridshot', { durationMs: 90000 });
+    const t = ticker(d);
+    t.run(null, 44998);
+    expect(d.health).toBe(100);
+    t.run(null, 15000);
+    expect(Math.abs(d.health - 85)).toBeLessThanOrEqual(0.05);
+    t.run(null, 15000);
+    expect(Math.abs(d.health - (100 - 15 * 1 - 15 * 2))).toBeLessThanOrEqual(0.05);
+
+    // Score race: no doubling, no drain, never over.
+    const s = make('gridshot', { durationMs: 90000 });
+    const st = ticker(s);
+    st.run(null, 89998);
+    s.miss();
+    expect(s.health).toBe(100);
+    expect(s.over).toBe(false);
+  });
+
+  it('health 0 sets over', () => {
+    const a = ko('flicks');
+    for (let i = 0; i < 11; i++) a.miss();
+    expect(a.health).toBe(1);
+    expect(a.over).toBe(false);
+    a.miss();
+    expect(a.health).toBe(0);
+    expect(a.over).toBe(true);
+
+    // Tracking off target from the start: 300 ms grace, then 100 health at 10/s.
+    const t = ko('tracking', { durationMs: 600000 });
+    const tk = ticker(t);
+    while (!t.over && tk.now() < 20000) tk.run(false, 2);
+    expect(t.over).toBe(true);
+    expect(t.health).toBe(0);
+    expect(tk.now()).toBeGreaterThanOrEqual(10298);
+    expect(tk.now()).toBeLessThanOrEqual(10302);
+  });
+
+  it('standing: knockout ranks the alive by health and the knocked out by time; score race has none', () => {
+    // Seven misses (65), then 381 drained ticks of 0.002: 64.238. Health moves in steps of 0.002, so
+    // the brief's 64.239 can't be reached; 64.238 rounds the same way (6423.8 → 6424).
+    const a = ko('gridshot', { durationMs: 90000 });
+    for (let i = 0; i < 7; i++) a.miss();
+    ticker(a, 44998).run(null, 762);
+    expect(a.health).toBeCloseTo(64.238, 9);
+    expect(a.standing(90000)).toBe(1_006_424);
+    expect(ko('gridshot').standing(90000)).toBe(1_010_000);
+
+    const k = ko('flicks');
+    for (let i = 0; i < 12; i++) k.miss();
+    expect(k.over).toBe(true);
+    expect(k.standing(41234)).toBe(41234);
+
+    const s = make('gridshot');
+    for (let i = 0; i < 12; i++) s.miss();
+    expect(s.standing(41234)).toBeUndefined();
+  });
+
+  it('knockout targets get KO_LIFETIME_MS; rush shortens it; score race has none', () => {
+    for (const [drill, ms] of [['gridshot', 2500], ['precision', 3000], ['flicks', 3000]] as const) {
+      expect(ko(drill).spawnRule()).toEqual({ sizeMul: 1, shrinkTo: null, lifetimeMs: ms, moveDegPerSec: null });
+      expect(make(drill).spawnRule().lifetimeMs).toBeNull();
+    }
+    const r = ko('gridshot');
+    r.incoming(atk('rush', 1, 0));
+    r.begin(3000);
+    expect(r.spawnRule().lifetimeMs).toBe(1200);
+    r.begin(6000);
+    expect(r.spawnRule().lifetimeMs).toBe(2500);
+
+    const s = ko('flicks');
+    s.incoming(atk('shrink', 1, 0));
+    s.begin(3000);
+    expect(s.spawnRule()).toEqual({ sizeMul: 1, shrinkTo: 0.4, lifetimeMs: 1500, moveDegPerSec: null });
+
+    // Tracking has no spawned targets to give a lifetime.
+    expect(ko('tracking').spawnRule().lifetimeMs).toBeNull();
+  });
+
+  it('stop() sets stopped', () => {
+    const a = ko('gridshot');
+    expect(a.stopped).toBe(false);
+    a.miss();
+    a.stop();
+    expect(a.stopped).toBe(true);
+    expect(a.over).toBe(false);
+    expect(a.standing(50000)).toBe(1_009_500);
+  });
+
+  it('under 35 health in knockout every send is +1 level, added with banked comeback before the cap', () => {
+    /** The first send's level after `misses` misses, then `lands` level-1 attacks landing, then hits until the meter fills. */
+    const firstSend = (drill: ClickDrill, win: ArcadeWin, misses: number, lands = 0): Level => {
+      const a = make(drill, { win });
+      for (let i = 0; i < misses; i++) a.miss();
+      for (let i = 0; i < lands; i++) a.incoming(atk(ATTACK_KINDS[i], 1, 0, i + 1));
+      a.begin(3000);
+      expect(a.bank).toBe(lands);
+      while (a.sends.length === 0) a.hit(null);
+      return a.sends[0].level;
+    };
+    // Flicks fills on combo 10: level 2.
+    expect(firstSend('flicks', 'knockout', 0)).toBe(2);
+    expect(firstSend('flicks', 'knockout', 7)).toBe(2); // 37
+    expect(firstSend('flicks', 'knockout', 8)).toBe(3); // 28
+    expect(firstSend('flicks', 'score', 8)).toBe(2);
+    expect(firstSend('flicks', 'knockout', 8, 1)).toBe(4); // 25: 2 + bank 1 + 1
+    expect(firstSend('flicks', 'knockout', 8, 2)).toBe(4); // 22: 2 + bank 2 + 1, capped
+    // Strictly under: gridshot (fills on combo 17, level 2) at exactly 35 gets nothing, at 30 gets +1.
+    expect(firstSend('gridshot', 'knockout', 13)).toBe(2);
+    expect(firstSend('gridshot', 'knockout', 14)).toBe(3);
+  });
+
+  it('under 40 health in knockout is under pressure: heal can roll with nothing landed', () => {
+    const heals = (misses: number, win: ArcadeWin = 'knockout'): number => {
+      let n = 0;
+      for (let seed = 1; seed <= 300; seed++) {
+        const a = make('gridshot', { seed, win });
+        for (let i = 0; i < misses; i++) a.miss();
+        a.hit(goldId(seed, 'gridshot'));
+        if (a.lastPowerUp === 'heal') {
+          n++;
+          expect(a.health).toBe(100 - 5 * misses + 25);
+        }
+      }
+      return n;
+    };
+    expect(heals(12)).toBe(0); // 40
+    expect(heals(13)).toBeGreaterThan(0); // 35
+    expect(heals(13, 'score')).toBe(0);
+  });
+
+  it('once over or stopped, every input is ignored and the state freezes', () => {
+    const snap = (a: Arcade): unknown => ({
+      health: a.health,
+      over: a.over,
+      stopped: a.stopped,
+      combo: a.combo,
+      bestCombo: a.bestCombo,
+      meter: a.meter,
+      tier: a.tier,
+      target: a.target,
+      shield: a.shield,
+      bank: a.bank,
+      doubleNext: a.doubleNext,
+      lastPowerUp: a.lastPowerUp,
+      queue: a.queue.map((q) => ({ ...q })),
+      sends: a.sends.map((s) => ({ ...s })),
+      counts: { ...a.counts },
+      activeUntil: Array.from(a.activeUntil),
+      mirrored: a.mirrored(),
+      spawnRule: { ...a.spawnRule() },
+      standing: a.standing(5000),
+    });
+    /** Flicks in a 8 s round, in overtime at 4000, with mirror active to 6000, fog queued for 6000 and a combo of 3. */
+    const setup = (): Arcade => {
+      const a = ko('flicks', { durationMs: 8000, roster: 3 });
+      a.incoming(atk('mirror', 4, 0, 1));
+      a.begin(3000);
+      a.incoming(atk('fog', 1, 3000, 2));
+      a.begin(4000);
+      for (let i = 0; i < 3; i++) a.hit(null);
+      expect(a.health).toBe(88);
+      expect(a.mirrored()).toBe(true);
+      expect(a.queue).toHaveLength(1);
+      return a;
+    };
+    /** Every input, each of which would change something on a live layer. */
+    const poke = (a: Arcade): void => {
+      a.begin(7000);
+      for (let i = 0; i < 20; i++) a.hit(null);
+      a.miss();
+      a.tickEnd(null);
+      a.tickEnd(false);
+      a.incoming(atk('tiny', 1, 7000, 3));
+      a.setTarget(2);
+      a.stop();
+    };
+
+    const k = setup();
+    while (!k.over) k.miss();
+    expect(k.health).toBe(0);
+    const frozen = snap(k);
+    poke(k);
+    expect(snap(k)).toEqual(frozen);
+    expect(k.stopped).toBe(false);
+
+    const s = setup();
+    s.stop();
+    expect(s.stopped).toBe(true);
+    const held = snap(s);
+    poke(s);
+    expect(snap(s)).toEqual(held);
+    expect(s.over).toBe(false);
+    expect(s.health).toBe(88);
+
+    // A landing that knocks out stops the landings due with it.
+    const l = ko('flicks');
+    for (let i = 0; i < 10; i++) l.miss();
+    l.incoming(atk('tiny', 4, 0, 1));
+    l.incoming(atk('fog', 4, 0, 2));
+    l.begin(3000);
+    expect(l.over).toBe(true);
+    expect(l.counts.lands).toBe(1);
+    expect(l.queue).toHaveLength(1);
   });
 });
