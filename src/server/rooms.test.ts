@@ -2,10 +2,10 @@ import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest';
 import { K } from '../../e2e/scripts';
 import { fakeRoomAct, fakeRoomState } from '../account/fake/rooms';
 import { fakeDeps } from '../account/fake/server';
-import { emptyState, type FakeRoom, type FakeState } from '../account/fake/state';
+import { emptyState, type FakeAttack, type FakeRoom, type FakeState } from '../account/fake/state';
 import { gzip } from '../account/gzip';
 import { inhuman } from '../account/plausibility';
-import { humanRun, perfectRun } from '../account/testing';
+import { humanRun, perfectRun, scriptedArcadeRun, type Arrival } from '../account/testing';
 import { MAX_SUBMIT_BYTES, encodeLog } from '../account/wire';
 import { summaryOf } from '../game/setup';
 import { defaultStep, encodePreset, type Preset } from '../preset';
@@ -13,7 +13,8 @@ import { ROOM_CODE_ALPHABET } from '../rooms/code';
 import { ROOM_REPLAYS_SLOT_MAX, ROUND_GRACE_MS, ROUND_LEAD_MS } from '../rooms/constants';
 import { resolveRoomSettings, roundRunConfig, storedSettingsOf, type RoomSettingsInput, type RoundConfig, type StoredRoomSettings } from '../rooms/settings';
 import type { RoomAction } from '../rooms/state';
-import { replay, type RunLog, type RunResult } from '../sim';
+import { EV_INCOMING, EV_STOP, replay, replayRun, unpackIncoming, type RunLog, type RunResult } from '../sim';
+import { STANDING_ALIVE } from '../sim/arcade/tuning';
 import { DEFAULT_SETTINGS, type RunSummary } from '../store';
 import { handleRoomCreate, handleRoomJoin, handleRoomSettings, handleRoomStart, handleRoomSubmit, roomPlayer } from './rooms';
 import type { RoomRoundRow, ServerDeps } from './store';
@@ -706,5 +707,131 @@ describe('submit bounds (the final fix wave)', { timeout: 60000 }, () => {
     expect(replayRows(ME)).toBe(0);
     expect(await handleRoomSubmit(deps, ME, r.code, { round: 2 ** 31, forfeit: true }, new Uint8Array())).toEqual({ status: 404, body: { error: 'no_round' } });
     expect(await handleRoomSubmit(deps, ME, r.code, { round: 2 ** 31 - 1, forfeit: true }, new Uint8Array())).toEqual({ status: 409, body: { error: 'closed' } });
+  });
+});
+
+describe('submit: arcade', { timeout: 60000 }, () => {
+  const ok = { status: 200, body: { status: 'ok' } };
+  const voided = { status: 200, body: { status: 'void' } };
+  const KO60: RoomSettingsInput = { drill: 'gridshot', durationMs: 60000, twist: null, match: 'one', arcade: { win: 'knockout' } };
+  const STOP_AT = 40000;
+
+  /** YOU's attacks on ME: each sent 200 ms before ME logs it. */
+  const FROM_YOU: readonly Arrival[] = (
+    [
+      [5000, 'tiny', 1],
+      [14000, 'drift', 2],
+      [23000, 'rush', 1],
+      [31000, 'mirror', 1],
+    ] as const
+  ).map(([t, kind, level], i) => ({ t, a: { from: 1, seq: i + 1, kind, level, sentMs: t - 200 } }));
+
+  /** ME's knockout run of round `r` (slot 0 of [ME, YOU]) under FROM_YOU, with a stop at STOP_AT. */
+  const knockout = (r: { config: RoundConfig; seed: number }) =>
+    once(`ko ${JSON.stringify(r.config)} ${r.seed}`, () => scriptedArcadeRun(roundRunConfig(r.config, r.seed, K, { slot: 0, roster: 2 }), { arrivals: FROM_YOU, stopAt: STOP_AT }));
+
+  /** The rows an honest round leaves for ME's `run`: a row per send (to YOU), inserted 50 ms after it, and per incoming it logged (from YOU), inserted 200 ms before. */
+  function rowsFor(run: Played, r: { round: number; goAt: number }): FakeAttack[] {
+    const rows: FakeAttack[] = replayRun(run.log).arcade!.sends.map((x) => ({ round: r.round, from: ME, to: YOU, seq: x.seq, kind: x.kind, level: x.level, sentMs: x.sentMs, at: r.goAt + x.sentMs + 50 }));
+    for (let i = 0; i < run.log.n; i++) {
+      if (run.log.kind[i] !== EV_INCOMING) continue;
+      const a = unpackIncoming(run.log.dx[i], run.log.dy[i])!;
+      expect(a.from).toBe(1);
+      rows.push({ round: r.round, from: YOU, to: ME, seq: a.seq, kind: a.kind, level: a.level, sentMs: a.sentMs, at: r.goAt + run.log.t[i] - 200 });
+    }
+    return rows;
+  }
+
+  /** A knockout round of ME and YOU with ME's run played, its rows stored and YOU out (dnf) unless `youOut` is false; the clock past ME's stop. */
+  async function playedKnockout(youOut = true) {
+    const r = await started(KO60);
+    expect(r.config.arcade).toEqual({ v: 1, win: 'knockout' });
+    expect(roomOf(r.code).rounds.find((x) => x.round === r.round)!.roster).toEqual([ME, YOU]);
+    const run = knockout(r);
+    roomOf(r.code).attacks = rowsFor(run, r);
+    if (youOut) expect(await handleRoomSubmit(deps, YOU, r.code, { round: r.round, forfeit: true }, new Uint8Array())).toEqual({ status: 200, body: { status: 'dnf' } });
+    clock(r.goAt + STOP_AT + 1000);
+    return { r, run };
+  }
+
+  it('an arcade knockout submit stores standing and ok', async () => {
+    const { r, run } = await playedKnockout();
+    // The run sent and took attacks, and survived to its stop.
+    expect(roomOf(r.code).attacks!.some((k) => k.from === ME)).toBe(true);
+    expect(roomOf(r.code).attacks!.some((k) => k.to === ME)).toBe(true);
+    expect(run.log.kind[run.log.n - 1]).toBe(EV_STOP);
+    const standing = replay(run.log).standing!;
+    expect(standing).toBeGreaterThanOrEqual(STANDING_ALIVE);
+    expect(await submit(ME, r.code, await submission(run, r.id, r.round))).toEqual(ok);
+    expect(resultOf(r.code, ME, r.round)).toMatchObject({ status: 'ok', reason: null, standing });
+  });
+
+  it('a forged row voids with reason attacks', async () => {
+    const { r, run } = await playedKnockout();
+    const mine = roomOf(r.code).attacks!.filter((k) => k.from === ME);
+    const last = mine[mine.length - 1];
+    roomOf(r.code).attacks!.push({ ...last, seq: last.seq + 1, at: last.at + 500 });
+    expect(await submit(ME, r.code, await submission(run, r.id, r.round))).toEqual(voided);
+    expect(resultOf(r.code, ME, r.round)).toMatchObject({ status: 'void', reason: 'attacks', score: 0, standing: null });
+  });
+
+  it('a dropped row aimed at the player voids with reason attacks', async () => {
+    const { r, run } = await playedKnockout();
+    const room = roomOf(r.code);
+    const first = room.attacks!.findIndex((k) => k.to === ME);
+    room.attacks!.splice(first, 1);
+    expect(await submit(ME, r.code, await submission(run, r.id, r.round))).toEqual(voided);
+    expect(resultOf(r.code, ME, r.round)).toMatchObject({ status: 'void', reason: 'attacks' });
+  });
+
+  it('a stop while the other player has no result voids with reason stop', async () => {
+    const { r, run } = await playedKnockout(false);
+    expect(await submit(ME, r.code, await submission(run, r.id, r.round))).toEqual(voided);
+    expect(resultOf(r.code, ME, r.round)).toMatchObject({ status: 'void', reason: 'stop', standing: null });
+  });
+
+  it('the judge reads rows only after the claim is taken', async () => {
+    const { r, run } = await playedKnockout();
+    const calls: string[] = [];
+    const store = deps.store;
+    const round = store.roomRound.bind(store);
+    const arcade = store.roomArcade.bind(store);
+    const write = store.roomSubmit.bind(store);
+    vi.spyOn(store, 'roomRound').mockImplementation(async (u, c, claim) => {
+      const row = await round(u, c, claim);
+      calls.push(`roomRound ${claim} ${row?.claim}`);
+      return row;
+    });
+    vi.spyOn(store, 'roomArcade').mockImplementation(async (id, n) => {
+      // The claim on ME's slot is held while the rows are read.
+      const held = (state.roomLimits ?? []).some((l) => l.userId === ME && l.kind === 'replay' && l.roomId === id && l.round === n);
+      calls.push(`roomArcade held=${held}`);
+      return arcade(id, n);
+    });
+    vi.spyOn(store, 'roomSubmit').mockImplementation(async (u, id, n, result) => {
+      calls.push(`roomSubmit ${result.status}`);
+      return write(u, id, n, result);
+    });
+    expect(await submit(ME, r.code, await submission(run, r.id, r.round))).toEqual(ok);
+    expect(calls).toEqual([`roomRound ${r.round} ok`, 'roomArcade held=true', 'roomSubmit ok']);
+  });
+
+  it('a run void before the rows are due never reads them', async () => {
+    const { r, run } = await playedKnockout();
+    const read = vi.spyOn(deps.store, 'roomArcade');
+    // A forged standing fails the replay's match.
+    expect(await submit(ME, r.code, await submission(run, r.id, r.round, { standing: run.result.standing! + 1 }))).toEqual(voided);
+    expect(resultOf(r.code, ME, r.round)).toMatchObject({ status: 'void', reason: 'mismatch' });
+    expect(read).not.toHaveBeenCalled();
+  });
+
+  it('a classic round never reads rows and stores no standing', async () => {
+    const r = await started();
+    const run = honest(r.config, r.seed);
+    clock(r.goAt + r.config.durationMs);
+    const read = vi.spyOn(deps.store, 'roomArcade');
+    expect(await submit(ME, r.code, await submission(run, r.id, r.round))).toEqual(ok);
+    expect(read).not.toHaveBeenCalled();
+    expect(resultOf(r.code, ME, r.round)).toMatchObject({ status: 'ok', standing: null });
   });
 });

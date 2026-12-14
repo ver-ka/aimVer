@@ -7,6 +7,7 @@
 // is read only to judge a run; members get the seed from room_state, which gives it to the roster alone.
 // Nothing here holds a secret, so the fake may import this file.
 
+import { arcadeVerdict } from '../account/arcadeVerdict';
 import { parseRunSummary } from '../account/summary';
 import type { RunSummary } from '../store';
 import { roomTiming, verifyRoomRun } from '../account/verify';
@@ -150,7 +151,11 @@ function metaOf(meta: unknown): { round: number; forfeit: boolean; summary: unkn
   return meta.summary === undefined ? null : { round: meta.round as number, forfeit: false, summary: meta.summary };
 }
 
-/** The judging of a run of round `row` (step 7): void with the reason, or ok with the replayed numbers. */
+/**
+ * The judging of a run of round `row` (step 7): void with the reason, or ok with the replayed numbers
+ * (and a knockout's standing). An arcade round's run is then checked against the round's rows
+ * (arcadeVerdict): void `attacks` or `stop` when they disagree.
+ */
 async function judgeRoomRun(deps: ServerDeps, row: RoomRoundRow, user: string, summary: RunSummary, logGz: Uint8Array): Promise<RoomResultRow> {
   const log = await logOf(logGz);
   if (log === null) return zero('void', 'bad_log');
@@ -167,8 +172,17 @@ async function judgeRoomRun(deps: ServerDeps, row: RoomRoundRow, user: string, s
   // The replayed end, the server's go time, deadline and clock: room_submit would store a late run if no read had closed the round.
   const timing = roomTiming(row.goAt, v.result.endedAtMs, row.deadline, deps.now());
   if (timing !== 'ok') return zero('void', timing);
+  if (row.config.arcade) {
+    // Read only now, once: after the replay, and under the replay claim room_round took before this
+    // judge ran. room_attack refuses the player's own inserts while the claim is younger than 10 s
+    // ('judging'), so no row of theirs lands after this read unseen by the sender check. Rows aimed at
+    // them still may; arcadeVerdict's victim window never requires one (see there). No retries.
+    const verdict = arcadeVerdict(log, user, row.roster, await deps.store.roomArcade(row.roomId, row.round), v.result.endedAtMs);
+    if (verdict !== null) return zero('void', verdict);
+  }
   const { score, hits, shots, accuracy } = v.summary;
-  return { status: 'ok', reason: null, score, hits, shots, accuracy, standing: null };
+  // A knockout round's replayed standing; none for a classic round or a score race.
+  return { status: 'ok', reason: null, score, hits, shots, accuracy, standing: v.result.standing ?? null };
 }
 
 /** room_submit's answer as the reply: 200 for a fresh result, 409 `done` with the stored status, 404 `no_round`. */

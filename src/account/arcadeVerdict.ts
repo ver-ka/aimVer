@@ -1,0 +1,99 @@
+// The arcade half of a room run's judging (src/server/rooms.ts judgeRoomRun, arcade rounds only): the
+// run's log and the round's room_attacks rows and results must agree in both directions, or the run is
+// void. A sender's rows must be sends its replay made; a victim's incoming events must be rows aimed at
+// them, and every row aimed at them in time must be in their log; a last-standing stop must come after
+// every other roster player is out. A forged row (one no replay sent) voids its sender at their own
+// submit; a victim who played under it passes, since the row exists. Pure: no I/O.
+
+import { EV_INCOMING, EV_STOP, replayRun, unpackIncoming, type RunLog, type Send } from '../sim';
+import { STANDING_ALIVE } from '../sim/arcade/tuning';
+import type { ServerStore } from '../server/store';
+
+/**
+ * How long after a row aimed at a player is inserted (its server run time, `atMs`) their log must
+ * hold it. A row whose window outlasts the run (atMs + VICTIM_WINDOW_MS > the run's end) is not
+ * required: the run may have ended first.
+ */
+export const VICTIM_WINDOW_MS = 5000;
+
+/** A round's rows and results as the judge reads them (ServerStore.roomArcade). */
+export type ArcadeRows = Awaited<ReturnType<ServerStore['roomArcade']>>;
+
+/** Why an arcade run is void: its rows and log disagree (`attacks`), or its stop came too soon (`stop`). */
+export type ArcadeVoid = 'attacks' | 'stop';
+
+/** A row's or an incoming event's identity: its sender and seq (unique per round, room_attacks' key). */
+const keyOf = (from: string, seq: number): string => `${from} ${seq}`;
+
+/**
+ * Whether the arcade run `log` of player `me` agrees with its round's rows `data`; null when it does.
+ * `roster` is the round's roster (user ids by slot), `endedAtMs` the replayed run's end. The log must
+ * have passed verifyRoomRun (badShape: incoming senders are valid other slots with rising seqs, at most
+ * one stop, last). In order:
+ * - sender: each row from `me` is the replay's send of the same seq, to `roster[send.to]`, with the
+ *   same kind, level and sentMs; else `attacks`. A send with no row is allowed (its insert failed, or
+ *   was refused for a target already out: the sender loses it);
+ * - victim: each incoming event is exactly one row aimed at `me`, matched by sender and seq, with the
+ *   same kind, level and sentMs, and no row matches two events; each row aimed at `me` with
+ *   atMs + VICTIM_WINDOW_MS <= endedAtMs is logged at t <= atMs + VICTIM_WINDOW_MS; else `attacks`;
+ * - stop (a log whose last event is a stop, at t): every other roster player has a result, and each
+ *   `ok` one was knocked out (a finite standing below STANDING_ALIVE, their knockout time) at or before
+ *   t; void and dnf count as out; else `stop`. A null standing (a survivor's, a score race's) is `stop`.
+ * Replays `log` once for its sends.
+ */
+export function arcadeVerdict(log: RunLog, me: string, roster: readonly string[], data: ArcadeRows, endedAtMs: number): ArcadeVoid | null {
+  // Sender.
+  const sends = new Map<number, Send>();
+  for (const s of replayRun(log).arcade?.sends ?? []) sends.set(s.seq, s);
+  for (const r of data.attacks) {
+    if (r.from !== me) continue;
+    const s = sends.get(r.seq);
+    if (s === undefined || roster[s.to] !== r.to || s.kind !== r.kind || s.level !== r.level || s.sentMs !== r.sentMs) return 'attacks';
+  }
+
+  // Victim. Rows aimed at me may still be inserted while this runs (the target has no result yet).
+  // None of them is ever required: the judge reads the rows after the database's clock has passed
+  // go + endedAtMs - TICKET_EARLY_MS (2000 ms; handleRoomSubmit's check before any unzip), so a row
+  // inserted later has atMs + VICTIM_WINDOW_MS > endedAtMs. One the log holds was fetched before the
+  // submit, so it was read. The judge runs inside the replay claim's 10 s window; no retries.
+  const aimed = new Map<string, (typeof data.attacks)[number]>();
+  for (const r of data.attacks) {
+    if (r.to !== me) continue;
+    const key = keyOf(r.from, r.seq);
+    // Never two rows of one sender and seq (the table's key); if there were, neither could be matched exactly.
+    if (aimed.has(key)) return 'attacks';
+    aimed.set(key, r);
+  }
+  const logged = new Map<string, number>();
+  for (let i = 0; i < log.n; i++) {
+    if (log.kind[i] !== EV_INCOMING) continue;
+    const a = unpackIncoming(log.dx[i], log.dy[i]);
+    const from = a === null ? undefined : roster[a.from];
+    if (a === null || from === undefined || from === me) return 'attacks';
+    const key = keyOf(from, a.seq);
+    const r = aimed.get(key);
+    if (r === undefined || logged.has(key) || r.kind !== a.kind || r.level !== a.level || r.sentMs !== a.sentMs) return 'attacks';
+    logged.set(key, log.t[i]);
+  }
+  for (const [key, r] of aimed) {
+    const due = r.atMs + VICTIM_WINDOW_MS;
+    if (due > endedAtMs) continue;
+    const t = logged.get(key);
+    if (t === undefined || t > due) return 'attacks';
+  }
+
+  // Stop.
+  const last = log.n - 1;
+  if (last >= 0 && log.kind[last] === EV_STOP) {
+    const stopT = log.t[last];
+    for (const user of roster) {
+      if (user === me) continue;
+      const res = data.results.find((x) => x.userId === user);
+      if (res === undefined) return 'stop';
+      if (res.status === 'void' || res.status === 'dnf') continue;
+      const s = res.standing;
+      if (s === null || !Number.isFinite(s) || s >= STANDING_ALIVE || s > stopT) return 'stop';
+    }
+  }
+  return null;
+}

@@ -108,6 +108,59 @@ export function arcadeRun(cfg: RunConfig, stopAt: number | null = null): { log: 
   return { log: w.finish(), result: run.result() };
 }
 
+/** An attack arriving at run time `t`, a multiple of 8 ms, as scriptedArcadeRun takes it. */
+export type Arrival = { t: number; a: Incoming };
+
+/**
+ * A live arcade run of `cfg` (arcadeRunCfg, a clicking drill) with only the attacks given, logged as
+ * a session logs it: from a mirror Run, nothing after its end. The first listed target is shot every
+ * 152 ms, every tenth shot 3 deg high, so the meter fills and attacks go out (arcadeRun's steady stream
+ * of arrivals blocks them all). Each of `arrivals` comes in at its time, the target changes at each of
+ * `targets` ([t, slot], t a multiple of 8 ms), and a knockout stops at `stopAt`, if given.
+ */
+export function scriptedArcadeRun(
+  cfg: RunConfig,
+  o: { arrivals?: readonly Arrival[]; targets?: readonly (readonly [t: number, slot: number])[]; stopAt?: number | null } = {},
+): { log: RunLog; result: RunResult } {
+  if (!cfg.arcade || cfg.drill === 'tracking') throw new Error('scriptedArcadeRun: an arcade config of a clicking drill');
+  const { arrivals = [], targets = [], stopAt = null } = o;
+  const run = new Run(cfg);
+  const w = new LogWriter(cfg);
+  let shots = 0;
+  for (let t = 8; t < cfg.durationMs; t += 8) {
+    run.advance(t);
+    if (run.finished) break;
+    if (stopAt !== null && t >= stopAt) {
+      run.stop(t);
+      w.stop(t);
+      break;
+    }
+    for (const x of arrivals) {
+      if (x.t !== t || run.finished) continue;
+      run.incoming(t, x.a);
+      w.incoming(t, x.a);
+    }
+    for (const [at, slot] of targets) {
+      if (at !== t || run.finished) continue;
+      run.target(t, slot);
+      w.target(t, slot);
+    }
+    if (run.finished) break;
+    if (t % 152 !== 0) continue;
+    const tg = run.targets()[0];
+    if (!tg) continue;
+    const [cx, cy] = countsTo(run.aim, tg, cfg.degPerCount);
+    const dx = run.arcade?.mirrored() ? -cx : cx;
+    const dy = cy - (++shots % 10 === 0 ? Math.round(3 / cfg.degPerCount) : 0);
+    run.move(t, dx, dy);
+    w.move(t, dx, dy);
+    run.down(t);
+    w.down(t);
+  }
+  run.advance(cfg.durationMs);
+  return { log: w.finish(), result: run.result() };
+}
+
 /**
  * Each move of a script split into 3 to 6 unequal moves over the end of the time since the previous
  * event, landing where the move did; times and counts both unevenly spaced. Clicks and the aim at each
