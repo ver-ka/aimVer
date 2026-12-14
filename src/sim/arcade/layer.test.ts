@@ -480,6 +480,57 @@ describe('Arcade', () => {
     expect(a.counts.golds).toBe(1);
   });
 
+  it('tracking under focus: an off stretch changes nothing while focus lasts, and breaks on the first tick at or after focusUntil', () => {
+    // A tracking layer held on target from the start until its first gold window rolls focus.
+    let a: Arcade | null = null;
+    let T = 0;
+    for (let seed = 1; seed < 200 && a === null; seed++) {
+      const b = make('tracking', { seed, durationMs: 60000 });
+      T = 0;
+      while (b.counts.golds === 0) {
+        T += 2;
+        b.begin(T);
+        b.tickEnd(true);
+      }
+      if (b.lastPowerUp === 'focus') a = b;
+    }
+    if (a === null) throw new Error('no seed rolls focus on tracking');
+    const t = a;
+    const ticks = (on: boolean, ms: number): void => {
+      for (let i = 0; i < ms / 2; i++) {
+        T += 2;
+        t.begin(T);
+        t.tickEnd(on);
+      }
+    };
+    expect(t.focusUntil).toBe(T + 6000);
+
+    // (b) Off for 500 ms inside focus, then back on: the combo and the step accumulator both survive.
+    const combo0 = t.combo;
+    while (t.combo === combo0) ticks(true, 2); // a step just landed: the accumulator is 0
+    const combo = t.combo;
+    ticks(true, 100);
+    ticks(false, 500);
+    expect(t.combo).toBe(combo);
+    ticks(true, 148); // 248 ms on target since the last step
+    expect(t.combo).toBe(combo);
+    ticks(true, 2); // 250 ms
+    expect(t.combo).toBe(combo + 1);
+    expect(t.combo).toBeGreaterThanOrEqual(10);
+
+    // (a) Off from here past focusUntil: no break before it, one break on the first tick at or after it.
+    const breaks = t.counts.breaks;
+    while (T + 2 < t.focusUntil) ticks(false, 2);
+    expect(T + 2).toBe(t.focusUntil);
+    expect(t.combo).toBe(combo + 1);
+    expect(t.counts.breaks).toBe(breaks);
+    ticks(false, 2); // T === focusUntil
+    expect(t.combo).toBe(0);
+    expect(t.counts.breaks).toBe(breaks + 1);
+    ticks(false, 1000);
+    expect(t.counts.breaks).toBe(breaks + 1);
+  });
+
   it('setTarget() changes the slot; an own slot or one out of range is ignored', () => {
     const a = make('flicks', { slot: 1, roster: 4 });
     expect(a.target).toBe(2);

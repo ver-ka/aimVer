@@ -134,6 +134,8 @@ export class Arcade {
   /** Tracking: on-target ms toward the next combo step, and off-target ms in a row. */
   private trackOn = 0;
   private trackOff = 0;
+  /** Tracking: this off-target stretch has already broken the combo. */
+  private trackBroken = false;
   private nextSeq = 1;
   private now = 0;
 
@@ -266,6 +268,7 @@ export class Arcade {
     if (onTarget === null) return;
     if (onTarget) {
       this.trackOff = 0;
+      this.trackBroken = false;
       this.trackOn += TICK_MS;
       while (this.trackOn >= TRACK_STEP_MS) {
         this.trackOn -= TRACK_STEP_MS;
@@ -278,9 +281,11 @@ export class Arcade {
           this.gold();
         }
       }
-    } else if (this.trackOff < TRACK_BREAK_MS) {
-      this.trackOff += TICK_MS;
-      if (this.trackOff >= TRACK_BREAK_MS) {
+    } else {
+      if (this.trackOff < TRACK_BREAK_MS) this.trackOff += TICK_MS;
+      // Focus holds the break off (nothing resets); it comes on the first tick after focus ends.
+      if (this.trackOff >= TRACK_BREAK_MS && !this.trackBroken && this.now >= this._focusUntil) {
+        this.trackBroken = true;
         this.trackOn = 0;
         this.breakCombo();
       }
