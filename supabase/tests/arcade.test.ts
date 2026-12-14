@@ -408,6 +408,58 @@ describe('arcade', () => {
     });
   });
 
+  describe("room_round's replay claim (replaced here: it takes the round's row lock)", () => {
+    /**
+     * room_round as the service role, and the locks its transaction holds once it has answered: round
+     * 1's row locked by it (xmax, as room_attack's lock test reads it), and its row-level locks on
+     * room_rounds and on rooms (RowShareLock, which `for update` takes on the table).
+     */
+    const roundLocks = (uid: string, code: string, roomId: string, claim: number | null) =>
+      db.as(SERVICE, async (q) => {
+        const [{ v }] = await q<{ v: Json | null }>(`select public.room_round($1, $2, $3) as v`, [uid, code, claim]);
+        let lock: Json = {};
+        await asSuper(
+          q,
+          async () => {
+            [lock] = await q<Json>(
+              `select
+                 (select x.xmax::text = (txid_current() % 4294967296)::text from public.room_rounds x where x.room_id = $1 and x.round = 1) as round_locked,
+                 (select count(*)::int from pg_locks l where l.relation = 'public.room_rounds'::regclass and l.mode = 'RowShareLock' and l.pid = pg_backend_pid()) as round_share,
+                 (select count(*)::int from pg_locks l where l.relation = 'public.rooms'::regclass and l.mode = 'RowShareLock' and l.pid = pg_backend_pid()) as room_share`,
+              [roomId],
+            );
+          },
+          'service_role',
+        );
+        return { claim: v?.claim ?? null, ...lock };
+      });
+
+    it('a claim locks the round row (for update) after the room row, before it checks: taken and pending alike', async () => {
+      const { id, code, members: [a] } = await playing(2, KNOCKOUT);
+      expect(await roundLocks(a, code, id, 1)).toEqual({ claim: 'ok', round_locked: true, round_share: 1, room_share: 1 });
+      // a refusal that writes nothing (room_limits has no key on room_rounds) still took the lock, so the check ran under it
+      expect(await roundLocks(a, code, id, 1)).toEqual({ claim: 'pending', round_locked: true, round_share: 1, room_share: 1 });
+    });
+
+    it('a call that asks no claim (a forfeit, a plain read) or names another round leaves the round row unlocked', async () => {
+      const { id, code, members: [a] } = await playing(2, KNOCKOUT);
+      expect(await roundLocks(a, code, id, null)).toEqual({ claim: null, round_locked: false, round_share: 0, room_share: 1 });
+      expect(await roundLocks(a, code, id, 2)).toEqual({ claim: null, round_locked: false, round_share: 0, room_share: 1 });
+      // The lazy close of an overdue round locks it, as it always has (room_settle), claim or none.
+      await db.sql(`update public.room_rounds set deadline = now() - interval '1 second' where room_id = $1`, [id]);
+      expect(await roundLocks(a, code, id, null)).toEqual({ claim: null, round_locked: true, round_share: 1, room_share: 1 });
+    });
+
+    it("an attack before the claim is in the judge's read; one after it answers 'judging'", async () => {
+      const { id, code, members: [a, b] } = await playing(2, KNOCKOUT);
+      expect(await attack(a, id, { to: b, seq: 1 })).toBe('ok');
+      expect(await svc(`public.room_round($1, $2, $3)`, [a, code, 1])).toMatchObject({ claim: 'ok' });
+      expect(((await svc(`public.room_arcade_of($1, $2)`, [id, 1])) as { attacks: Json[] }).attacks).toMatchObject([{ from: a, seq: 1 }]);
+      expect(await attack(a, id, { to: b, seq: 2 })).toBe('judging');
+      expect(await rows(id)).toHaveLength(1);
+    });
+  });
+
   describe('standing', () => {
     it('room_submit stores standing; room_settle ranks by standing then score', async () => {
       const { id, members: [a, b, c, d] } = await playing(4, KNOCKOUT);

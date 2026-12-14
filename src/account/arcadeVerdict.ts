@@ -16,6 +16,13 @@ import type { ServerStore } from '../server/store';
  */
 export const VICTIM_WINDOW_MS = 5000;
 
+/**
+ * How far past a stop another player's knockout time may read and still count as out before it: the
+ * clients' clocks of go differ, and a player may submit up to TICKET_EARLY_MS before go + their end on
+ * the server's clock, so a survivor can see a result while their own run time still reads below it.
+ */
+export const STOP_SKEW_MS = 3000;
+
 /** A round's rows and results as the judge reads them (ServerStore.roomArcade). */
 export type ArcadeRows = Awaited<ReturnType<ServerStore['roomArcade']>>;
 
@@ -38,7 +45,8 @@ const keyOf = (from: string, seq: number): string => `${from} ${seq}`;
  *   atMs + VICTIM_WINDOW_MS <= endedAtMs is logged at t <= atMs + VICTIM_WINDOW_MS; else `attacks`;
  * - stop (a log whose last event is a stop, at t): every other roster player has a result, and each
  *   `ok` one was knocked out (a finite standing below STANDING_ALIVE, their knockout time) at or before
- *   t; void and dnf count as out; else `stop`. A null standing (a survivor's, a score race's) is `stop`.
+ *   t + STOP_SKEW_MS; void and dnf count as out; else `stop`. A null standing (a survivor's, a score
+ *   race's) is `stop`.
  * Replays `log` once for its sends.
  */
 export function arcadeVerdict(log: RunLog, me: string, roster: readonly string[], data: ArcadeRows, endedAtMs: number): ArcadeVoid | null {
@@ -92,7 +100,8 @@ export function arcadeVerdict(log: RunLog, me: string, roster: readonly string[]
       if (res === undefined) return 'stop';
       if (res.status === 'void' || res.status === 'dnf') continue;
       const s = res.standing;
-      if (s === null || !Number.isFinite(s) || s >= STANDING_ALIVE || s > stopT) return 'stop';
+      // Skew is safe: each one is already out (stored, knocked out), and alive outranks every knockout, so stopping early gains no place.
+      if (s === null || !Number.isFinite(s) || s >= STANDING_ALIVE || s > stopT + STOP_SKEW_MS) return 'stop';
     }
   }
   return null;

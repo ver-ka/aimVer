@@ -18,7 +18,7 @@
 --   2. 'closed': the round is closed, or now() is before go_at or past go_at + its config's durationMs;
 --   3. 'done': the caller has a result for the round;
 --   4. 'judging': the caller holds a replay claim on the round younger than ROOM_REPLAY_CLAIM_MS (10 s,
---      room_round's window), so no row lands while the judge reads the caller's rows;
+--      room_round's window), so no row lands while the judge reads the caller's rows (see Locks);
 --   5. 'bad_target': the target is not on the roster, is the caller, has a result, or has no account;
 --   6. 'bad_seq': the seq is not above the caller's highest this round, or is past 1023;
 --   7. 'bad_time': sent_ms is more than 3000 off the server's run time (room_ms(now()) - room_ms(go_at)),
@@ -41,6 +41,19 @@
 -- before them. room_attack takes no other row lock first, so it waits on no room lock and cannot
 -- deadlock with the member calls, which lock the room and then the round.
 --
+-- The replay claim and the 'judging' check: room_round (replaced below, its 000022 body with one
+-- change) takes the round's row `for update` too when a claim is asked for the latest open round,
+-- after the room's row as before and before it reads the caller's result or checks and writes the
+-- claim. So the claim and room_attack's check run one after the other on that row lock, and the
+-- judge, which reads the round's rows (room_arcade_of) only after room_round has answered 'ok', sees
+-- every row of the caller's: an attack that took the lock first committed before the claim, so the
+-- read sees its row; one that waited for the claim checks after it commits (read committed: each
+-- statement sees what committed before it) and answers 'judging'. Without the round lock the two met
+-- on no lock, and an attack that checked just before the claim committed could commit after the read,
+-- unseen by the sender check (src/account/arcadeVerdict.ts). A call asking no claim (a forfeit, a
+-- plain read) takes no round lock for it; the lazy close of an overdue round (room_settle) locks the
+-- round's row as it always has.
+--
 -- room_arcade (authenticated) is the target's read: { attacks: [{ from, seq, kind, level, sentMs, atMs
 -- }], out: [uuid] }, the rows aimed at the caller in created_at order, atMs being room_ms(created_at) -
 -- room_ms(go_at), and out the roster players with a result for the round (any status), in roster
@@ -59,7 +72,8 @@
 --
 -- An app deployed before this migration keeps working on it: it adds a table, a nullable column and
 -- functions under new names; room_submit keeps its signature and answer (a submit without 'standing'
--- stores null) and room_settle places every round without a standing exactly as before. The new
+-- stores null), room_settle places every round without a standing exactly as before, and room_round
+-- keeps its signature and answer (a claim now also waits for the round's row lock). The new
 -- column's check reads room_results under a short ACCESS EXCLUSIVE lock, and the foreign keys take a
 -- short SHARE ROW EXCLUSIVE lock on auth.users and room_rounds; a lock it cannot get in 5 s fails the
 -- migration (lock_timeout) rather than hold rooms or sign-ups queued behind it.
@@ -356,5 +370,81 @@ $$;
 
 revoke execute on function public.room_submit(uuid, uuid, integer, jsonb) from public, anon, authenticated;
 grant execute on function public.room_submit(uuid, uuid, integer, jsonb) to service_role;
+
+-- The replay claim under the round's lock (20261204000022_rooms.sql's room_round) -----------------
+
+-- The latest round of p_code's open room, for p_user who is a current member of it (marked seen):
+-- { room_id, round, config, seed, go_at, deadline, roster, closed, mine, claim, now } with times as epoch
+-- ms, mine being p_user's stored status for that round ('ok', 'void', 'dnf') or null, now the database's
+-- clock; else null. An overdue open round is closed first (and nudged). Membership is proven with a plain
+-- select before the room's row lock. p_claim (the round the caller will replay; null for none, as for a
+-- forfeit) asks a replay claim on the caller's slot, under the lock: claim is 'ok' (taken), 'pending' (a
+-- claim younger than ROOM_REPLAY_CLAIM_MS, 10 s, holds the slot), 'too_fast' (ROOM_REPLAYS_SLOT_MAX, 6,
+-- for the slot, or ROOM_REPLAYS_HOUR_MAX, 300, in the last hour), or null when none was asked or the slot
+-- cannot be replayed (another round than the latest, a closed round, a stored result, not on the roster).
+-- A claim asked for the latest open round also takes the round's row lock (`for update`, after the
+-- room's) before the caller's result is read and the claim checked or written, so a claim and
+-- room_attack's 'judging' check never interleave (the header's Locks).
+create or replace function public.room_round(p_user uuid, p_code text, p_claim integer default null) returns jsonb
+  language plpgsql volatile security definer set search_path = ''
+  as $$
+declare
+  rid uuid;
+  rr public.room_rounds;
+  mine text;
+  claim text;
+begin
+  select r.id into rid from public.rooms r where r.code = upper(p_code) and r.closed_at is null;
+  if rid is null then return null; end if;
+  if not exists (select 1 from public.room_members m where m.room_id = rid and m.user_id = p_user and not m.kicked and m.left_at is null) then
+    return null;
+  end if;
+  select r.id into rid from public.rooms r where r.id = rid and r.closed_at is null for update;
+  if rid is null then return null; end if;
+  update public.room_members m set seen_at = now()
+  where m.room_id = rid and m.user_id = p_user and not m.kicked and m.left_at is null;
+  if not found then return null; end if;
+  select * into rr from public.room_rounds x where x.room_id = rid order by x.round desc limit 1;
+  if not found then return null; end if;
+  if rr.closed_at is null and now() > rr.deadline and public.room_settle(rid, rr.round) then
+    perform public.room_nudge(rid);
+    select * into rr from public.room_rounds x where x.room_id = rid and x.round = rr.round;
+  end if;
+  -- the one change from 000022: a claim's round row lock, after the room's, before any check of the claim
+  if p_claim is not null and p_claim = rr.round and rr.closed_at is null then
+    select * into rr from public.room_rounds x where x.room_id = rid and x.round = rr.round for update;
+  end if;
+  select y.status into mine from public.room_results y where y.room_id = rid and y.round = rr.round and y.user_id = p_user;
+  if p_claim is not null and p_claim = rr.round and rr.closed_at is null and mine is null and p_user = any(rr.roster) then
+    if exists (
+      select 1 from public.room_limits l
+      where l.user_id = p_user and l.kind = 'replay' and l.room_id = rid and l.round = rr.round and l.at > now() - interval '10 seconds'
+    ) then
+      claim := 'pending';
+    elsif (select count(*) from public.room_limits l where l.user_id = p_user and l.kind = 'replay' and l.room_id = rid and l.round = rr.round) >= 6
+      or (select count(*) from public.room_limits l where l.user_id = p_user and l.kind = 'replay' and l.at > now() - interval '1 hour') >= 300 then
+      claim := 'too_fast';
+    else
+      insert into public.room_limits (user_id, kind, room_id, round) values (p_user, 'replay', rid, rr.round);
+      claim := 'ok';
+    end if;
+  end if;
+  return jsonb_build_object(
+    'room_id', rid,
+    'round', rr.round,
+    'config', rr.config,
+    'seed', rr.seed,
+    'go_at', public.room_ms(rr.go_at),
+    'deadline', public.room_ms(rr.deadline),
+    'roster', to_jsonb(rr.roster),
+    'closed', rr.closed_at is not null,
+    'mine', mine,
+    'claim', claim,
+    'now', public.room_ms(clock_timestamp()));
+end;
+$$;
+
+revoke execute on function public.room_round(uuid, text, integer) from public, anon, authenticated;
+grant execute on function public.room_round(uuid, text, integer) to service_role;
 
 reset lock_timeout;

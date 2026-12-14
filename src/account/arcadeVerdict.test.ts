@@ -2,7 +2,7 @@ import { describe, expect, it } from 'vitest';
 import { ATTACK_KINDS, EV_INCOMING, EV_STOP, replayRun, unpackIncoming, type ArcadeWin, type Incoming, type Level, type RunLog, type RunResult } from '../sim';
 import { STANDING_ALIVE } from '../sim/arcade/tuning';
 import type { RoomAttackOf } from '../server/store';
-import { VICTIM_WINDOW_MS, arcadeVerdict, type ArcadeRows } from './arcadeVerdict';
+import { STOP_SKEW_MS, VICTIM_WINDOW_MS, arcadeVerdict, type ArcadeRows } from './arcadeVerdict';
 import { arcadeRunCfg, scriptedArcadeRun, type Arrival } from './testing';
 
 const A = '00000000-0000-4000-8000-00000000000a';
@@ -170,11 +170,21 @@ describe('arcadeVerdict', { timeout: 60000 }, () => {
     });
 
     it('stop fails when one has no result, or one survived (standing ≥ STANDING_ALIVE), or one was knocked out after the stop', () => {
+      // "After the stop" is past the clock-skew tolerance, STOP_SKEW_MS.
       expect(judge(stopped, attacks, [ok(B, 12000)])).toBe('stop');
       expect(judge(stopped, attacks, [])).toBe('stop');
       expect(judge(stopped, attacks, [ok(B, 12000), ok(C, STANDING_ALIVE + 4200)])).toBe('stop');
       expect(judge(stopped, attacks, [ok(B, 12000), ok(C, STANDING_ALIVE)])).toBe('stop');
-      expect(judge(stopped, attacks, [ok(B, stopT + 1), out(C, 'dnf')])).toBe('stop');
+      expect(judge(stopped, attacks, [ok(B, stopT + STOP_SKEW_MS + 1), out(C, 'dnf')])).toBe('stop');
+    });
+
+    it('a knockout up to 3 s after the stop passes (clock skew), 3.001 s fails; a survivor fails at any time', () => {
+      expect(STOP_SKEW_MS).toBe(3000);
+      expect(judge(stopped, attacks, [ok(B, stopT + 1), out(C, 'dnf')])).toBeNull();
+      expect(judge(stopped, attacks, [ok(B, stopT + 3000), out(C, 'dnf')])).toBeNull();
+      expect(judge(stopped, attacks, [ok(B, stopT + 3001), out(C, 'dnf')])).toBe('stop');
+      // A survivor's standing is never a knockout time, however early it would read.
+      for (const s of [STANDING_ALIVE, STANDING_ALIVE + 1, STANDING_ALIVE + 10_000]) expect(judge(stopped, attacks, [ok(B, s), out(C, 'dnf')])).toBe('stop');
     });
 
     it("stop fails on an ok result with no standing (a survivor's or a score race's) or a non-finite one", () => {
