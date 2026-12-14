@@ -12,7 +12,9 @@
 --
 -- room_attack (authenticated; the caller is auth.uid()) is the only way a row is written. It answers
 -- 'ok' or the first refusal, in this order:
---   1. 'not_found': no such round, or the caller is not on its roster (or has no account any more);
+--   1. 'not_found': no such round, a round that is no arcade round (its config's 'arcade' is not an
+--      object: a classic round, which takes no attacks), or the caller is not on its roster (or has no
+--      account any more);
 --   2. 'closed': the round is closed, or now() is before go_at or past go_at + its config's durationMs;
 --   3. 'done': the caller has a result for the round;
 --   4. 'judging': the caller holds a replay claim on the round younger than ROOM_REPLAY_CLAIM_MS (10 s,
@@ -42,9 +44,9 @@
 -- room_arcade (authenticated) is the target's read: { attacks: [{ from, seq, kind, level, sentMs, atMs
 -- }], out: [uuid] }, the rows aimed at the caller in created_at order, atMs being room_ms(created_at) -
 -- room_ms(go_at), and out the roster players with a result for the round (any status), in roster
--- order. A caller off the roster gets { error: 'not_found' }. room_arcade_of (service role) is the
--- judge's read of the whole round: { attacks: [{ from, to, seq, kind, level, sentMs, atMs }], results:
--- [{ user, status, standing }] }.
+-- order. A caller off the roster, or any caller on a classic round, gets { error: 'not_found' }.
+-- room_arcade_of (service role) is the judge's read of the whole round: { attacks: [{ from, to, seq,
+-- kind, level, sentMs, atMs }], results: [{ user, status, standing }] }.
 --
 -- Standing: room_results.standing (double precision, null or finite). room_submit stores p_result's
 -- 'standing' when it is a JSON number a double holds, else null (never an error). room_settle ranks ok
@@ -103,9 +105,13 @@ declare
   rr public.room_rounds;
   dur integer;
 begin
-  -- 1. on the roster, proven before the lock; then the round's row lock, and every check under it
+  -- 1. an arcade round and on its roster, proven before the lock; then the round's row lock, and every
+  -- check under it
   select * into rr from public.room_rounds x where x.room_id = p_room and x.round = p_round;
-  if not found or me is null or not coalesce(me = any(rr.roster), false) then return 'not_found'; end if;
+  if not found or jsonb_typeof(rr.config->'arcade') is distinct from 'object'
+    or me is null or not coalesce(me = any(rr.roster), false) then
+    return 'not_found';
+  end if;
   select * into rr from public.room_rounds x where x.room_id = p_room and x.round = p_round for update;
   if not found or not exists (select 1 from auth.users a where a.id = me) then return 'not_found'; end if;
 
@@ -180,7 +186,8 @@ begin
 end;
 $$;
 
--- The rows of round p_round of room p_room aimed at the caller, and the roster players out (the header).
+-- The rows of round p_round of room p_room aimed at the caller, and the roster players out; an arcade
+-- round only (the header).
 create function public.room_arcade(p_room uuid, p_round integer) returns jsonb
   language plpgsql stable security definer set search_path = ''
   as $$
@@ -189,7 +196,8 @@ declare
   rr public.room_rounds;
 begin
   select * into rr from public.room_rounds x where x.room_id = p_room and x.round = p_round;
-  if not found or me is null or not coalesce(me = any(rr.roster), false) then
+  if not found or jsonb_typeof(rr.config->'arcade') is distinct from 'object'
+    or me is null or not coalesce(me = any(rr.roster), false) then
     return jsonb_build_object('error', 'not_found');
   end if;
   return jsonb_build_object(

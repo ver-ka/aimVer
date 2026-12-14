@@ -30,6 +30,8 @@ const stored = (input: RoomSettingsInput): StoredRoomSettings => {
 };
 const SCORE_RACE = stored({ drill: 'gridshot', durationMs: 60000, twist: null, match: 'one', arcade: { win: 'score' } });
 const KNOCKOUT = stored({ drill: 'gridshot', durationMs: 90000, twist: null, match: 'one', arcade: { win: 'knockout' } });
+/** A classic room's settings: its rounds' config has no arcade key. */
+const CLASSIC = stored({ drill: 'gridshot', durationMs: 30000, twist: null, match: 'one' });
 /** How long a round has run when an attack is sent, unless a test says otherwise. */
 const RUN_MS = 10_000;
 /** Per second: a sender's attacks, and a target's received (room_attack's limits). */
@@ -196,6 +198,29 @@ describe('arcade', () => {
         // the roster still names them, and their token lives on a while
         expect(await attack(a, id, { to: b, seq: 1 })).toBe('not_found');
         expect(await rows(id)).toEqual([]);
+      });
+
+      it("refuses every call on a classic round (no config.arcade): 'not_found', first and before the lock", async () => {
+        const { id, members: [a, b, c] } = await playing(3, CLASSIC);
+        expect(CLASSIC.config).not.toHaveProperty('arcade');
+        // a call that would pass every other check
+        expect(await attack(a, id, { to: b, seq: 1 })).toBe('not_found');
+        // one that breaks every other rule still answers the first
+        await result(id, c);
+        expect(await attack(c, id, { to: c, seq: 0, kind: 'nuke', sentMs: RUN_MS + 5000, runMs: durationOf(CLASSIC) + 1 })).toBe('not_found');
+        // the round row is not locked for it
+        const locks = await db.as(user(a), async (q) => {
+          await q(`select public.room_attack($1, 1, $2, 2, 'tiny', 1, $3)`, [id, b, RUN_MS]);
+          return (await q<{ n: number }>(`select count(*)::int as n from pg_locks l where l.relation = 'public.room_rounds'::regclass and l.mode = 'RowShareLock' and l.pid = pg_backend_pid()`))[0].n;
+        });
+        expect(locks).toBe(0);
+        expect(await rows(id)).toEqual([]);
+        expect(await db.sql(`select * from realtime.messages where event = 'attack'`)).toEqual([]);
+
+        // an arcade key that is JSON null is no arcade round either
+        const arcade = await playing(2);
+        await db.sql(`update public.room_rounds set config = config || '{"arcade": null}' where room_id = $1`, [arcade.id]);
+        expect(await attack(arcade.members[0], arcade.id, { to: arcade.members[1], seq: 1 })).toBe('not_found');
       });
 
       it("refuses a round not yet open, past its length, or closed: 'closed'", async () => {
@@ -424,6 +449,14 @@ describe('arcade', () => {
       await submit(b, id, { status: 'ok', score: 50 });
       expect(await call(a, 'room_arcade($1, $2)', [id, 1])).toMatchObject({ out: [b, d] });
       expect(await call(b, 'room_arcade($1, $2)', [id, 1])).toEqual({ attacks: [], out: [b, d] });
+    });
+
+    it("answers { error: 'not_found' } on a classic round, even to a roster player with rows aimed at them", async () => {
+      const { id, members: [a, b] } = await playing(2, CLASSIC);
+      await seed(id, b, a, [1], 0);
+      await db.sql(`insert into public.room_results (room_id, round, user_id, status, score, hits, shots, accuracy) values ($1, 1, $2, 'ok', 1, 0, 0, 0)`, [id, b]);
+      expect(await call(a, 'room_arcade($1, $2)', [id, 1])).toEqual({ error: 'not_found' });
+      expect(await call(b, 'room_arcade($1, $2)', [id, 1])).toEqual({ error: 'not_found' });
     });
 
     it("answers a caller off the roster, an unknown round or null arguments with { error: 'not_found' }", async () => {
