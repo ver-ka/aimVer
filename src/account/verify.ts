@@ -28,6 +28,7 @@ import { analyzeRun, type RunAnalysis } from '../stats';
 import type { RunSummary } from '../store';
 import type { RoundConfig } from '../rooms/settings';
 import { ARCADE_SENDS_MAX, ROOM_MAX } from '../rooms/constants';
+import { ARCADE_TARGETS_MAX } from '../sim/log';
 import { isBoard } from './boards';
 import { TICKET_EARLY_MS } from './ticket';
 
@@ -47,8 +48,6 @@ export const LATE_EVENT_MS = 1000;
 export const CLICKS_PER_SEC_AVG = 20;
 /** The most clicks in any one second, [t, t + 1000). */
 export const CLICKS_PER_SEC_PEAK = 30;
-/** The most target changes an arcade log may hold. */
-export const ARCADE_TARGETS_MAX = 2000;
 
 export type Ineligible = 'drill' | 'length' | 'params' | 'modifiers' | 'rules' | 'playlist' | 'sens' | 'daily' | 'room';
 export type BadShape = 'cfg' | 'arrays' | 'kind' | 'arcade' | 'times' | 'late' | 'rate' | 'peak' | 'clicks';

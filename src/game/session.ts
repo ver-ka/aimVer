@@ -20,7 +20,7 @@ import {
 } from '../sim';
 import type { Arcade } from '../sim/arcade/layer';
 import type { Incoming } from '../sim/arcade/types';
-import { LOG_POOL, packable } from '../sim/log';
+import { ARCADE_TARGETS_MAX, LOG_POOL, packable } from '../sim/log';
 import type { StartMode } from '../store';
 import { createArcadeCues } from './arcadeCues';
 import { FOG_ATTACK_FAR, FOG_ATTACK_NEAR, visualsWatcher } from './arcadeVisuals';
@@ -119,7 +119,10 @@ export interface ArcadeControl {
    * logged from that sender (a row fetched again). A kind the drill has no use for is still logged.
    */
   incoming(a: Incoming): void;
-  /** Sends go to roster slot `slot` from now: another roster slot than this player's, not the current target. */
+  /**
+   * Sends go to roster slot `slot` from now: another roster slot than this player's, not the current
+   * target. Ignored once ARCADE_TARGETS_MAX changes are logged (badShape would void the run).
+   */
   target(slot: number): void;
   /** Last standing (knockout only): logs the stop, plays the win cue and ends the session as finished, at once. */
   stop(): void;
@@ -617,6 +620,8 @@ export function startTask<C extends TaskConfig, R extends { endedAtMs: number }>
     if (seat === undefined) return null;
     // The latest seq logged from each roster slot (a packable from is 0..7); seqs start at 1.
     const lastSeq = new Int32Array(8);
+    /** Target events logged so far. */
+    let targets = 0;
     const other = (slot: number): boolean => Number.isInteger(slot) && slot >= 0 && slot < seat.roster && slot !== seat.slot;
     return {
       state,
@@ -629,9 +634,11 @@ export function startTask<C extends TaskConfig, R extends { endedAtMs: number }>
         arcadeRun.incoming(t, a);
       },
       target(slot) {
-        if (!other(slot) || slot === state.target) return;
+        // Past ARCADE_TARGETS_MAX logged changes badShape voids the run: keys mashed that long change nothing more.
+        if (!other(slot) || slot === state.target || targets >= ARCADE_TARGETS_MAX) return;
         const t = outsideTime();
         if (t < 0) return;
+        targets++;
         log.target(t, slot);
         arcadeRun.target(t, slot);
       },

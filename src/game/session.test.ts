@@ -1,7 +1,7 @@
 import { afterEach, describe, expect, it, vi } from 'vitest';
 import { FakeInput, type InputSink } from '../input';
 import type { Arena } from '../render/arena';
-import { LOG_POOL } from '../sim/log';
+import { ARCADE_TARGETS_MAX, LOG_POOL } from '../sim/log';
 import {
   anglesTo,
   EV_DOWN,
@@ -1792,6 +1792,25 @@ describe('arcade control', () => {
     ]);
     expect(Array.from(log.dx)).toEqual([0, 2, 0]);
     expect(badShape(log)).toBeNull();
+  });
+
+  it('target: ignored once the log holds ARCADE_TARGETS_MAX target events, so mashing 1 to 4 never voids the run', () => {
+    expect(ARCADE_TARGETS_MAX).toBe(2000);
+    const h = open(arcadeCfg());
+    const c = control(h);
+    h.frame(START + 16);
+    // slots 0 and 2 in turn: each call a change, each logged
+    for (let i = 0; i < ARCADE_TARGETS_MAX; i++) c.target(i % 2 === 0 ? 0 : 2);
+    expect(c.state.target).toBe(2);
+    c.target(0);
+    expect(c.state.target).toBe(2);
+    c.stop();
+    const log = finished(h).log;
+    let targets = 0;
+    for (let i = 0; i < log.n; i++) if (log.kind[i] === EV_TARGET) targets++;
+    expect(targets).toBe(ARCADE_TARGETS_MAX);
+    expect(badShape(log)).toBeNull();
+    expect(replay(log)).toEqual(finished(h).result);
   });
 
   it('stop in a score race is ignored', () => {

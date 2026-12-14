@@ -14,6 +14,9 @@ export const EV_INCOMING = 3;
 /** Arcade, last standing: dx = dy = 0. */
 export const EV_STOP = 4;
 
+/** The most target changes an arcade log may hold: badShape refuses more, and a session logs no more. */
+export const ARCADE_TARGETS_MAX = 2000;
+
 /** The most a packed seq may be: it takes dy's low 10 bits. */
 const SEQ_MAX = 1023;
 /** The most a packed sentMs may be (about 33 minutes): sentMs * 1024 + seq stays inside int32. */
