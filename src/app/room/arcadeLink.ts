@@ -15,9 +15,11 @@
 //   nothing after it.
 // - A live ko is any member's unsigned broadcast, so it hides a player from targeting for at most
 //   KO_TRUST_MS, once per player; only room_arcade's `out` (stored results) hides them for good.
-// - Every read and post gives up after LINK_TIMEOUT_MS: one that hangs never blocks the later ones.
-//   A late answer is dropped (a hung read's rows come again on the next read; a hung post is a send
-//   lost, as a failed one is).
+// - No read or post holds up the next for more than LINK_TIMEOUT_MS: one that hangs never blocks the
+//   later ones. A read's late answer still applies when it comes (a player whose reads take 3 to 5 s
+//   still logs the rows aimed at them in time), unless a newer read's answer was applied first: rows
+//   are only ever added, so that one carried all of its rows. A timed-out post is a send lost, as a
+//   failed one is (its answer carries nothing to apply).
 // - The control is called from timers, the bus and a read's answer, never from inside a frame.
 // - Once disposed every call is a no-op and late answers are ignored.
 
@@ -38,7 +40,7 @@ export const ATTACK_SETTLE_MS = 2000;
 export const LAST_STAND_CUTOFF_MS = 5000;
 /** How long a live ko (unconfirmed by `out`) hides a player from targeting, at most, once per player. */
 export const KO_TRUST_MS = 3000;
-/** A room_arcade read or room_attack post with no answer by then is given up, and the next one goes. */
+/** A room_arcade read or room_attack post with no answer by then no longer holds up the next: a post is given up; a read's answer still applies when it comes. */
 export const LINK_TIMEOUT_MS = 3000;
 
 /** `p`, or a rejection once LINK_TIMEOUT_MS passes first; the timer goes either way. */
@@ -109,6 +111,9 @@ export class ArcadeLink {
   private polling: Promise<void> | null = null;
   private queued: Promise<void> | null = null;
   private out: ReadonlySet<string> = new Set();
+  /** Reads issued so far, and the latest one whose answer was applied: an older answer that comes after it is dropped. */
+  private reads = 0;
+  private applied = 0;
   private lastAttacker: number | null = null;
   private reported: LiveArcade | null = null;
   /** When the link first saw a live ko for each player not yet out: the start of their one trust window. */
@@ -309,16 +314,39 @@ export class ArcadeLink {
 
   // Reads.
 
-  /** One room_arcade read and its answer; never rejects. */
+  /**
+   * One room_arcade read; never rejects. It holds the poll until its answer is applied, or for at most
+   * LINK_TIMEOUT_MS: past that the next read may go, and this one's answer still applies when it comes.
+   */
   private async read(): Promise<void> {
+    const id = ++this.reads;
+    let answered: Promise<void>;
     try {
-      const res: ArcadeRead = await timed(this.o.backend.roomArcade(this.o.roomId, this.o.round));
-      // disposed or stopped meanwhile: the answer is no longer this run's
-      if (this.dead || this.stopped || !res.ok) return;
-      this.take(res.data.attacks, res.data.out);
+      answered = this.o.backend.roomArcade(this.o.roomId, this.o.round).then(
+        (res) => this.answer(id, res),
+        // a read that did not work out: the next one catches up
+        () => undefined,
+      );
     } catch {
-      // a read that did not work out (or timed out, its late answer dropped): the next one catches up
+      return;
     }
+    try {
+      await timed(answered);
+    } catch {
+      // no answer yet: the poll is released, and the answer applies when it comes
+    }
+  }
+
+  /**
+   * Read `id`'s answer, in time or late. Dropped once the link is disposed or stopped (no longer this
+   * run's), and when a newer read's answer was applied first: rows are only ever added, so that one
+   * carried every row of this one, and this one's last attacker is older. Answers therefore apply in
+   * the order their reads went out.
+   */
+  private answer(id: number, res: ArcadeRead): void {
+    if (this.dead || this.stopped || !res.ok || id < this.applied) return;
+    this.applied = id;
+    this.take(res.data.attacks, res.data.out);
   }
 
   private take(attacks: readonly AttackRow[], out: readonly string[]): void {

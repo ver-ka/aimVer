@@ -369,34 +369,112 @@ describe('ArcadeLink', () => {
       t.link.dispose();
     });
 
-    it('a read with no answer in LINK_TIMEOUT_MS releases the poll: the queued one and later ones run', async () => {
+    it('a read with no answer in LINK_TIMEOUT_MS releases the poll for the next on schedule, and its late answer still delivers its rows', async () => {
+      // Every read takes 3 to 5 s: each one's answer still reaches the control, in order.
       const t = setup();
       t.f.now = 100;
+      const reads: Deferred<ArcadeRes>[] = [];
+      t.backend.roomArcade.mockImplementation(() => {
+        const d = deferred<ArcadeRes>();
+        reads.push(d);
+        return d.p;
+      });
+      t.link.start();
+      expect(reads).toHaveLength(1);
+      // the poll at 1500 queues behind the read in flight
+      await vi.advanceTimersByTimeAsync(ARCADE_POLL_MS);
+      expect(reads).toHaveLength(1);
+      // at LINK_TIMEOUT_MS the poll is released: the queued read goes at once, not waiting for the answer
+      await vi.advanceTimersByTimeAsync(LINK_TIMEOUT_MS - ARCADE_POLL_MS - 1);
+      expect(reads).toHaveLength(1);
+      await vi.advanceTimersByTimeAsync(1);
+      expect(reads).toHaveLength(2);
+      // the first answer comes at 4000, 1 s late: its rows are fed and logged
+      await vi.advanceTimersByTimeAsync(1000);
+      reads[0].resolve({ ok: true, data: { attacks: [row('a', 1)], out: [] } });
+      await flush();
+      expect(t.f.logged.map((a) => [a.from, a.seq])).toEqual([[0, 1]]);
+      // polls keep their schedule: the one at 4500 queues behind the second read, which is released at 6000
+      await vi.advanceTimersByTimeAsync(500);
+      expect(reads).toHaveLength(2);
+      await vi.advanceTimersByTimeAsync(1500);
+      expect(reads).toHaveLength(3);
+      // the second answer, late too: its new row and its out
+      reads[1].resolve({ ok: true, data: { attacks: [row('a', 1), row('a', 2)], out: ['c'] } });
+      await flush();
+      expect(t.f.logged.map((a) => [a.from, a.seq])).toEqual([
+        [0, 1],
+        [0, 2],
+      ]);
+      expect(t.outs).toEqual([['c']]);
+      t.link.dispose();
+    });
+
+    it("a late answer older than one already applied is dropped: the newer read's answer carried its rows", async () => {
+      const t = setup();
+      t.f.now = 100;
+      t.live.live.set('a', 10).set('c', 20).set('d', 30);
       const hung = deferred<ArcadeRes>();
       t.backend.roomArcade.mockImplementationOnce(() => hung.p);
       const first = t.link.poll();
-      const second = t.link.poll(); // queued behind the hung one
-      expect(t.backend.roomArcade).toHaveBeenCalledTimes(1);
-      t.answer([row('a', 1)]);
-      await vi.advanceTimersByTimeAsync(LINK_TIMEOUT_MS - 1);
-      expect(t.backend.roomArcade).toHaveBeenCalledTimes(1);
-      await vi.advanceTimersByTimeAsync(1);
+      await vi.advanceTimersByTimeAsync(LINK_TIMEOUT_MS);
       await first;
-      await second;
-      expect(t.backend.roomArcade).toHaveBeenCalledTimes(2);
-      expect(t.f.logged.map((a) => a.seq)).toEqual([1]);
-      // and a later poll runs at once
-      t.answer([row('a', 1), row('a', 2)]);
+      // the newer read answers at once: a's rows, c out, d the last attacker
+      t.answer([row('a', 1, 100), row('d', 1, 900)], ['c']);
       await t.link.poll();
-      expect(t.backend.roomArcade).toHaveBeenCalledTimes(3);
-      expect(t.f.logged.map((a) => a.seq)).toEqual([1, 2]);
-      // the hung read's late answer is dropped: nothing fed from it
+      expect(t.f.logged.map((a) => [a.from, a.seq])).toEqual([
+        [0, 1],
+        [3, 1],
+      ]);
       const fed = t.f.fed.length;
-      hung.resolve({ ok: true, data: { attacks: [row('a', 1), row('a', 2)], out: ['c'] } });
+      // the older one's answer comes after it: nothing from it is fed, and it names no other last attacker
+      hung.resolve({ ok: true, data: { attacks: [row('a', 1, 100), row('c', 1, 50)], out: [] } });
       await flush();
       expect(t.f.fed).toHaveLength(fed);
-      expect(t.outs).toHaveLength(0);
+      expect(t.outs).toEqual([['c']]);
+      t.link.setMode('attackers');
+      expect(t.state.target).toBe(3);
       t.link.dispose();
+    });
+
+    it('a late answer after the link stopped or was disposed is ignored', async () => {
+      // stopped: the first read's late answer is the last standing stop; the second's, newer, comes after it
+      const t = setup();
+      t.f.now = 10000;
+      const reads: Deferred<ArcadeRes>[] = [];
+      t.backend.roomArcade.mockImplementation(() => {
+        const d = deferred<ArcadeRes>();
+        reads.push(d);
+        return d.p;
+      });
+      void t.link.poll();
+      const second = t.link.poll();
+      await vi.advanceTimersByTimeAsync(LINK_TIMEOUT_MS);
+      expect(reads).toHaveLength(2);
+      reads[0].resolve({ ok: true, data: { attacks: [], out: ['a', 'c', 'd'] } });
+      await flush();
+      expect(t.f.stops).toBe(1);
+      const fed = t.f.fed.length;
+      reads[1].resolve({ ok: true, data: { attacks: [row('a', 1)], out: ['a', 'c', 'd'] } });
+      await flush();
+      await second;
+      expect(t.f.fed).toHaveLength(fed);
+      expect(t.outs).toHaveLength(1);
+      t.link.dispose();
+
+      // disposed: a read in flight when the link goes feeds nothing when it answers
+      const u = setup();
+      u.f.now = 100;
+      const hung = deferred<ArcadeRes>();
+      u.backend.roomArcade.mockImplementationOnce(() => hung.p);
+      const read = u.link.poll();
+      await vi.advanceTimersByTimeAsync(LINK_TIMEOUT_MS);
+      await read;
+      u.link.dispose();
+      hung.resolve({ ok: true, data: { attacks: [row('a', 1)], out: ['c'] } });
+      await flush();
+      expect(u.f.fed).toHaveLength(0);
+      expect(u.outs).toHaveLength(0);
     });
   });
 

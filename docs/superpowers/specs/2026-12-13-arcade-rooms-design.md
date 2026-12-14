@@ -292,7 +292,7 @@ Notes:
 **Client.**
 - On each send the sim produces, the arena inserts the row via `room_attack` without blocking the run. The client finishes every in-flight insert before it submits.
 - The target fetches its new rows on the `attack` broadcast, with a 1.5 s poll fallback while playing, and calls `session.incoming(row)`, which logs and applies it.
-- Each `room_attack` and `room_arcade` call gives up after `LINK_TIMEOUT_MS = 3000`, so one stalled request never holds up later polls or sends: a timed-out send is dropped (no retry), and a late answer changes nothing (repeated seqs are dropped, `out` only grows).
+- No `room_attack` or `room_arcade` call holds up the next for more than `LINK_TIMEOUT_MS = 3000`, so one stalled request never blocks later polls or sends. A timed-out send is dropped (no retry). A read's late answer still applies when it comes, so a player whose reads take 3 to 5 s still logs the rows aimed at them, unless a newer read's answer was applied first (rows are only added, so it carried them all). Answers apply in the order their reads went out, and never once the link has stopped or gone.
 - Target-mode keys call `session.target(slot)`. The session logs no change past the 2000 that `badShape` allows, so mashing the keys never voids a run.
 - The `live` broadcast gains optional `hp` and `ko` fields, cosmetic and validated like score.
 - Visual effects:
