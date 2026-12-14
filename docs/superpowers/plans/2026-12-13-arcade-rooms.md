@@ -25,7 +25,7 @@
 
 ## Rulings made while planning (the spec left these open, or the code forced them)
 
-- **Keys 1–4 already send room reactions** (`src/app/room/Reactions.tsx:37-47`). During an arcade run with roster > 2 they pick the targeting mode, and `Reactions` gets `keys={false}`. They stay reactions everywhere else.
+- **Keys 1–4 already send room reactions** (`src/app/room/Reactions.tsx:37-47`), but only outside a run: `RoundLive` renders `RoomArena` alone while you play, so `Reactions` is not mounted. During an arcade run with roster > 2 the keys pick the targeting mode. They stay reactions everywhere else, with no change to `Reactions`.
 - **`room_state.results` holds only closed rounds**, so the survivor cannot see who is out. The member RPC `room_arcade` returns the caller's incoming rows *and* `out`: the roster players who already have a result this round.
 - **Members never select tables directly** (every rooms table has RLS on and no policies). Incoming rows are read through the `security definer` RPC `room_arcade`, not a select policy.
 - **Standing encoding (knockout only):** alive → `1_000_000 + round(health × 100)`; knocked out → `endedAtMs`. A standing below `1_000_000` *is* the knockout time. Ranking is by `coalesce(standing, score) desc, score desc`, so drill score breaks ties among equal health. Score race and classic leave `standing` null.
@@ -186,8 +186,9 @@ Add `arcade: true` to `CFG_KEY_SET`.
   - Reads for drills:
     - `spawnRule(): SpawnRule`, where `SpawnRule = { sizeMul: number; shrinkTo: number | null; lifetimeMs: number | null; moveDegPerSec: number | null }`
     - `liveSizeMul(): number`, `mirrored(): boolean`, `isGold(id: number): boolean`
+  - `isGold(id)` on tracking ignores `id`: it is true while `now` is inside a gold window that has not been collected yet.
   - Public read-only state for the HUD and sound cues:
-    - `combo`, `meter`, `threshold`, `tier`, `target`, `shield`, `doubleNext`, `bank`, `focusUntil`, `bigUntil`
+    - `combo`, `bestCombo` (the highest combo reached this run, for the round recap), `meter`, `threshold`, `tier`, `target`, `shield`, `doubleNext`, `bank`, `focusUntil`, `bigUntil`
     - `activeUntil: Float64Array` (7, indexed by `ATTACK_KINDS`)
     - `queue: readonly QueuedAttack[]`, where `QueuedAttack = Incoming & { landAt: number }`
     - `sends: readonly Send[]`
@@ -196,7 +197,7 @@ Add `arcade: true` to `CFG_KEY_SET`.
   - `health`, `over` and `standing()` come in Task 3. In Task 2, `over` is always false.
 
 - [ ] **Step 1: Write the failing tests.** Drive `Arcade` directly with `begin`/`hit`/`miss`/`tickEnd` (no drill). Name and assert:
-  - `combo counts hits and a miss breaks it but keeps the charge`: 6 hits on gridshot gives `meter = 1+1+1+1+2+2 = 8` (the bonus counts from the combo after the hit). A miss then gives `combo 0` and `meter 8`.
+  - `combo counts hits and a miss breaks it but keeps the charge`: 6 hits on gridshot gives `meter = 1+1+1+1+2+2 = 8` (the bonus counts from the combo after the hit). A miss then gives `combo 0`, `meter 8` and `bestCombo 6`; three more hits leave `bestCombo 6`.
   - `a full meter sends to the current target with overflow carried`: on gridshot with threshold 36, after the hit that crosses it, `sends.length === 1` and `meter === total − 36`. The send has `to === (slot + 1) % roster`, `sentMs === Math.floor(t)`, `seq === 1`, and a kind from `attacksFor(drill)`.
   - `the attack kind is the personal stream's draw`: two layers with the same seed and slot send the same kinds in the same order. A different slot gives a different sequence over 20 sends.
   - `level = combo tier plus banked comeback, capped at 4`: combo 9 → 1, 10 → 2, 25 → 3, 31 → 4; combo 25 with bank 2 → 4; the bank empties on send.
@@ -212,7 +213,7 @@ Add `arcade: true` to `CFG_KEY_SET`.
     - rush: `lifetimeMs 1200`, which wins over shrink's 1500.
     - drift: `moveDegPerSec 12`.
     - With none active, every field is null and `sizeMul` is 1.
-  - `tracking: 250 ms on target is one combo step; 400 ms off breaks it; a gold window collects after 600 ms on target`: call `tickEnd(true)` per 2 ms tick.
+  - `tracking: 250 ms on target is one combo step; 400 ms off breaks it; a gold window collects after 600 ms on target`: call `tickEnd(true)` per 2 ms tick. `isGold(1)` is true inside an uncollected window and false once collected.
   - `target() changes the slot; an own slot or one out of range is ignored`.
   - `counts.breaks counts a combo of 10+ breaking; counts.tierUps counts crossing 5, 10, 20, 30`.
 
@@ -495,7 +496,8 @@ Add `arcade: true` to `CFG_KEY_SET`.
   - `src/account/supabase/backend.ts`
   - `src/server/store.ts` and `src/server/supabase.ts` (`roomArcade`; standing in `roomSubmit`)
   - `src/account/contract.ts`
-- Test: `src/account/fake/rooms.test.ts`, `src/account/contract.ts` (runs against both backends), `src/account/fake/roomBus.test.ts`, `src/account/supabase/roomBus.test.ts`, `src/server/supabase.test.ts`
+- Create: `src/rooms/attackCases.ts`
+- Test: `src/account/fake/rooms.test.ts`, `src/account/contract.ts` (runs against both backends), `src/account/fake/roomBus.test.ts`, `src/account/supabase/roomBus.test.ts`, `src/server/supabase.test.ts`, `supabase/tests/arcade.test.ts` (switch its per-code refusals to run `ATTACK_CASES`)
 
 **Interfaces:**
 - `Backend.roomAttack(roomId: string, round: number, a: { to: string; seq: number; kind: AttackKind; level: Level; sentMs: number }): Promise<Res<null, RoomAttackError>>`
@@ -627,8 +629,7 @@ Add `arcade: true` to `CFG_KEY_SET`.
 **Files:**
 - Create: `src/rooms/targeting.ts`, `src/rooms/targeting.test.ts`, `src/app/room/arcadeLink.ts`, `src/app/room/arcadeLink.test.ts`
 - Modify:
-  - `src/app/room/RoomArena.tsx`: when arcade, compute the seat, pass it to `roundRunConfig`, start an `ArcadeLink`, and handle keys 1–4.
-  - `src/app/room/RoomClient.tsx`: `Reactions keys={!arcadePlaying}`.
+  - `src/app/room/RoomArena.tsx`: when arcade, compute the seat, pass it to `roundRunConfig`, start an `ArcadeLink`, and handle keys 1–4. (`Reactions` is never mounted while `RoomArena` plays — `RoundLive` returns the arena alone — so keys 1–4 are free during a run and `RoomClient.tsx` needs no change.)
   - `src/app/room/controller.ts`: `sendLive(score, extra?)` and a `liveArcade` map.
   - `src/rooms/live.ts`: `liveAccepted` takes optional `hp` (finite, 0..100) and `ko` (boolean).
 
@@ -642,7 +643,7 @@ Add `arcade: true` to `CFG_KEY_SET`.
   - Ties go to the lower slot. It returns null when nobody is left.
 - `class ArcadeLink`:
   - `constructor(o: { backend: Backend; roomId: string; round: number; me: string; roster: readonly string[]; win: ArcadeWin; control: ArcadeControl; onOut(out: ReadonlySet<string>): void })`
-  - `pump(): void`, every 100 ms: posts new sends and logs target changes for random mode after each send.
+  - `pump(): void`, every 100 ms: posts new sends, then keeps the target current. Random picks a new target after each send. Leader, weakest and attackers re-choose every pump. Any mode re-chooses when the current target joins `out`. `control.target` is called only when the chosen slot differs from `state.target` (at most 10 a second, inside `badShape`'s 2000 cap).
   - `poll(): Promise<void>`, every 1500 ms and on a bus `attack` with `to === me`. It feeds unseen `(from, seq)` rows to `control.incoming`, and updates `out`. In knockout, while alive, once every other roster player is in `out` it calls `control.stop()` and plays the `win` cue.
   - `setMode(m: TargetMode): void`
   - `settle(): Promise<void>` waits for in-flight inserts, at most `ATTACK_SETTLE_MS = 2000`.
@@ -655,6 +656,7 @@ Add `arcade: true` to `CFG_KEY_SET`.
   - `a failed insert does not block later sends`
   - `poll feeds each row once, mapping from uid to slot`
   - `last standing stops once all others are out, never in score race, never when knocked out`
+  - `the target moves off a player who goes out; leader re-chooses when the leader changes; no target event when the choice is unchanged`
   - `settle gives up after 2 s`
   - `liveAccepted keeps hp 0..100 and ko, drops bad ones, and stays valid without them`
 - [ ] **Step 2: Run** `npx vitest run src/rooms src/app/room`. Expected: FAIL.
@@ -691,7 +693,7 @@ Add `arcade: true` to `CFG_KEY_SET`.
 
 **Files:**
 - Create: `src/app/room/ArcadeHud.tsx`, `src/app/room/bottomBand.test.ts`
-- Modify: `src/rooms/live.ts` (`BOTTOM_BAND_PX`), `src/app/room/RoomArena.tsx` (mounts `ArcadeHud` while arcade), `src/app/ui.css`
+- Modify: `src/app/room/live.ts` (`BOTTOM_BAND_PX`, next to `HUD_BAND_PX`), `src/app/room/RoomArena.tsx` (mounts `ArcadeHud` while arcade), `src/app/ui.css`
 
 **Interfaces:**
 - `ArcadeHud({ control, roster, me, win, mode, live }: { control: ArcadeControl; roster: readonly string[]; me: number; win: ArcadeWin; mode: TargetMode; live: () => { rows: LiveRow[] } })`
@@ -705,6 +707,10 @@ Add `arcade: true` to `CFG_KEY_SET`.
 - DOM text updates at most every `LIVE_DOM_MS`. The meter fill and combo number may update per frame through `transform` and `textContent` on refs.
 - A power-up's name shows in `arcade-power` for 1 s. A send or a block flashes the meter (class `flash`, 300 ms). A tier-up flourishes the combo (class `tier`, 400 ms). Both use transforms and opacity only, with no shake or spin.
 - Knocked out: the arena gets class `rm-ko` (`filter: grayscale(1)` on the canvas only), and the band shows `knocked out`.
+- **Additions (owner: "if you have good ideas then add them"):**
+  - **Round recap:** once your run ends (time up, knocked out or last standing), the bottom band's centre becomes `arcade-recap`: `best combo {bestCombo} · sent {sends} · blocked {blocks} · took {lands} · golds {golds}`, read from `control.state`. It stays until the arena unmounts.
+  - **Knockout feed:** when an opponent joins `out` (`ArcadeLink`'s `onOut`) or their live row turns `ko`, `arcade-feed` shows `{handle} is out` for 2 s, newest first, at most two lines. Knockout only.
+  - **Danger state:** in knockout, below `DESPERATE_HEALTH` the hp bar fills with `var(--red)` and `+1` shows beside it (class `danger`), so the player sees that their sends now hit harder. It is a steady colour, not a flash.
 - All copy is lowercase.
 
 - [ ] **Step 1: Write the failing test** `bottomBand.test.ts`, modelled on `hudBand.test.ts`:
@@ -712,6 +718,7 @@ Add `arcade: true` to `CFG_KEY_SET`.
   - The lowest target is the lowest bottom edge over every arcade drill at default params, including drift and the big power-up's radius (`BIG_MUL`). Use each drill's own low bound: `minPitchDeg`, `spreadPitchDeg`, the gridshot rows, tracking's `pitchMin`, and the clusters `waveRoom` low.
   - Then: `y_bottom_edge < H − BOTTOM_BAND_PX`.
   - If it cannot pass at 60 px, shrink the band. Drop opponent scores first, then the mode labels (the keys still work).
+  - Pure helpers the component uses, tested here: `recapText(state)` gives `'best combo 24 · sent 7 · blocked 2 · took 3 · golds 2'`; `hpDanger(win, health)` is true only in knockout below `DESPERATE_HEALTH`.
 - [ ] **Step 2: Run** `npx vitest run src/app/room`. Expected: FAIL.
 - [ ] **Step 3: Implement** `ArcadeHud` and its CSS, using only theme tokens.
 - [ ] **Step 4: Run** `npx vitest run src/app/room`. Expected: PASS.
@@ -754,7 +761,7 @@ Add `arcade: true` to `CFG_KEY_SET`.
 - [ ] **Step 1: Write the specs.** Use two pages in one context (`twoPlayers`, `readyPair`, `startRound`) and scripted input as `rooms-round.spec.ts` does:
   - `score race: A's streak sends an attack that shows on B's incoming with a countdown, then lands`: B's `arcade-active` shows its kind.
   - `B blocks one`: script B's streak while one is incoming; `arcade-incoming` empties and A's count of sends is unchanged.
-  - `knockout: B misses until knocked out`: script clicks at empty sky. B's arena shows `knocked out`. A's client stops on last standing, and the results place A 1st and B 2nd.
+  - `knockout: B misses until knocked out`: script clicks at empty sky. B's arena shows `knocked out` and `arcade-recap`. A's `arcade-feed` shows B is out, A's client stops on last standing, and the results place A 1st and B 2nd.
   - `the HUD bands at 1440 × 900 in ice and frost`: neither band overlaps the canvas centre region; `arcade-modes` is hidden in 1v1.
   - `keys 1–4 send reactions in the lobby and pick modes during a 3-player arcade run`.
   - `classic rooms' specs pass unchanged` (run them).
