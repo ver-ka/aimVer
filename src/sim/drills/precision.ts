@@ -1,3 +1,4 @@
+import type { Arcade } from '../arcade/layer';
 import { aimDir, rayHitsSphere } from '../math';
 import { TargetMods } from '../modifiers';
 import { MOVE_RANGE_DEG, angularRadiusDeg, minPitchDeg, viewYawLimitDeg, type PrecisionParams } from '../params';
@@ -6,6 +7,11 @@ import { scoreAfter } from './gridshot';
 
 /** Re-rolls before a spawn gives up on separation and keeps the last candidate. */
 const MAX_ATTEMPTS = 64;
+
+/** Arcade: a target's radius stays under the one whose angular diameter is minSepDeg, by this margin, so big never reaches a neighbour. */
+const SEP_MARGIN = 1.1;
+
+const RAD = Math.PI / 180;
 
 /**
  * Live targets at seeded angles within the spread, kept apart by minSepDeg. With modifiers a target
@@ -16,13 +22,17 @@ const MAX_ATTEMPTS = 64;
  * acceptable the target does not move and is placed by the still rule against the other targets'
  * whole ranges: the attempt clearing them by the most (any attempt that clears them beats any that
  * does not; this replaces the still drill's "keep the last attempt", which overlaps more often).
+ * With `arcade`, each target takes the arcade layer's spawn rule (TargetMods), placed by the moving
+ * rule so a drifting one keeps its gaps.
  */
-export function createPrecision(cfg: RunConfig, rng: () => number, p: PrecisionParams, m: Modifiers = NO_MODIFIERS): DrillLogic {
+export function createPrecision(cfg: RunConfig, rng: () => number, p: PrecisionParams, m: Modifiers = NO_MODIFIERS, arcade: Arcade | null = null): DrillLogic {
   const { live, spreadPitchDeg } = p;
-  const mods = new TargetMods(m, cfg.seed, live);
-  const moving = mods.moving;
   const angDiameter = 2 * angularRadiusDeg(p.radius, p.distance);
-  const minSepDeg = moving ? Math.max(p.minSepDeg, angDiameter) : p.minSepDeg;
+  // The moving rule's separation, which arcade (always moving) places by.
+  const movingSepDeg = Math.max(p.minSepDeg, angDiameter);
+  const mods = new TargetMods(m, cfg.seed, live, arcade, (p.distance * Math.tan((movingSepDeg / 2) * RAD)) / SEP_MARGIN);
+  const moving = mods.moving;
+  const minSepDeg = moving ? movingSepDeg : p.minSepDeg;
   const spreadYawDeg = moving ? Math.min(p.spreadYawDeg, viewYawLimitDeg(p.radius, p.distance) - MOVE_RANGE_DEG) : p.spreadYawDeg;
   const list: Target[] = [];
   // Angles of each live target; a target not yet placed is skipped by `placed`.
@@ -35,6 +45,7 @@ export function createPrecision(cfg: RunConfig, rng: () => number, p: PrecisionP
   const tAim: Aim = { yaw: 0, pitch: 0 };
   const dir: Vec3 = { x: 0, y: 0, z: 0 };
   let nextId = 1;
+  let lastHit = 0;
   let hits = 0;
   let shots = 0;
   let score = 0;
@@ -132,6 +143,8 @@ export function createPrecision(cfg: RunConfig, rng: () => number, p: PrecisionP
     list[i].r = p.radius;
     list[i].id = nextId++;
     mods.spawn(i, range);
+    // Arcade: a tiny or big target has its size at once, not from the next tick.
+    if (arcade) list[i].r = mods.radius(i, p.radius);
   };
 
   for (let i = 0; i < live; i++) {
@@ -152,6 +165,7 @@ export function createPrecision(cfg: RunConfig, rng: () => number, p: PrecisionP
         if (!rayHitsSphere(dir, list[i])) continue;
         hits++;
         score = scoreAfter(score, true);
+        lastHit = list[i].id;
         spawn(i, true);
         return true;
       }
@@ -183,6 +197,7 @@ export function createPrecision(cfg: RunConfig, rng: () => number, p: PrecisionP
     liveScore: () => score,
     liveHits: () => hits,
     liveShots: () => shots,
+    lastHitId: () => lastHit,
     result(durationMs: number): DrillResult {
       const accuracy = shots === 0 ? 0 : hits / shots;
       return { drill: cfg.drill, durationMs, score, hits, shots, accuracy };

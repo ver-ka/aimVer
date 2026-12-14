@@ -45,16 +45,21 @@ export const PRESSURE_HEALTH = 40;
 export const BANK_MAX = 2;
 export const DESPERATE_HEALTH = 35;
 
+/**
+ * Knockout's damage, drain and healing leave an 85% player with nothing incoming near 60 health at a
+ * 90 s cap and near 40 at 120 s (tuning.test.ts keeps every drill at 20 or more), so landed attacks
+ * decide rounds rather than misses and the drain alone. Tracking's grace matches TRACK_BREAK_MS.
+ */
 export const HEALTH = 100;
-export const MISS_DAMAGE = { gridshot: 5, clusters: 5, precision: 7, flicks: 9 };
-export const TRACK_OFF_DPS = 10;
-export const TRACK_OFF_GRACE_MS = 300;
+export const MISS_DAMAGE = { gridshot: 0.5, clusters: 0.5, precision: 0.75, flicks: 1 };
+export const TRACK_OFF_DPS = 8;
+export const TRACK_OFF_GRACE_MS = 400;
 export const LAND_DAMAGE_PER_LEVEL = 3;
 export const SEND_HEAL = 3;
-export const KO_LIFETIME_MS = { gridshot: 2500, precision: 3000, flicks: 3000 };
+export const KO_LIFETIME_MS = { gridshot: 2500, precision: 5000, flicks: 3000 };
 export const OVERTIME_DAMAGE_MUL = 2;
-export const DRAIN_START_PER_SEC = 1;
-export const DRAIN_STEP_PER_SEC = 1;
+export const DRAIN_START_PER_SEC = 0.5;
+export const DRAIN_STEP_PER_SEC = 0.25;
 export const DRAIN_STEP_MS = 15000;
 /** Standing score of a player still alive (fixed). */
 export const STANDING_ALIVE = 1_000_000;

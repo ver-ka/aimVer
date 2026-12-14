@@ -1,9 +1,27 @@
 import { describe, expect, it } from 'vitest';
 import { mulberry32 } from '../rng';
-import type { DrillId } from '../types';
+import { TICK_MS, type DrillId } from '../types';
 import { Arcade } from './layer';
 import { goldTarget, personalSeed, trackingGoldWindows } from './streams';
-import { POWER_WEIGHTS } from './tuning';
+import {
+  DESPERATE_HEALTH,
+  DRAIN_START_PER_SEC,
+  DRAIN_STEP_MS,
+  DRAIN_STEP_PER_SEC,
+  HEALTH,
+  KO_LIFETIME_MS,
+  LAND_DAMAGE_PER_LEVEL,
+  MISS_DAMAGE,
+  OVERTIME_DAMAGE_MUL,
+  POWER_WEIGHTS,
+  PRESSURE_HEALTH,
+  RUSH_LIFETIME_MS,
+  SEND_HEAL,
+  SHRINK_LIFETIME_MS,
+  STANDING_ALIVE,
+  TRACK_OFF_DPS,
+  TRACK_OFF_GRACE_MS,
+} from './tuning';
 import { ATTACK_KINDS, POWER_UPS, attacksFor, type ArcadeWin, type AttackKind, type Incoming, type Level, type PowerUp, type Send } from './types';
 
 type ClickDrill = Exclude<DrillId, 'tracking'>;
@@ -44,6 +62,24 @@ function withPowerUp(p: PowerUp, setup: (a: Arcade) => void = () => {}, o: Opts 
 
 /** A knockout layer. */
 const ko = (drill: DrillId, o: Opts = {}): Arcade => make(drill, { ...o, win: 'knockout' });
+
+/** Health one off-target tracking tick past the grace costs, and one tick of the first overtime drain. */
+const OFF_TICK = (TRACK_OFF_DPS * TICK_MS) / 1000;
+const DRAIN_TICK = (DRAIN_START_PER_SEC * TICK_MS) / 1000;
+
+/** How many misses of `drill` (before overtime) leave health at or above `floor`, by the layer's own subtraction, and the health then. */
+function missesDownTo(drill: ClickDrill, floor: number): { n: number; health: number } {
+  let health = HEALTH;
+  let n = 0;
+  while (health - MISS_DAMAGE[drill] >= floor) {
+    health -= MISS_DAMAGE[drill];
+    n++;
+  }
+  return { n, health };
+}
+
+/** Misses of `drill` that take enough health to show a SEND_HEAL in full. */
+const roomToHeal = (drill: ClickDrill): number => Math.ceil((SEND_HEAL + 1) / MISS_DAMAGE[drill]);
 
 /** Drives `a` in fixed 2 ms ticks after run time `from`: each tick is `begin(T)` then `tickEnd(on)`. */
 function ticker(a: Arcade, from = 0): { run: (on: boolean | null, ms: number) => void; now: () => number } {
@@ -609,40 +645,41 @@ describe('Arcade', () => {
 
 describe('Arcade knockout', () => {
   it("misses cost the drill's damage", () => {
-    for (const [drill, dmg] of [['gridshot', 5], ['precision', 7], ['flicks', 9]] as const) {
+    for (const drill of ['gridshot', 'precision', 'flicks'] as const) {
+      const dmg = MISS_DAMAGE[drill];
       const a = ko(drill);
-      expect(a.health).toBe(100);
+      expect(a.health).toBe(HEALTH);
       a.miss();
-      expect(a.health).toBe(100 - dmg);
+      expect(a.health).toBeCloseTo(HEALTH - dmg, 9);
       a.miss();
-      expect(a.health).toBe(100 - 2 * dmg);
+      expect(a.health).toBeCloseTo(HEALTH - 2 * dmg, 9);
       expect(a.over).toBe(false);
     }
     // Score race has no health to lose.
     const s = make('flicks');
     for (let i = 0; i < 20; i++) s.miss();
-    expect(s.health).toBe(100);
+    expect(s.health).toBe(HEALTH);
     expect(s.over).toBe(false);
   });
 
-  it('tracking off target costs 10/s after a 300 ms grace', () => {
+  it('tracking off target costs TRACK_OFF_DPS after a TRACK_OFF_GRACE_MS grace', () => {
     const a = ko('tracking');
     const t = ticker(a);
-    t.run(false, 300);
-    expect(a.health).toBe(100);
-    t.run(false, 700);
-    expect(Math.abs(a.health - (100 - 7))).toBeLessThanOrEqual(0.02);
+    t.run(false, TRACK_OFF_GRACE_MS);
+    expect(a.health).toBe(HEALTH);
+    t.run(false, 1000);
+    expect(Math.abs(a.health - (HEALTH - TRACK_OFF_DPS))).toBeLessThanOrEqual(OFF_TICK);
     // Back on target starts a new grace.
     t.run(true, 2);
     const h = a.health;
-    t.run(false, 300);
+    t.run(false, TRACK_OFF_GRACE_MS);
     expect(a.health).toBe(h);
     t.run(false, 2);
-    expect(a.health).toBeCloseTo(h - 0.02, 9);
+    expect(a.health).toBeCloseTo(h - OFF_TICK, 9);
 
     const s = make('tracking');
     ticker(s).run(false, 5000);
-    expect(s.health).toBe(100);
+    expect(s.health).toBe(HEALTH);
   });
 
   it('a landed attack costs 3 × level; a shrugged or absorbed one costs nothing', () => {
@@ -682,20 +719,20 @@ describe('Arcade knockout', () => {
     expect(r.health).toBe(100);
   });
 
-  it('a send or a block heals 3; heal adds 25; health never exceeds 100', () => {
+  it('a send or a block heals SEND_HEAL; heal adds 25; health never exceeds 100', () => {
+    const lost = roomToHeal('flicks') * MISS_DAMAGE.flicks;
     const s = ko('flicks');
-    s.miss();
-    s.miss();
-    expect(s.health).toBe(82);
+    for (let i = 0; i < roomToHeal('flicks'); i++) s.miss();
+    expect(s.health).toBeCloseTo(HEALTH - lost, 9);
     while (s.sends.length === 0) s.hit(null);
-    expect(s.health).toBe(85);
+    expect(s.health).toBeCloseTo(HEALTH - lost + SEND_HEAL, 9);
 
     const b = ko('flicks');
-    b.miss();
+    for (let i = 0; i < roomToHeal('flicks'); i++) b.miss();
     b.incoming(atk('tiny', 1, 0)); // waits for 3000; no begin, so it stays queued
     while (b.counts.blocks === 0) b.hit(null);
     expect(b.sends).toHaveLength(0);
-    expect(b.health).toBe(94);
+    expect(b.health).toBeCloseTo(HEALTH - lost + SEND_HEAL, 9);
 
     const full = ko('flicks');
     while (full.sends.length === 0) full.hit(null);
@@ -719,25 +756,26 @@ describe('Arcade knockout', () => {
     expect(c.health).toBe(100);
   });
 
-  it('a fill heals once: a double sends twice and heals 3', () => {
+  it('a fill heals once: a double sends twice and heals SEND_HEAL', () => {
+    const misses = roomToHeal('gridshot');
+    const lost = misses * MISS_DAMAGE.gridshot;
     const { a: d } = withPowerUp('double', (a) => {
-      a.miss();
-      a.miss();
+      for (let i = 0; i < misses; i++) a.miss();
     }, { win: 'knockout' });
-    expect(d.health).toBe(90);
+    expect(d.health).toBeCloseTo(HEALTH - lost, 9);
     while (d.sends.length === 0) d.hit(null);
     expect(d.sends).toHaveLength(2);
-    expect(d.health).toBe(93);
+    expect(d.health).toBeCloseTo(HEALTH - lost + SEND_HEAL, 9);
   });
 
   it('focus: misses cost no health', () => {
     const { a: f } = withPowerUp('focus', (a) => a.begin(1000), { win: 'knockout' });
     f.begin(6999);
     for (let i = 0; i < 5; i++) f.miss();
-    expect(f.health).toBe(100);
+    expect(f.health).toBe(HEALTH);
     f.begin(7000);
     f.miss();
-    expect(f.health).toBe(95);
+    expect(f.health).toBeCloseTo(HEALTH - MISS_DAMAGE.gridshot, 9);
   });
 
   it('focus holds off tracking off-target damage, but not the overtime drain', () => {
@@ -757,57 +795,61 @@ describe('Arcade knockout', () => {
     if (a === null) throw new Error('no seed rolls focus on tracking');
     const t = a;
     const tk = ticker(t, T);
-    expect(t.health).toBe(100);
+    expect(t.health).toBe(HEALTH);
     tk.run(false, 1000);
-    expect(t.health).toBe(100);
+    expect(t.health).toBe(HEALTH);
     while (tk.now() + 2 < t.focusUntil) tk.run(false, 2);
-    expect(t.health).toBe(100);
-    tk.run(false, 100); // from focusUntil on: 50 ticks of 0.02
-    expect(t.health).toBeCloseTo(99, 9);
+    expect(t.health).toBe(HEALTH);
+    tk.run(false, 100); // from focusUntil on: 50 off-target ticks
+    expect(t.health).toBeCloseTo(HEALTH - 50 * OFF_TICK, 9);
 
-    // Overtime from 1000 in a 2 s round: focus stops neither the drain (0.002 a tick) nor anything but misses.
+    // Overtime from 1000 in a 2 s round: focus stops neither the drain (1 s of it) nor anything but misses.
     const { a: g } = withPowerUp('focus', (b) => b.begin(1000), { win: 'knockout', durationMs: 2000 });
     expect(g.focusUntil).toBe(7000);
     ticker(g, 1000).run(null, 1000);
-    expect(g.health).toBeCloseTo(99, 9);
+    expect(g.health).toBeCloseTo(HEALTH - DRAIN_START_PER_SEC, 9);
     g.miss();
-    expect(g.health).toBeCloseTo(99, 9);
+    expect(g.health).toBeCloseTo(HEALTH - DRAIN_START_PER_SEC, 9);
   });
 
-  it('overtime from durationMs / 2 doubles damage and drains 1/s, rising by 1/s every 15 s', () => {
+  it('overtime from durationMs / 2 multiplies damage by OVERTIME_DAMAGE_MUL and drains, rising every DRAIN_STEP_MS', () => {
+    const md = MISS_DAMAGE.gridshot;
     const m = ko('gridshot', { durationMs: 90000 });
     m.begin(44998);
     m.miss();
-    expect(m.health).toBe(95);
+    expect(m.health).toBeCloseTo(HEALTH - md, 9);
     m.begin(45000);
     m.miss();
-    expect(m.health).toBe(85);
+    expect(m.health).toBeCloseTo(HEALTH - md - md * OVERTIME_DAMAGE_MUL, 9);
 
+    const land = 2 * LAND_DAMAGE_PER_LEVEL;
     const l = ko('gridshot', { durationMs: 90000 });
     l.incoming(atk('tiny', 2, 41998, 1)); // lands at 44998
     l.incoming(atk('fog', 2, 42000, 2)); // lands at 45000
     l.begin(44998);
-    expect(l.health).toBe(94);
+    expect(l.health).toBeCloseTo(HEALTH - land, 9);
     l.begin(45000);
-    expect(l.health).toBe(82);
+    expect(l.health).toBeCloseTo(HEALTH - land - land * OVERTIME_DAMAGE_MUL, 9);
 
-    // Tracking in a 2 s round, off target from 1000: the grace drains only, then 0.04 + 0.002 a tick.
+    // Tracking in a 2 s round, off target from 1000: the grace drains only, then off-target damage (multiplied) and the drain each tick.
     const tr = ko('tracking', { durationMs: 2000 });
     const tt = ticker(tr, 998);
-    tt.run(false, 300);
-    expect(tr.health).toBeCloseTo(100 - 0.3, 9);
+    const grace = (TRACK_OFF_GRACE_MS / TICK_MS) * DRAIN_TICK;
+    tt.run(false, TRACK_OFF_GRACE_MS);
+    expect(tr.health).toBeCloseTo(HEALTH - grace, 9);
     tt.run(false, 100);
-    expect(tr.health).toBeCloseTo(100 - 0.3 - 50 * 0.042, 9);
+    expect(tr.health).toBeCloseTo(HEALTH - grace - 50 * (OFF_TICK * OVERTIME_DAMAGE_MUL + DRAIN_TICK), 9);
 
-    // The drain in a 90 s round, idle: none before 45 s, 1/s to 60 s, 2/s to 75 s.
+    // The drain in a 90 s round, idle: none before 45 s, then DRAIN_START_PER_SEC, rising by DRAIN_STEP_PER_SEC each DRAIN_STEP_MS.
+    const step = DRAIN_STEP_MS / 1000;
     const d = ko('gridshot', { durationMs: 90000 });
     const t = ticker(d);
     t.run(null, 44998);
-    expect(d.health).toBe(100);
-    t.run(null, 15000);
-    expect(Math.abs(d.health - 85)).toBeLessThanOrEqual(0.05);
-    t.run(null, 15000);
-    expect(Math.abs(d.health - (100 - 15 * 1 - 15 * 2))).toBeLessThanOrEqual(0.05);
+    expect(d.health).toBe(HEALTH);
+    t.run(null, DRAIN_STEP_MS);
+    expect(Math.abs(d.health - (HEALTH - step * DRAIN_START_PER_SEC))).toBeLessThanOrEqual(0.05);
+    t.run(null, DRAIN_STEP_MS);
+    expect(Math.abs(d.health - (HEALTH - step * DRAIN_START_PER_SEC - step * (DRAIN_START_PER_SEC + DRAIN_STEP_PER_SEC)))).toBeLessThanOrEqual(0.05);
 
     // Score race: no doubling, no drain, never over.
     const s = make('gridshot', { durationMs: 90000 });
@@ -820,36 +862,38 @@ describe('Arcade knockout', () => {
 
   it('health 0 sets over', () => {
     const a = ko('flicks');
-    for (let i = 0; i < 11; i++) a.miss();
-    expect(a.health).toBe(1);
+    const { n, health } = missesDownTo('flicks', Number.MIN_VALUE);
+    for (let i = 0; i < n; i++) a.miss();
+    expect(a.health).toBe(health);
+    expect(a.health).toBeGreaterThan(0);
     expect(a.over).toBe(false);
     a.miss();
     expect(a.health).toBe(0);
     expect(a.over).toBe(true);
 
-    // Tracking off target from the start: 300 ms grace, then 100 health at 10/s.
+    // Tracking off target from the start: the grace, then all its health at TRACK_OFF_DPS.
+    const at = TRACK_OFF_GRACE_MS + (HEALTH / TRACK_OFF_DPS) * 1000;
     const t = ko('tracking', { durationMs: 600000 });
     const tk = ticker(t);
-    while (!t.over && tk.now() < 20000) tk.run(false, 2);
+    while (!t.over && tk.now() < at + 1000) tk.run(false, 2);
     expect(t.over).toBe(true);
     expect(t.health).toBe(0);
-    expect(tk.now()).toBeGreaterThanOrEqual(10298);
-    expect(tk.now()).toBeLessThanOrEqual(10302);
+    expect(tk.now()).toBeGreaterThanOrEqual(at - 2);
+    expect(tk.now()).toBeLessThanOrEqual(at + 2);
   });
 
   it('standing: knockout ranks the alive by health and the knocked out by time; score race has none', () => {
-    // Seven misses (65), then 381 drained ticks of 0.002: 64.238. Health moves in steps of 0.002, so
-    // the brief's 64.239 can't be reached; 64.238 rounds the same way (6423.8 → 6424).
+    // Seven misses, then 381 drained ticks: health in hundredths, rounded (a fraction of a hundredth is left over).
     const a = ko('gridshot', { durationMs: 90000 });
     for (let i = 0; i < 7; i++) a.miss();
     ticker(a, 44998).run(null, 762);
-    expect(a.health).toBeCloseTo(64.238, 9);
-    expect(a.standing(90000)).toBe(1_006_424);
-    expect(ko('gridshot').standing(90000)).toBe(1_010_000);
+    const h = HEALTH - 7 * MISS_DAMAGE.gridshot - 381 * DRAIN_TICK;
+    expect(a.health).toBeCloseTo(h, 9);
+    expect(a.standing(90000)).toBe(STANDING_ALIVE + Math.round(h * 100));
+    expect(ko('gridshot').standing(90000)).toBe(STANDING_ALIVE + HEALTH * 100);
 
     const k = ko('flicks');
-    for (let i = 0; i < 12; i++) k.miss();
-    expect(k.over).toBe(true);
+    while (!k.over) k.miss();
     expect(k.standing(41234)).toBe(41234);
 
     const s = make('gridshot');
@@ -858,21 +902,22 @@ describe('Arcade knockout', () => {
   });
 
   it('knockout targets get KO_LIFETIME_MS; rush shortens it; score race has none', () => {
-    for (const [drill, ms] of [['gridshot', 2500], ['precision', 3000], ['flicks', 3000]] as const) {
-      expect(ko(drill).spawnRule()).toEqual({ sizeMul: 1, shrinkTo: null, lifetimeMs: ms, moveDegPerSec: null });
+    for (const drill of ['gridshot', 'precision', 'flicks'] as const) {
+      expect(ko(drill).spawnRule()).toEqual({ sizeMul: 1, shrinkTo: null, lifetimeMs: KO_LIFETIME_MS[drill], moveDegPerSec: null });
       expect(make(drill).spawnRule().lifetimeMs).toBeNull();
     }
+    expect(RUSH_LIFETIME_MS).toBeLessThan(KO_LIFETIME_MS.gridshot);
     const r = ko('gridshot');
     r.incoming(atk('rush', 1, 0));
     r.begin(3000);
-    expect(r.spawnRule().lifetimeMs).toBe(1200);
+    expect(r.spawnRule().lifetimeMs).toBe(RUSH_LIFETIME_MS);
     r.begin(6000);
-    expect(r.spawnRule().lifetimeMs).toBe(2500);
+    expect(r.spawnRule().lifetimeMs).toBe(KO_LIFETIME_MS.gridshot);
 
     const s = ko('flicks');
     s.incoming(atk('shrink', 1, 0));
     s.begin(3000);
-    expect(s.spawnRule()).toEqual({ sizeMul: 1, shrinkTo: 0.4, lifetimeMs: 1500, moveDegPerSec: null });
+    expect(s.spawnRule()).toEqual({ sizeMul: 1, shrinkTo: 0.4, lifetimeMs: Math.min(SHRINK_LIFETIME_MS, KO_LIFETIME_MS.flicks), moveDegPerSec: null });
 
     // Tracking has no spawned targets to give a lifetime.
     expect(ko('tracking').spawnRule().lifetimeMs).toBeNull();
@@ -885,7 +930,7 @@ describe('Arcade knockout', () => {
     a.stop();
     expect(a.stopped).toBe(true);
     expect(a.over).toBe(false);
-    expect(a.standing(50000)).toBe(1_009_500);
+    expect(a.standing(50000)).toBe(STANDING_ALIVE + Math.round((HEALTH - MISS_DAMAGE.gridshot) * 100));
   });
 
   it('under 35 health in knockout every send is +1 level, added with banked comeback before the cap', () => {
@@ -899,16 +944,19 @@ describe('Arcade knockout', () => {
       while (a.sends.length === 0) a.hit(null);
       return a.sends[0].level;
     };
-    // Flicks fills on combo 10: level 2.
+    // Flicks fills on combo 10: level 2. `n` misses leave health at or above DESPERATE_HEALTH; one more is under.
+    const { n } = missesDownTo('flicks', DESPERATE_HEALTH);
     expect(firstSend('flicks', 'knockout', 0)).toBe(2);
-    expect(firstSend('flicks', 'knockout', 7)).toBe(2); // 37
-    expect(firstSend('flicks', 'knockout', 8)).toBe(3); // 28
-    expect(firstSend('flicks', 'score', 8)).toBe(2);
-    expect(firstSend('flicks', 'knockout', 8, 1)).toBe(4); // 25: 2 + bank 1 + 1
-    expect(firstSend('flicks', 'knockout', 8, 2)).toBe(4); // 22: 2 + bank 2 + 1, capped
-    // Strictly under: gridshot (fills on combo 17, level 2) at exactly 35 gets nothing, at 30 gets +1.
-    expect(firstSend('gridshot', 'knockout', 13)).toBe(2);
-    expect(firstSend('gridshot', 'knockout', 14)).toBe(3);
+    expect(firstSend('flicks', 'knockout', n)).toBe(2);
+    expect(firstSend('flicks', 'knockout', n + 1)).toBe(3);
+    expect(firstSend('flicks', 'score', n + 1)).toBe(2);
+    expect(firstSend('flicks', 'knockout', n + 1, 1)).toBe(4); // 2 + bank 1 + 1
+    expect(firstSend('flicks', 'knockout', n + 1, 2)).toBe(4); // 2 + bank 2 + 1, capped
+    // Strictly under: gridshot (fills on combo 17, level 2) at DESPERATE_HEALTH or just above gets nothing, under gets +1.
+    const g = missesDownTo('gridshot', DESPERATE_HEALTH);
+    expect(g.health).toBeLessThan(DESPERATE_HEALTH + MISS_DAMAGE.gridshot);
+    expect(firstSend('gridshot', 'knockout', g.n)).toBe(2);
+    expect(firstSend('gridshot', 'knockout', g.n + 1)).toBe(3);
   });
 
   it('under 40 health in knockout is under pressure: heal can roll with nothing landed', () => {
@@ -920,14 +968,16 @@ describe('Arcade knockout', () => {
         a.hit(goldId(seed, 'gridshot'));
         if (a.lastPowerUp === 'heal') {
           n++;
-          expect(a.health).toBe(100 - 5 * misses + 25);
+          expect(a.health).toBeCloseTo(HEALTH - MISS_DAMAGE.gridshot * misses + 25, 9);
         }
       }
       return n;
     };
-    expect(heals(12)).toBe(0); // 40
-    expect(heals(13)).toBeGreaterThan(0); // 35
-    expect(heals(13, 'score')).toBe(0);
+    // `n` misses leave health at or above PRESSURE_HEALTH; one more is under.
+    const { n } = missesDownTo('gridshot', PRESSURE_HEALTH);
+    expect(heals(n)).toBe(0);
+    expect(heals(n + 1)).toBeGreaterThan(0);
+    expect(heals(n + 1, 'score')).toBe(0);
   });
 
   it('once over or stopped, every input is ignored and the state freezes', () => {
@@ -996,7 +1046,8 @@ describe('Arcade knockout', () => {
 
     // A landing that knocks out stops the landings due with it.
     const l = ko('flicks');
-    for (let i = 0; i < 10; i++) l.miss();
+    while (l.health > 4 * LAND_DAMAGE_PER_LEVEL) l.miss();
+    expect(l.over).toBe(false);
     l.incoming(atk('tiny', 4, 0, 1));
     l.incoming(atk('fog', 4, 0, 2));
     l.begin(3000);

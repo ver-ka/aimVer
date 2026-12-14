@@ -1,5 +1,5 @@
 import { aimDir, rayHitsSphere } from '../math';
-import { CLUSTERS_CAP_MS, CLUSTERS_WAVES, roomGrid, waveRadius, waveRoom, waveSize, type ClustersParams, type RoomGrid, type WaveRoom } from '../params';
+import { CLUSTERS_CAP_MS, CLUSTERS_WAVES, MIN_TARGET_RADIUS, roomGrid, waveRadius, waveRoom, waveSize, type ClustersParams, type RoomGrid, type WaveRoom } from '../params';
 import { EYE, type Aim, type DrillLogic, type DrillResult, type RunConfig, type Target, type Vec3 } from '../types';
 
 // The rules follow a community mass-clicking scenario (3 waves of 50: medium, large, small; +10 a
@@ -158,15 +158,25 @@ function clamp(v: number, lo: number, hi: number): number {
  * last target shows the next. The run ends at the last kill or at CLUSTERS_CAP_MS, whichever is
  * first. The score (clustersScore) drains with time, so the live number falls between hits: it is
  * worked out from the hits, the misses and the latest tick. Every wave is laid out up front
- * (planClusters), so a click or a tick only reads and removes. No modifiers.
+ * (planClusters), so a click or a tick only reads and removes. No modifiers. Arcade's tiny scales the
+ * live wave (`scale`), and a wave that shows while it lasts.
  */
 export function createClusters(cfg: RunConfig, rng: () => number, p: ClustersParams): DrillLogic {
   const plan = planClusters(rng, p);
   const dir: Vec3 = { x: 0, y: 0, z: 0 };
   let wave = 0;
   let list = plan.waves[0];
+  let lastHit = 0;
+  // Arcade: the live size multiplier, applied to each wave from its base radius.
+  let sizeMul = 1;
   let hits = 0;
   let shots = 0;
+
+  const sizeWave = (): void => {
+    const scaled = waveRadius(p, wave) * sizeMul;
+    const r = scaled < MIN_TARGET_RADIUS ? MIN_TARGET_RADIUS : scaled;
+    for (let i = 0; i < list.length; i++) list[i].r = r;
+  };
   // Time of the latest tick, and when the drill ended itself (-1 while it runs).
   let now = 0;
   let endMs = -1;
@@ -179,11 +189,15 @@ export function createClusters(cfg: RunConfig, rng: () => number, p: ClustersPar
       for (let i = 0; i < list.length; i++) {
         if (!rayHitsSphere(dir, list[i])) continue;
         hits++;
+        lastHit = list[i].id;
         // Remove in place, keeping the order.
         for (let j = i; j < list.length - 1; j++) list[j] = list[j + 1];
         list.pop();
         if (hits >= p.total) endMs = now;
-        else if (list.length === 0) list = plan.waves[++wave];
+        else if (list.length === 0) {
+          list = plan.waves[++wave];
+          if (sizeMul !== 1) sizeWave();
+        }
         return true;
       }
       return false;
@@ -196,6 +210,11 @@ export function createClusters(cfg: RunConfig, rng: () => number, p: ClustersPar
     liveScore: () => clustersScore(hits, shots - hits, endMs >= 0 ? endMs : now),
     liveHits: () => hits,
     liveShots: () => shots,
+    lastHitId: () => lastHit,
+    scale(mul: number): void {
+      sizeMul = mul;
+      sizeWave();
+    },
     result(durationMs: number): DrillResult {
       const accuracy = shots === 0 ? 0 : hits / shots;
       return { drill: cfg.drill, durationMs, score: clustersScore(hits, shots - hits, endMs >= 0 ? endMs : durationMs), hits, shots, accuracy };
