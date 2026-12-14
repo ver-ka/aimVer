@@ -14,7 +14,7 @@ const LOUD_PEAK = Math.pow(10, -1 / 20);
 const TAIL_S = 0.008;
 
 /** Mulberry32: a small seeded generator, uniform in [-1, 1). */
-function noise(seed: number): () => number {
+export function noise(seed: number): () => number {
   let a = seed >>> 0;
   return () => {
     a = (a + 0x6d2b79f5) >>> 0;
@@ -26,17 +26,17 @@ function noise(seed: number): () => number {
 }
 
 /** One-pole low-pass coefficient for a cutoff, kept below Nyquist. */
-function lowpassCoef(cutoffHz: number, rate: number): number {
+export function lowpassCoef(cutoffHz: number, rate: number): number {
   const fc = Math.min(cutoffHz, rate * 0.45);
   return 1 - Math.exp((-2 * Math.PI * fc) / rate);
 }
 
-function lengthOf(seconds: number, rate: number): number {
+export function lengthOf(seconds: number, rate: number): number {
   return Math.max(1, Math.round(seconds * rate));
 }
 
 /** Linear attack (none if 0), then the tail fade; multiplies into `out`. */
-function shape(out: Float32Array, rate: number, attackS: number, tailS: number = TAIL_S): void {
+export function shape(out: Float32Array, rate: number, attackS: number, tailS: number = TAIL_S): void {
   const n = out.length;
   const tail = Math.max(1, Math.round(tailS * rate));
   for (let i = 0; i < n; i++) {
@@ -48,7 +48,7 @@ function shape(out: Float32Array, rate: number, attackS: number, tailS: number =
   }
 }
 
-function normalize(out: Float32Array, peak: number): void {
+export function normalize(out: Float32Array, peak: number): void {
   let max = 0;
   for (let i = 0; i < out.length; i++) max = Math.max(max, Math.abs(out[i]));
   if (max === 0) return;

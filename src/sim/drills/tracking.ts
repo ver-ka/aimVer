@@ -1,5 +1,5 @@
 import { aimDir, rayHitsSphere } from '../math';
-import { minPitchDeg, resolveParams, type TrackingParams } from '../params';
+import { MIN_TARGET_RADIUS, minPitchDeg, resolveParams, type TrackingParams } from '../params';
 import { mulberry32 } from '../rng';
 import { EYE, TICK_MS, type Aim, type DrillLogic, type DrillResult, type RunConfig, type Target, type Vec3 } from '../types';
 
@@ -88,6 +88,7 @@ export function trackingAim(seed: number, tMs: number, params?: Partial<Tracking
   return { yaw: m.yaw, pitch: m.pitch };
 }
 
+/** One target moving by `motionStep`. Arcade's tiny and big scale it live (`scale`), from p.radius. */
 export function createTracking(cfg: RunConfig, rng: () => number, p: TrackingParams): DrillLogic {
   const motion = newMotion();
   motionStart(rng, p, motion);
@@ -125,6 +126,10 @@ export function createTracking(cfg: RunConfig, rng: () => number, p: TrackingPar
     liveHits: () => 0,
     liveShots: () => 0,
     liveOnTarget: () => on,
+    scale(mul: number): void {
+      const r = p.radius * mul;
+      target.r = r < MIN_TARGET_RADIUS ? MIN_TARGET_RADIUS : r;
+    },
     result(durationMs: number): DrillResult {
       const pct = totalTicks === 0 ? 0 : (100 * onTicks) / totalTicks;
       return { drill: cfg.drill, durationMs, score: pct, hits: 0, shots: 0, accuracy: 0, onTargetPct: pct };

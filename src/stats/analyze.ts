@@ -5,6 +5,7 @@ import {
   aimDir,
   anglesTo,
   angularRadiusDeg,
+  applyEvent,
   createClusters,
   createFlicks,
   createGridshot,
@@ -23,6 +24,7 @@ import {
   type Target,
   type Vec3,
 } from '../sim';
+import type { Arcade } from '../sim/arcade/layer';
 
 export interface SecondStat {
   /** Start of this bucket, ms from run start. */
@@ -104,7 +106,7 @@ const DEG = 180 / Math.PI;
 const RAD = Math.PI / 180;
 
 /** The same factories Run registers. */
-const FACTORIES: { [D in DrillId]: (cfg: RunConfig, rng: () => number, params: DrillParamsOf[D], mods: Modifiers) => DrillLogic } = {
+const FACTORIES: { [D in DrillId]: (cfg: RunConfig, rng: () => number, params: DrillParamsOf[D], mods: Modifiers, arcade?: Arcade | null) => DrillLogic } = {
   gridshot: createGridshot,
   flicks: createFlicks,
   precision: createPrecision,
@@ -286,6 +288,10 @@ function observe(
     liveScore: () => inner.liveScore(),
     liveHits: () => inner.liveHits(),
     liveShots: () => inner.liveShots(),
+    // The optional ones the drill has (an arcade run's Run reads all three), and only those.
+    liveOnTarget: inner.liveOnTarget?.bind(inner),
+    lastHitId: inner.lastHitId?.bind(inner),
+    scale: inner.scale?.bind(inner),
     result: (durationMs: number) => inner.result(durationMs),
   };
 }
@@ -303,13 +309,10 @@ export function analyzeRun(log: RunLog): RunAnalysis {
   const clicks: ClickStat[] = [];
   const killTimes: { t: number; spawnT: number; afterExpiry: boolean }[] = [];
   const streak = { cur: 0, best: 0 };
-  const factory: DrillFactory = (c, rng, params, mods) => observe(base(c, rng, params, mods), drill, raw, clicks, killTimes, streak);
+  const factory: DrillFactory = (c, rng, params, mods, arcade) => observe(base(c, rng, params, mods, arcade), drill, raw, clicks, killTimes, streak);
 
   const run = new Run(cfg, factory);
-  for (let i = 0; i < log.n; i++) {
-    if (log.kind[i] === 0) run.move(log.t[i], log.dx[i], log.dy[i]);
-    else run.down(log.t[i]);
-  }
+  for (let i = 0; i < log.n; i++) applyEvent(run, log, i);
   run.advance(cfg.durationMs);
   const result = run.result();
 

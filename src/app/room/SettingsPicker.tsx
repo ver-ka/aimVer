@@ -3,14 +3,19 @@
 import { useState, type FormEvent, type ReactElement } from 'react';
 import { loadBackend } from '../../account/client';
 import { TWIST_NAME, twistsFor, type TwistId } from '../../daily/twists';
-import { ROOM_LENGTHS, type RoomMatch, type RoomSettingsInput } from '../../rooms/settings';
+import { ARCADE_LENGTHS, ROOM_LENGTHS, arcadeInput, type ArcadeChange, type RoomMatch, type RoomSettingsInput } from '../../rooms/settings';
 import type { RoomState } from '../../rooms/state';
-import { DEFAULT_PARAMS, DRILL_IDS, type DrillId } from '../../sim';
+import { ARCADE_DRILLS, DEFAULT_PARAMS, DRILL_IDS, type ArcadeWin, type DrillId } from '../../sim';
 import { drillName } from '../copy';
 
 // The host's settings: drill, length (clusters reads its kills), twist (built-ins only), match, and a
 // custom `code` field (sent on enter). Each change goes to roomSettings at once; the room's read then
 // shows it (and clears everyone's ready). A code's preset name is never shown here or anywhere.
+
+const WINS: readonly { id: ArcadeWin; label: string }[] = [
+  { id: 'score', label: 'score' },
+  { id: 'knockout', label: 'knockout' },
+];
 
 const MATCHES: readonly { id: RoomMatch; label: string }[] = [
   { id: 'one', label: 'one round' },
@@ -50,8 +55,14 @@ export function SettingsPicker({ state, refresh }: { state: RoomState; refresh()
     return { drill, durationMs: over.durationMs ?? len, twist: twist !== null && twistsFor(drill).includes(twist) ? twist : null, match: over.match ?? s.match };
   };
 
+  const arcade = s.arcade ?? null;
+  /** The room as the arcade helper reads it (a code drill reads as gridshot, which any switch then resolves). */
+  const current = { drill: builtin?.drill ?? 'gridshot', durationMs: builtin?.durationMs ?? 30000, twist: s.twist, match: s.match, arcade } as const;
+  const change = (c: ArcadeChange) => void send(arcadeInput(current, c), false);
+  const drills = arcade ? ARCADE_DRILLS[arcade.win] : DRILL_IDS;
+
   const chooseMatch = (match: RoomMatch) => {
-    if (builtin !== null) void send(builtinInput({ match }), false);
+    if (builtin !== null) void send(arcade ? { ...current, match } : builtinInput({ match }), false);
     else if (sentCode !== null) void send({ code: sentCode, match }, true);
   };
 
@@ -64,9 +75,25 @@ export function SettingsPicker({ state, refresh }: { state: RoomState; refresh()
 
   return (
     <div className="rm-picker" data-testid="settings-picker">
+      <div className="seg" role="group" aria-label="mode">
+        {(['classic', 'arcade'] as const).map((m) => (
+          <button key={m} type="button" aria-pressed={(arcade !== null) === (m === 'arcade')} onClick={() => (arcade !== null) !== (m === 'arcade') && change({ mode: m })}>
+            {m}
+          </button>
+        ))}
+      </div>
+      {arcade !== null && (
+        <div className="seg" role="group" aria-label="win by">
+          {WINS.map((w) => (
+            <button key={w.id} type="button" aria-pressed={arcade.win === w.id} onClick={() => arcade.win !== w.id && change({ win: w.id })}>
+              {w.label}
+            </button>
+          ))}
+        </div>
+      )}
       <div className="seg" role="group" aria-label="drill">
-        {DRILL_IDS.map((d) => (
-          <button key={d} type="button" aria-pressed={builtin?.drill === d} onClick={() => void send(builtinInput({ drill: d }), false)}>
+        {drills.map((d) => (
+          <button key={d} type="button" aria-pressed={builtin?.drill === d} onClick={() => (arcade ? change({ drill: d }) : void send(builtinInput({ drill: d }), false))}>
             {drillName(d)}
           </button>
         ))}
@@ -78,14 +105,14 @@ export function SettingsPicker({ state, refresh }: { state: RoomState; refresh()
           </span>
         ) : (
           <div className="seg" role="group" aria-label="length">
-            {ROOM_LENGTHS.map((ms) => (
-              <button key={ms} type="button" aria-pressed={builtin.durationMs === ms} onClick={() => void send(builtinInput({ durationMs: ms }), false)}>
+            {(arcade ? ARCADE_LENGTHS[arcade.win] : ROOM_LENGTHS).map((ms) => (
+              <button key={ms} type="button" aria-pressed={builtin.durationMs === ms} onClick={() => (arcade ? change({ durationMs: ms }) : void send(builtinInput({ durationMs: ms }), false))}>
                 {ms / 1000} s
               </button>
             ))}
           </div>
         ))}
-      {builtin !== null && (
+      {builtin !== null && arcade === null && (
         <div className="seg" role="group" aria-label="twist">
           <button type="button" aria-pressed={s.twist === null} onClick={() => void send(builtinInput({ twist: null }), false)}>
             none

@@ -11,3 +11,11 @@ export function fakeNudge(roomId: string): void {
   ch.postMessage({ topic: `room:${roomId}`, event: 'nudge', payload: {} });
   ch.close();
 }
+
+/** room_attack's broadcast: posts `{ topic: 'room:<id>', event: 'attack', payload }` as fakeNudge does; nothing where BroadcastChannel is undefined. */
+export function fakeAttackPing(roomId: string, payload: { to: string; from: string; seq: number }): void {
+  if (typeof BroadcastChannel === 'undefined') return;
+  const ch = new BroadcastChannel(FAKE_ROOMS_CHANNEL);
+  ch.postMessage({ topic: `room:${roomId}`, event: 'attack', payload });
+  ch.close();
+}

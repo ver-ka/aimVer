@@ -33,6 +33,8 @@ export interface PlaylistOptions {
   startCountdownMs?: number;
   /** False when the lock was already held before (a restart in place): no stale first sample to drop. */
   freshLock?: boolean;
+  /** Every step's hit pitch (see SessionOptions.pitch). */
+  pitch?: 'streak' | null;
 }
 
 const NO_TARGETS: readonly Target[] = [];
@@ -56,7 +58,7 @@ export function startPlaylist(
   onEnd: (e: PlaylistEnd) => void,
   opts: PlaylistOptions = {},
 ): Playlist {
-  const { countdownMs = COUNTDOWN_MS, start = 'now', startCountdownMs = START_COUNTDOWN_MS, freshLock = true } = opts;
+  const { countdownMs = COUNTDOWN_MS, start = 'now', startCountdownMs = START_COUNTDOWN_MS, freshLock = true, pitch = null } = opts;
   const { input, arena } = deps;
   const cfgs = preset.steps.map((_, i) => stepConfig(preset, i, playlistSeed, degPerCount));
   const total = cfgs.length;
@@ -98,7 +100,7 @@ export function startPlaylist(
     if (!live) return;
     // Under countdown, a later step's countdown is the pause between steps: it names the step.
     const note = start === 'countdown' && index > 0 ? notes[index] : '';
-    session = startSession(cfg, raw, deps, onStepEnd, { keepLock: true, freshLock: freshLock && index === 0, start, countdownMs: startCountdownMs, note });
+    session = startSession(cfg, raw, deps, onStepEnd, { keepLock: true, freshLock: freshLock && index === 0, start, countdownMs: startCountdownMs, note, pitch });
   };
 
   const countdown = (): void => {

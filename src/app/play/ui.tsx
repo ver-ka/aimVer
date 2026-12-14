@@ -28,6 +28,9 @@ const title: React.CSSProperties = { margin: '0 0 6px', fontSize: 30, color: 'va
 const overlayDim = 'var(--overlay-dim)';
 const homeLink: React.CSSProperties = { display: 'inline-block', marginTop: 14, color: overlayDim, textDecoration: 'none', fontSize: 12 };
 
+/** `--flash-c` with the mask out of sight: its lit circle is far wider than the view. */
+export const FLASH_HIDDEN = 100;
+
 /**
  * The arena canvas, the crosshair layer, the HUD, and the overlay or result view (`children`) above them.
  * `cue` is the start cue over the arena (see StartCue). `rKey` names what R does in the keys line,
@@ -49,6 +52,7 @@ export function Stage({
   sKey = null,
   flashlight = null,
   flashlightRef,
+  flashlightHidden = false,
 }: {
   stage: RefObject<HTMLDivElement | null>;
   canvas: RefObject<HTMLCanvasElement | null>;
@@ -71,6 +75,11 @@ export function Stage({
    */
   flashlight?: number | null;
   flashlightRef?: RefObject<HTMLDivElement | null>;
+  /**
+   * The mask starts invisible (`--flash-c` far past the view), for an arcade run's blackout, which the
+   * page writes to 1 while it lasts. Only the first render sets it: later writes by the page stand.
+   */
+  flashlightHidden?: boolean;
 }) {
   // The key line sits over the arena while playing and over the start overlay's wash, and follows the
   // sky in both (like the HUD); over the result panel it keeps the menu colours.
@@ -81,7 +90,7 @@ export function Stage({
   return (
     <div ref={stage} style={{ ...fill, overflow: 'hidden', userSelect: 'none', background: 'var(--stage-ground)' }}>
       <canvas ref={canvas} style={{ ...fill, width: '100vw', height: '100vh', display: 'block' }} />
-      {flashlight !== null && <div ref={flashlightRef} className="flashlight" data-testid="flashlight" aria-hidden style={{ '--flash-k': flashlight, '--flash-edge': FLASHLIGHT_EDGE } as React.CSSProperties} />}
+      {flashlight !== null && <div ref={flashlightRef} className="flashlight" data-testid="flashlight" aria-hidden style={{ '--flash-k': flashlight, '--flash-edge': FLASHLIGHT_EDGE, ...(flashlightHidden && { '--flash-c': FLASH_HIDDEN }) } as React.CSSProperties} />}
       <div ref={crosshair} style={{ ...fill, position: 'fixed', pointerEvents: 'none' }} />
       {hud}
       {cue}

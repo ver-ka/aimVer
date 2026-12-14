@@ -55,6 +55,7 @@ backendContract('fake', async () => {
   };
 });
 
+const ROOM_UUID = '55555555-5555-4555-8555-555555555555';
 const UUID = /^[0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12}$/;
 
 describe('fake backend', () => {
@@ -159,6 +160,8 @@ describe('fake backend', () => {
       roomPeek: () => b.roomPeek('ABCD'),
       roomsPublic: () => b.roomsPublic(),
       roomAct: () => b.roomAct('ABCD', { kind: 'seen' }),
+      roomAttack: () => b.roomAttack(ROOM_UUID, 1, { to: ROOM_UUID, seq: 1, kind: 'tiny', level: 1, sentMs: 0 }),
+      roomArcade: () => b.roomArcade(ROOM_UUID, 1),
     };
     const resMethods = Object.keys(calls).sort();
     const all = Object.getOwnPropertyNames(FakeBackend.prototype).filter((k) => k !== 'constructor');
@@ -921,7 +924,7 @@ describe('fake backend: rooms', () => {
     const statusOf = async (b: FakeBackend, uid: string) => {
       const st: boolean[] = [];
       const bus = b.roomBus();
-      bus.subscribe(id, uid, { nudge: () => {}, live: () => {}, react: () => {}, presence: () => {}, status: (up) => void st.push(up) });
+      bus.subscribe(id, uid, { nudge: () => {}, live: () => {}, react: () => {}, attack: () => {}, presence: () => {}, status: (up) => void st.push(up) });
       await vi.waitFor(() => expect(st.length).toBe(1));
       bus.close();
       return st[0];
@@ -996,7 +999,7 @@ describe('fake backend: rooms', () => {
     const read = data(await as[0].roomState(code));
     const id = read.kind === 'in' ? read.state.id : '';
     const seen = { nudges: 0, status: [] as boolean[] };
-    const h: RoomBusHandlers = { nudge: () => void seen.nudges++, live: () => {}, react: () => {}, presence: () => {}, status: (up) => void seen.status.push(up) };
+    const h: RoomBusHandlers = { nudge: () => void seen.nudges++, live: () => {}, react: () => {}, attack: () => {}, presence: () => {}, status: (up) => void seen.status.push(up) };
     const bus = as[0].roomBus();
     expect(bus).toBeInstanceOf(FakeRoomBus);
     try {

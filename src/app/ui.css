@@ -1439,6 +1439,9 @@ td.lb-date { color: var(--fg); }
 .rm-settings { margin: 0; font-size: 17px; color: var(--hi); }
 .rm-picker { display: grid; gap: 10px; justify-items: start; padding: 16px; background: var(--bg2); border: var(--card-edge); border-radius: var(--card-radius); }
 .rm-picker .seg { background: var(--bg); }
+.rm-rules { display: grid; gap: 4px; padding: 14px 16px; color: var(--fg); background: var(--bg2); border: var(--card-edge); border-radius: var(--card-radius); font-size: 15px; }
+.rm-rules p { margin: 0; }
+.rm-rules .rm-rules-head { color: var(--hi); }
 .rm-fixed { padding: 7px 14px; color: var(--fg); background: var(--bg); border-radius: 8px; white-space: nowrap; }
 .rm-codeform { display: flex; align-items: center; gap: 12px; width: 100%; }
 .rm-codefield { width: 100%; max-width: 420px; }
@@ -1473,6 +1476,54 @@ td.lb-date { color: var(--fg); }
 .rm-lock-line b { color: var(--overlay-key); font-weight: 500; }
 .rm-go { position: fixed; top: 16px; left: 0; right: 0; text-align: center; pointer-events: none; color: var(--hud-value); font-size: 64px; font-weight: 500; line-height: 1;
   text-shadow: 1px 0 var(--hud-halo), -1px 0 var(--hud-halo), 0 1px var(--hud-halo), 0 -1px var(--hud-halo), 0 0 2px var(--hud-halo); }
+/* The arcade HUD's two bands: nothing over the playfield (bottomBand.test.ts bounds the bottom one by BOTTOM_BAND_PX). Ink and halo are the HUD's own tokens. */
+.ah-top, .ah-bottom { position: fixed; pointer-events: none; color: var(--hud-value); font-size: 13px; line-height: 16px;
+  text-shadow: 1px 0 var(--hud-halo), -1px 0 var(--hud-halo), 0 1px var(--hud-halo), 0 -1px var(--hud-halo), 0 0 2px var(--hud-halo); }
+/* The top group stays right of the HUD row (its widest, clusters' kills and a 5-figure gap with `live off`,
+   ends near 510 px at 1440) and inside its band (HUD_BAND_PX): the feed's two lines beside two rows, the
+   incoming queue over the active attacks. A row never wraps into view: the entries that do not fit (the
+   newest incoming, when six come from long handles) wait on a clipped second line until the first land. */
+.ah-top { top: 16px; left: 560px; right: 20px; display: grid; grid-template-columns: auto auto; grid-template-rows: 16px 16px; justify-content: end; justify-items: end; column-gap: 22px; }
+.ah-feed { grid-column: 1; grid-row: 1 / span 2; display: flex; flex-direction: column; color: var(--hud-label); font-size: 12px; line-height: 14px; white-space: nowrap; }
+.ah-list { grid-column: 2; display: flex; flex-wrap: wrap; justify-content: flex-end; column-gap: 14px; height: 16px; padding: 0 2px; overflow: hidden; }
+.ah-list > span { white-space: nowrap; }
+.ah-bottom { bottom: 16px; left: 220px; right: 220px; height: 44px; display: grid; grid-template-columns: 1fr auto 1fr; align-items: center; gap: 22px; }
+.ah-left { justify-self: start; color: var(--hud-label); }
+.ah-modes, .ah-opps { display: flex; gap: 12px; white-space: nowrap; }
+.ah-modes > span { color: var(--hud-label); }
+.ah-modes > [aria-current='true'] { color: var(--hud-value); text-decoration: underline; text-underline-offset: 3px; }
+.ah-opps { justify-self: end; color: var(--hud-value); }
+.ah-opps .out { color: var(--hud-label); opacity: 0.6; }
+.ah-centre { display: flex; align-items: center; gap: 18px; white-space: nowrap; }
+.ah-combo { color: var(--hud-label); }
+.ah-combo b { display: inline-block; min-width: 2ch; color: var(--hud-value); font-size: 22px; font-weight: 500; transform-origin: left center; }
+.ah-meter { width: 150px; height: 8px; background: color-mix(in srgb, var(--hud-label) 30%, transparent); overflow: hidden; }
+.ah-fill { height: 100%; background: var(--accent); transform: scaleX(0); transform-origin: left center; }
+.ah-hp { display: flex; align-items: center; gap: 8px; color: var(--hud-label); }
+.ah-hp b { min-width: 3ch; color: var(--hud-value); font-weight: 500; }
+.ah-bar { width: 110px; height: 8px; background: color-mix(in srgb, var(--hud-label) 30%, transparent); overflow: hidden; }
+.ah-hpfill { height: 100%; background: var(--hud-value); transform-origin: left center; }
+.ah-hp.danger .ah-hpfill { background: var(--red); }
+.ah-hp i { font-style: normal; color: var(--red); }
+.ah-hp i[hidden] { display: none; }
+.ah-power { display: inline-block; width: 96px; color: var(--hud-accent); opacity: 0; }
+.ah-recap { color: var(--hud-value); white-space: nowrap; }
+.ah-meter.flash { animation: ah-flash 300ms ease-out; }
+.ah-combo b.tier { animation: ah-tier 400ms ease-out; }
+.ah-power.on { animation: ah-power 1s ease-out; }
+@keyframes ah-flash { from { transform: scaleY(2.2); } to { transform: scaleY(1); } }
+@keyframes ah-tier { from { transform: scale(1.4); } to { transform: scale(1); } }
+@keyframes ah-power { 0% { opacity: 0; transform: translateY(4px); } 15%, 80% { opacity: 1; transform: none; } 100% { opacity: 0; } }
+@keyframes ah-fade { from { opacity: 0.35; } to { opacity: 1; } }
+@keyframes ah-fadeout { 0%, 80% { opacity: 1; } 100% { opacity: 0; } }
+/* reduced motion: the same cues as an opacity change alone */
+@media (prefers-reduced-motion: reduce) {
+  .ah-meter.flash { animation-name: ah-fade; }
+  .ah-combo b.tier { animation-name: ah-fade; }
+  .ah-power.on { animation-name: ah-fadeout; }
+}
+/* knocked out: the canvas greys, never the HUD */
+.rm-ko canvas { filter: grayscale(1); }
 .rm-live { display: grid; gap: 8px; align-content: start; margin: 0 0 22px; }
 .rm-live-head { display: flex; align-items: center; justify-content: space-between; gap: 8px; }
 .rm-live-h { margin: 0; font-size: 13px; font-weight: 500; color: var(--dim); }

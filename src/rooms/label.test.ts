@@ -10,6 +10,8 @@ const cases: [RoomSettings, string][] = [
   [{ drill: { kind: 'builtin', drill: 'gridshot', durationMs: 30000 }, twist: 'tiny', match: 'ft3' }, 'gridshot · 30 s · tiny targets · first to 3'],
   [{ drill: { kind: 'builtin', drill: 'gridshot', durationMs: 30000 }, twist: null, match: 'one' }, 'gridshot · 30 s · one round'],
   [{ drill: { kind: 'code', name: 'My Preset', step: flicks45 }, twist: null, match: 'one' }, 'custom · flicks · 45 s · one round'],
+  [{ drill: { kind: 'builtin', drill: 'gridshot', durationMs: 90000 }, twist: null, match: 'one', arcade: { win: 'knockout' } }, 'arcade · knockout · gridshot · 90 s · one round'],
+  [{ drill: { kind: 'builtin', drill: 'flicks', durationMs: 60000 }, twist: null, match: 'ft3', arcade: { win: 'score' } }, 'arcade · score race · flicks · 60 s · first to 3'],
   [{ drill: { kind: 'builtin', drill: 'clusters', durationMs: CLUSTERS_CAP_MS }, twist: 'mirrored', match: 'one' }, 'clusters · 150 kills · mirrored aim · one round'],
 ];
 

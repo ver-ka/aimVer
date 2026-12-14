@@ -426,6 +426,7 @@ if (env === null) {
         nudge: () => void heard.nudges++,
         live: (p) => void heard.live.push(p),
         react: () => {},
+        attack: () => {},
         presence: (uids) => void heard.presence.push(uids),
         status: (up) => void heard.status.push(up),
       };

@@ -1,8 +1,34 @@
 import { afterEach, describe, expect, it, vi } from 'vitest';
-import { FakeInput } from '../input';
+import { FakeInput, type InputSink } from '../input';
 import type { Arena } from '../render/arena';
-import { LOG_POOL } from '../sim/log';
-import { anglesTo, LogWriter, mulberry32, replay, Run, trackingAim, type Aim, type RunConfig, type Target } from '../sim';
+import { ARCADE_TARGETS_MAX, LOG_POOL } from '../sim/log';
+import {
+  anglesTo,
+  EV_DOWN,
+  EV_INCOMING,
+  EV_MOVE,
+  EV_STOP,
+  EV_TARGET,
+  LogWriter,
+  mulberry32,
+  replay,
+  resolveParams,
+  Run,
+  TICK_MS,
+  trackingAim,
+  unpackIncoming,
+  type Aim,
+  type ArcadeWin,
+  type AttackKind,
+  type DrillId,
+  type Incoming,
+  type Level,
+  type RunConfig,
+  type RunLog,
+  type Target,
+} from '../sim';
+import { STANDING_ALIVE, TELEGRAPH_MS } from '../sim/arcade/tuning';
+import { badShape } from '../account/verify';
 import { countsTo } from '../../e2e/scripts';
 import { encodeLog } from '../account/wire';
 import { analyzeRun } from '../stats';
@@ -35,14 +61,40 @@ function harness(
     startAt?: number;
     keepOnLockLoss?: boolean;
     onLive?: (score: number) => void;
+    pitch?: 'streak' | null;
+    onBlackout?: (on: boolean) => void;
+    onFrame?: () => void;
   } = {},
 ) {
   const input = new FakeInput();
+  // Every sink the session sets, so a test can call one after the session let it go.
+  const sinks: InputSink[] = [];
+  const setSink = input.setSink.bind(input);
+  input.setSink = (sink) => {
+    if (sink) sinks.push(sink);
+    setSink(sink);
+  };
   const calls = { render: 0, setTargets: 0, hits: 0, misses: 0, tracks: 0 };
+  // Each sound fired with its step, and each cue and end in the order they came.
+  const fired: [event: string, step: number | undefined][] = [];
+  const timeline: string[] = [];
   let targets: readonly Target[] = [];
   const aims: Aim[] = [];
   const pops: [number, number, number, number][] = [];
+  /** What the arena was told of gold and fog, in order. */
+  const visual: string[] = [];
+  let goldFn: ((id: number) => boolean) | null = null;
   const arena: Arena = {
+    setGold(f) {
+      visual.push(f === null ? 'gold null' : 'gold fn');
+      goldFn = f;
+    },
+    setFog(n, f) {
+      visual.push(`fog ${n} ${f}`);
+    },
+    resetFog() {
+      visual.push('fog reset');
+    },
     pop(x, y, z, r) {
       pops.push([x, y, z, r]);
     },
@@ -80,7 +132,15 @@ function harness(
   const deps: SessionDeps = {
     input,
     arena,
-    sfx: { fire: (e) => { if (e === 'hit') calls.hits++; else if (e === 'miss') calls.misses++; else calls.tracks++; } },
+    sfx: {
+      fire: (e, step) => {
+        if (e === 'hit') calls.hits++;
+        else if (e === 'miss') calls.misses++;
+        else calls.tracks++;
+        fired.push([e, step]);
+      },
+      cue: (name) => timeline.push(`cue ${name}`),
+    },
     hud,
     frames: more.frames,
     now: () => clock.now,
@@ -94,7 +154,11 @@ function harness(
     },
   };
   const ends: SessionEnd[] = [];
-  const session = startSession(cfg, raw, deps, (e) => ends.push(e), {
+  const onEnd = (e: SessionEnd) => {
+    timeline.push(`end ${e.kind}`);
+    ends.push(e);
+  };
+  const session = startSession(cfg, raw, deps, onEnd, {
     keepLock,
     start,
     countdownMs,
@@ -105,6 +169,9 @@ function harness(
     startAt: more.startAt,
     keepOnLockLoss: more.keepOnLockLoss,
     onLive: more.onLive,
+    pitch: more.pitch,
+    onBlackout: more.onBlackout,
+    onFrame: more.onFrame,
   });
   opened.push(session);
   /** Runs one frame at absolute time `at`. */
@@ -119,10 +186,19 @@ function harness(
     calls,
     aims,
     pops,
+    visual,
+    gold: () => goldFn,
     hud,
     ends,
     session,
     frame,
+    /** Sets deps.now() with no frame. */
+    setNow: (at: number) => {
+      clock.now = at;
+    },
+    sinks,
+    fired,
+    timeline,
     targets: () => targets,
     hasPending: () => pending !== null,
     cancelled: () => cancelled,
@@ -1402,6 +1478,646 @@ describe('run sounds: miss and track', () => {
       h.input.emitMove(START + 1, 0, 0);
       for (let at = START + 16; at < START + 700; at += 16) h.frame(at);
       expect(h.calls.tracks, drill).toBe(0);
+    }
+  });
+});
+
+describe('arcade visuals', () => {
+  const cfg = (arcade = true): RunConfig => ({ drill: 'gridshot', seed: 7, durationMs: 20000, degPerCount: 0.01, params: resolveParams('gridshot'), ...(arcade && { arcade: { v: 1, win: 'knockout' as const, slot: 1, roster: 3 } }) });
+  const open = (c: RunConfig, more: Parameters<typeof harness>[8] = {}) => {
+    const h = harness(c, true, false, undefined, undefined, undefined, undefined, undefined, more);
+    h.input.emitMove(START + 1, 0, 0);
+    return h;
+  };
+  const fogRow = { from: 0, seq: 1, kind: 'fog' as const, level: 1 as const, sentMs: 0 };
+
+  it('a plain run never touches gold or fog', () => {
+    const h = open(cfg(false));
+    h.frame(START + 16);
+    h.session.abort();
+    expect(h.visual).toEqual([]);
+  });
+
+  it('an arcade run gives the arena its gold test, and clears it at the end', () => {
+    const h = open(cfg());
+    expect(h.visual).toEqual(['gold fn']);
+    expect(typeof h.gold()).toBe('function');
+    h.session.abort();
+    expect(h.visual).toEqual(['gold fn', 'gold null']);
+  });
+
+  it('fog is set once when the attack lands and reset once when it ends', () => {
+    const h = open(cfg());
+    h.session.arcade!.incoming(fogRow);
+    for (let t = 16; t < 2900; t += 500) h.frame(START + t);
+    expect(h.visual).toEqual(['gold fn']);
+    const until = () => h.session.arcade!.state.activeUntil;
+    for (let t = 3000; t < 3300; t += 50) h.frame(START + t);
+    expect(h.visual).toEqual(['gold fn', 'fog 6 16']);
+    const end = Math.max(...until());
+    for (let t = 3300; t < end + 400; t += 100) h.frame(START + t);
+    expect(h.visual).toEqual(['gold fn', 'fog 6 16', 'fog reset']);
+  });
+
+  it('a fog still on at the end is reset', () => {
+    const h = open(cfg());
+    h.session.arcade!.incoming(fogRow);
+    for (let t = 3000; t < 3300; t += 50) h.frame(START + t);
+    h.session.abort();
+    expect(h.visual.slice(-3)).toEqual(['fog 6 16', 'fog reset', 'gold null']);
+  });
+
+  it('blackout calls onBlackout once on and once off', () => {
+    const calls: boolean[] = [];
+    const h = open(cfg(), { onBlackout: (on) => calls.push(on) });
+    h.session.arcade!.incoming({ ...fogRow, kind: 'blackout' });
+    for (let t = 3000; t < 3300; t += 50) h.frame(START + t);
+    expect(calls).toEqual([true]);
+    h.session.abort();
+    expect(calls).toEqual([true, false]);
+  });
+});
+
+describe('arcade control', () => {
+  /** A knockout (or score race) round's run, this player in slot 1 of 3: the first target is slot 2. */
+  const arcadeCfg = (win: ArcadeWin = 'knockout', drill: DrillId = 'gridshot'): RunConfig => ({
+    drill,
+    seed: 7,
+    durationMs: 3000,
+    degPerCount: 0.01,
+    params: resolveParams(drill),
+    arcade: { v: 1, win, slot: 1, roster: 3 },
+  });
+  /** A session with the lock's first sample already dropped. */
+  const open = (cfg: RunConfig, more: Parameters<typeof harness>[8] = {}) => {
+    const h = harness(cfg, true, false, undefined, undefined, undefined, undefined, undefined, more);
+    h.input.emitMove(START + 1, 0, 0);
+    return h;
+  };
+  const control = (h: ReturnType<typeof open>) => {
+    const c = h.session.arcade;
+    if (c === null) throw new Error('expected an arcade control');
+    return c;
+  };
+  const row = (seq: number, from = 0, kind: AttackKind = 'tiny', level: Level = 1, sentMs = 0): Incoming => ({ from, seq, kind, level, sentMs });
+  const finished = (h: ReturnType<typeof open>) => {
+    const end = h.ends[0];
+    if (end?.kind !== 'finished') throw new Error('expected finished');
+    return end;
+  };
+  /** Each logged event as [kind, t]. */
+  const events = (log: RunLog) => Array.from({ length: log.n }, (_, i) => [log.kind[i], log.t[i]]);
+  /** Aims at the first target as last drawn and clicks at `ts`, then a frame at ts + 2. */
+  const hitAt = (h: ReturnType<typeof open>, ts: number) => {
+    const tg = h.targets()[0];
+    const want = anglesTo(tg.x, tg.y, tg.z);
+    const aim = h.aims[h.aims.length - 1];
+    h.input.emitMove(ts, Math.round(-(want.yaw - aim.yaw) / 0.01), Math.round(-(want.pitch - aim.pitch) / 0.01));
+    h.input.emitDown(ts);
+    h.frame(ts + 2);
+  };
+
+  it('is set exactly when the run is arcade, and shows the layer', () => {
+    expect(open(gridshot).session.arcade).toBeNull();
+    const c = control(open(arcadeCfg()));
+    expect(c.state.target).toBe(2);
+    expect(c.state.queue).toHaveLength(0);
+  });
+
+  it('incoming logs with no frame running', () => {
+    const h = open(arcadeCfg());
+    const c = control(h);
+    h.setNow(START + 100);
+    c.incoming(row(1));
+    expect(c.state.queue).toHaveLength(1);
+    expect(c.state.queue[0]).toMatchObject({ from: 0, seq: 1, kind: 'tiny', level: 1, sentMs: 0, landAt: TELEGRAPH_MS });
+    h.setNow(START + 200);
+    c.stop();
+    const end = finished(h);
+    expect(events(end.log)).toEqual([
+      [EV_INCOMING, 100],
+      [EV_STOP, 200],
+    ]);
+    expect(replay(end.log)).toEqual(end.result);
+    expect(badShape(end.log)).toBeNull();
+  });
+
+  it('control calls after finish do nothing', () => {
+    const h = open(arcadeCfg());
+    const c = control(h);
+    h.frame(START + 16);
+    c.incoming(row(1));
+    for (let at = START + 32; at <= START + 3100; at += 16) h.frame(at);
+    const end = finished(h);
+    const n = end.log.n;
+    const queued = c.state.queue.length;
+    c.incoming(row(2));
+    c.target(0);
+    c.stop();
+    expect(h.ends).toHaveLength(1);
+    expect(end.log.n).toBe(n);
+    expect(c.state.queue).toHaveLength(queued);
+    expect(c.state.target).toBe(2);
+    expect(c.state.stopped).toBe(false);
+    expect(h.timeline).toEqual(['cue incoming', 'cue land', 'end finished']); // the row came, then landed at 3000; no win
+  });
+
+  it('a call at or past durationMs is ignored: the next frame ends the run', () => {
+    const h = open(arcadeCfg());
+    const c = control(h);
+    h.frame(START + 2990);
+    for (const at of [START + 3000, START + 3500]) {
+      h.setNow(at);
+      c.incoming(row(1));
+      c.target(0);
+      c.stop();
+    }
+    expect(h.ends).toHaveLength(0);
+    expect(c.state.queue).toHaveLength(0);
+    expect(c.state.target).toBe(2);
+    h.frame(START + 3016);
+    expect(events(finished(h).log)).toEqual([]);
+
+    // A move at the end finishes the run before any frame: a control call then is ignored too.
+    const m = open(arcadeCfg());
+    m.frame(START + 2990);
+    m.input.emitMove(START + 3000, 5, 0);
+    control(m).incoming(row(1));
+    m.frame(START + 3016);
+    expect(events(finished(m).log)).toEqual([[EV_MOVE, 3000]]);
+  });
+
+  it('stop() ends the session with kind finished, at once', () => {
+    const h = open(arcadeCfg());
+    h.frame(START + 16);
+    h.setNow(START + 1001);
+    control(h).stop();
+    expect(h.ends).toHaveLength(1);
+    const end = finished(h);
+    expect(events(end.log)).toEqual([[EV_STOP, 1001]]);
+    expect(end.result.endedAtMs).toBe(1000);
+    expect(end.result.standing).toBeGreaterThanOrEqual(STANDING_ALIVE);
+    expect(replay(end.log)).toEqual(end.result);
+    expect(badShape(end.log)).toBeNull();
+    expect(h.hasPending()).toBe(false);
+  });
+
+  it('events log in time order when now() is behind the last event', () => {
+    const h = open(arcadeCfg());
+    const c = control(h);
+    h.frame(START + 16);
+    h.input.emitMove(START + 500, 10, 0); // stamped ahead of now(): logged at 500
+    c.incoming(row(1));
+    c.target(0);
+    h.input.emitDown(START + 400);
+    h.setNow(START + 450);
+    c.stop();
+    const end = finished(h);
+    expect(events(end.log)).toEqual([
+      [EV_MOVE, 500],
+      [EV_INCOMING, 500],
+      [EV_TARGET, 500],
+      [EV_DOWN, 500],
+      [EV_STOP, 500],
+    ]);
+    expect(badShape(end.log)).toBeNull();
+    expect(replay(end.log)).toEqual(end.result);
+  });
+
+  it("t clamps up to the frame's advance", () => {
+    const h = open(arcadeCfg());
+    const c = control(h);
+    h.frame(START + 800); // the run is at 800, nothing logged
+    h.setNow(START + 600);
+    c.incoming(row(1));
+    c.stop();
+    const end = finished(h);
+    expect(events(end.log)).toEqual([
+      [EV_INCOMING, 800],
+      [EV_STOP, 800],
+    ]);
+    expect(replay(end.log)).toEqual(end.result);
+  });
+
+  it('a duplicate seq is dropped: each sender’s seqs log once, rising', () => {
+    const h = open(arcadeCfg());
+    const c = control(h);
+    h.frame(START + 16);
+    c.incoming(row(2, 0));
+    c.incoming(row(2, 0)); // fetched again
+    c.incoming(row(1, 0)); // behind the last logged from slot 0
+    c.incoming(row(1, 2)); // another sender's own seqs
+    c.incoming(row(3, 0, 'drift', 2, 1000)); // a full second on, past slot 0's sender gate
+    expect(c.state.queue.map((q) => [q.from, q.seq])).toEqual([
+      [0, 2],
+      [2, 1],
+      [0, 3],
+    ]);
+    c.stop();
+    const log = finished(h).log;
+    const logged: (Incoming | null)[] = [];
+    for (let i = 0; i < log.n; i++) if (log.kind[i] === EV_INCOMING) logged.push(unpackIncoming(log.dx[i], log.dy[i]));
+    expect(logged).toEqual([row(2, 0), row(1, 2), row(3, 0, 'drift', 2, 1000)]);
+    expect(badShape(log)).toBeNull();
+  });
+
+  it('an invalid field logs nothing and changes nothing', () => {
+    const h = open(arcadeCfg());
+    const c = control(h);
+    h.frame(START + 16);
+    const bad: Incoming[] = [
+      row(1, 1), // this player's own slot
+      row(1, 3), // off the roster
+      row(1, -1),
+      row(1, 0.5),
+      row(1, 8),
+      { ...row(1), from: NaN },
+      { ...row(1), kind: 'nope' as AttackKind },
+      { ...row(1), level: 0 as Level },
+      { ...row(1), level: 5 as Level },
+      { ...row(1), level: 1.5 as Level },
+      row(0),
+      row(1024),
+      row(1.5),
+      row(NaN),
+      row(1, 0, 'tiny', 1, -1),
+      row(1, 0, 'tiny', 1, 2_000_001),
+      row(1, 0, 'tiny', 1, 0.5),
+      row(1, 0, 'tiny', 1, Infinity),
+    ];
+    for (const a of bad) expect(() => c.incoming(a)).not.toThrow();
+    expect(c.state.queue).toHaveLength(0);
+    // None of them moved the seq a good row is checked against; level 4 and the largest seq and sentMs are good.
+    c.incoming(row(1, 0, 'tiny', 4));
+    c.incoming(row(1023, 2, 'fog', 1, 2_000_000));
+    expect(c.state.queue).toHaveLength(2);
+    c.stop();
+    const end = finished(h);
+    expect(events(end.log).map(([k]) => k)).toEqual([EV_INCOMING, EV_INCOMING, EV_STOP]);
+    expect(badShape(end.log)).toBeNull();
+    expect(replay(end.log)).toEqual(end.result);
+  });
+
+  it('logs a kind the drill has no use for', () => {
+    const h = open(arcadeCfg('score', 'tracking'));
+    const c = control(h);
+    h.frame(START + 16);
+    c.incoming(row(1, 0, 'rush'));
+    expect(c.state.queue).toHaveLength(1);
+    for (let at = START + 32; at <= START + 3100; at += 16) h.frame(at);
+    const end = finished(h);
+    expect(events(end.log)).toEqual([[EV_INCOMING, 16]]);
+    expect(replay(end.log)).toEqual(end.result);
+  });
+
+  it('target: a valid other slot logs once; the current target, its own slot or one off the roster logs nothing', () => {
+    const h = open(arcadeCfg());
+    const c = control(h);
+    h.frame(START + 16);
+    c.target(2); // already the target
+    for (const bad of [1, 3, -1, 0.5, NaN]) c.target(bad);
+    expect(c.state.target).toBe(2);
+    h.setNow(START + 20);
+    c.target(0);
+    c.target(0);
+    expect(c.state.target).toBe(0);
+    h.setNow(START + 30);
+    c.target(2);
+    c.stop();
+    const log = finished(h).log;
+    expect(events(log)).toEqual([
+      [EV_TARGET, 20],
+      [EV_TARGET, 30],
+      [EV_STOP, 30],
+    ]);
+    expect(Array.from(log.dx)).toEqual([0, 2, 0]);
+    expect(badShape(log)).toBeNull();
+  });
+
+  it('target: ignored once the log holds ARCADE_TARGETS_MAX target events, so mashing 1 to 4 never voids the run', () => {
+    expect(ARCADE_TARGETS_MAX).toBe(2000);
+    const h = open(arcadeCfg());
+    const c = control(h);
+    h.frame(START + 16);
+    // slots 0 and 2 in turn: each call a change, each logged
+    for (let i = 0; i < ARCADE_TARGETS_MAX; i++) c.target(i % 2 === 0 ? 0 : 2);
+    expect(c.state.target).toBe(2);
+    c.target(0);
+    expect(c.state.target).toBe(2);
+    c.stop();
+    const log = finished(h).log;
+    let targets = 0;
+    for (let i = 0; i < log.n; i++) if (log.kind[i] === EV_TARGET) targets++;
+    expect(targets).toBe(ARCADE_TARGETS_MAX);
+    expect(badShape(log)).toBeNull();
+    expect(replay(log)).toEqual(finished(h).result);
+  });
+
+  it('stop in a score race is ignored', () => {
+    const h = open(arcadeCfg('score'));
+    const c = control(h);
+    h.frame(START + 16);
+    c.stop();
+    expect(h.ends).toHaveLength(0);
+    expect(c.state.stopped).toBe(false);
+    for (let at = START + 32; at <= START + 3100; at += 16) h.frame(at);
+    expect(events(finished(h).log)).toEqual([]);
+    expect(h.timeline).toEqual(['end finished']);
+  });
+
+  it('a second stop is ignored', () => {
+    const h = open(arcadeCfg());
+    h.frame(START + 16);
+    control(h).stop();
+    control(h).stop();
+    expect(h.ends).toHaveLength(1);
+    expect(events(finished(h).log)).toEqual([[EV_STOP, 16]]);
+    expect(h.timeline).toEqual(['cue win', 'end finished']);
+  });
+
+  it('nothing is logged or applied after stop', () => {
+    const h = open(arcadeCfg());
+    const c = control(h);
+    h.frame(START + 16);
+    hitAt(h, START + 20);
+    const sink = h.sinks[0];
+    const fired = h.fired.length;
+    h.setNow(START + 500);
+    c.stop();
+    const combo = c.state.combo;
+    // The session's own sink, called after it let go: neither logged nor applied.
+    sink.move(START + 600, 10, 10);
+    sink.down(START + 601);
+    h.input.emitDown(START + 602);
+    c.incoming(row(1));
+    c.target(0);
+    h.frame(START + 616);
+    expect(h.ends).toHaveLength(1);
+    const end = finished(h);
+    expect(end.log.kind[end.log.n - 1]).toBe(EV_STOP);
+    expect(end.log.t[end.log.n - 1]).toBe(500);
+    expect(c.state.combo).toBe(combo);
+    expect(c.state.queue).toHaveLength(0);
+    expect(c.state.target).toBe(2);
+    expect(h.fired.length).toBe(fired);
+    expect(replay(end.log)).toEqual(end.result);
+  });
+
+  it('win fires on stop, before the end', () => {
+    const h = open(arcadeCfg());
+    h.frame(START + 16);
+    control(h).stop();
+    expect(h.timeline).toEqual(['cue win', 'end finished']);
+  });
+
+  it('ko fires when landed attacks knock the player out; the run ends on the next frame and nothing after the knockout is logged', () => {
+    const cfg: RunConfig = { ...arcadeCfg(), durationMs: 10000 };
+    const h = open(cfg);
+    const c = control(h);
+    h.frame(START + 16);
+    // In overtime (from 5000) each level 4 landing costs 24. Sent long ago, each lands MIN_WARN_MS after
+    // it arrives, at 7000; the sender gate lets two through per sender per sentMs, so both other slots send.
+    h.frame(START + 6000);
+    for (const r of [row(1, 0, 'tiny', 4), row(2, 0, 'tiny', 4), row(1, 2, 'tiny', 4), row(2, 2, 'tiny', 4), row(3, 0, 'tiny', 4, 1000)]) c.incoming(r);
+    expect(c.state.queue).toHaveLength(5);
+    expect(c.state.over).toBe(false);
+    h.frame(START + 7016);
+    expect(h.timeline).toContain('cue ko');
+    expect(h.timeline.indexOf('cue ko')).toBeLessThan(h.timeline.indexOf('end finished'));
+    const end = finished(h);
+    expect(c.state.over).toBe(true);
+    expect(end.result.standing).toBeLessThan(STANDING_ALIVE);
+    expect(end.log.t[end.log.n - 1]).toBeLessThan(end.result.endedAtMs + TICK_MS);
+    expect(badShape(end.log)).toBeNull();
+    expect(replay(end.log)).toEqual(end.result);
+  });
+
+  it('a call after the run knocked itself out on a tick, before any frame saw it, is ignored', () => {
+    const cfg: RunConfig = { ...arcadeCfg(), durationMs: 10000 };
+    const h = open(cfg);
+    const c = control(h);
+    h.frame(START + 6000);
+    // Five level 4 attacks, each landing at 7000 (MIN_WARN_MS after they arrive) for 24 in overtime: the
+    // run is knocked out on that tick. Two per sender per sentMs pass the sender gate.
+    for (const r of [row(1, 0, 'tiny', 4, 3000), row(2, 0, 'tiny', 4, 3000), row(3, 0, 'tiny', 4, 4000), row(1, 2, 'tiny', 4, 3000), row(2, 2, 'tiny', 4, 3000)]) c.incoming(r);
+    expect(c.state.queue).toHaveLength(5);
+    h.setNow(START + 7100);
+    c.target(0);
+    c.incoming(row(6, 2));
+    c.stop();
+    expect(c.state.over).toBe(true);
+    expect(h.ends).toHaveLength(0);
+    h.frame(START + 7116);
+    const end = finished(h);
+    expect(end.result.endedAtMs).toBe(7000);
+    expect(events(end.log)).toEqual([1, 2, 3, 4, 5].map(() => [EV_INCOMING, 6000]));
+    expect(h.timeline.slice(-2)).toEqual(['cue ko', 'end finished']);
+    expect(replay(end.log)).toEqual(end.result);
+  });
+
+  it('now() reads the run time: -1 in the countdown, the run time once it runs, never behind a frame, -1 once ended; it logs nothing', () => {
+    const h = open(arcadeCfg(), { startAt: START + 3000 });
+    const c = control(h);
+    h.frame(START + 16);
+    h.setNow(START + 2999);
+    expect(c.now()).toBe(-1);
+    h.setNow(START + 3100); // the countdown ran out; no frame has seen it
+    expect(c.now()).toBe(100);
+    h.frame(START + 3500);
+    h.setNow(START + 3400); // behind the frame's advance
+    expect(c.now()).toBe(500);
+    h.setNow(START + 3600);
+    expect(c.now()).toBe(600);
+    c.stop();
+    expect(c.now()).toBe(-1);
+    expect(events(finished(h).log)).toEqual([[EV_STOP, 600]]);
+    // a first-shot start waits for its click: -1 until then
+    const f = harness(arcadeCfg(), true, false, undefined, 'first shot');
+    f.setNow(START + 5000);
+    expect(control(f as ReturnType<typeof open>).now()).toBe(-1);
+  });
+
+  it('a stop from inside the frame’s HUD write ends the frame there: no frame work after the end, no next frame', () => {
+    const frames = new FrameStats();
+    const work = vi.spyOn(frames, 'work');
+    let c: ReturnType<typeof control> | null = null;
+    let stopped = false;
+    const h = open(arcadeCfg(), {
+      frames,
+      // the onLive caller stopping the run, once
+      onLive: () => {
+        if (stopped || c === null) return;
+        stopped = true;
+        c.stop();
+      },
+    });
+    c = control(h);
+    h.frame(START + 16);
+    expect(stopped).toBe(true);
+    expect(h.ends).toHaveLength(1);
+    expect(events(finished(h).log)).toEqual([[EV_STOP, 16]]);
+    expect(h.hasPending()).toBe(false);
+    expect(work).not.toHaveBeenCalled();
+  });
+
+  it('onFrame runs after each frame’s HUD write, but not after an onLive caller has stopped the run inside it', () => {
+    let plain = 0;
+    const p = open(arcadeCfg(), { onFrame: () => plain++ });
+    p.frame(START + 16);
+    p.frame(START + 32);
+    expect(plain).toBe(2);
+    let c: ReturnType<typeof control> | null = null;
+    let frames = 0;
+    const h = open(arcadeCfg(), {
+      onFrame: () => frames++,
+      // the first live score stops the run, inside the HUD write
+      onLive: () => c?.stop(),
+    });
+    c = control(h);
+    h.frame(START + 16);
+    expect(h.ends).toHaveLength(1);
+    expect(frames).toBe(0);
+  });
+
+  it('before the clock starts every call is ignored; once the countdown has run out a call starts the clock and counts at its own run time', () => {
+    const h = open(arcadeCfg(), { startAt: START + 3000 });
+    const c = control(h);
+    h.frame(START + 16);
+    h.input.emitMove(START + 500, 10, 0); // a waiting move
+    h.setNow(START + 1000);
+    c.incoming(row(1));
+    c.target(0);
+    c.stop();
+    expect(c.state.queue).toHaveLength(0);
+    expect(c.state.target).toBe(2);
+    expect(h.ends).toHaveLength(0);
+    h.setNow(START + 3100); // the countdown ran out; no frame has seen it
+    c.incoming(row(1));
+    h.setNow(START + 3200);
+    c.stop();
+    const end = finished(h);
+    expect(events(end.log)).toEqual([
+      [EV_MOVE, 0],
+      [EV_INCOMING, 100],
+      [EV_STOP, 200],
+    ]);
+    expect(replay(end.log)).toEqual(end.result);
+  });
+});
+
+describe('hit pitch', () => {
+  const open = (cfg: RunConfig, pitch?: 'streak' | null) => {
+    const h = harness(cfg, true, false, undefined, undefined, undefined, undefined, undefined, { pitch });
+    h.input.emitMove(START + 1, 0, 0);
+    h.frame(START + 16);
+    return h;
+  };
+  const hitAt = (h: ReturnType<typeof open>, ts: number) => {
+    const tg = h.targets()[0];
+    const want = anglesTo(tg.x, tg.y, tg.z);
+    const aim = h.aims[h.aims.length - 1];
+    h.input.emitMove(ts, Math.round(-(want.yaw - aim.yaw) / 0.01), Math.round(-(want.pitch - aim.pitch) / 0.01));
+    h.input.emitDown(ts);
+    h.frame(ts + 2);
+  };
+  const missAt = (h: ReturnType<typeof open>, ts: number) => {
+    h.input.emitMove(ts, 3000, 0);
+    h.input.emitDown(ts);
+    h.frame(ts + 2);
+  };
+  const arcadeCfg: RunConfig = { ...gridshot, params: resolveParams('gridshot'), arcade: { v: 1, win: 'knockout', slot: 0, roster: 2 } };
+
+  it('arcade hits fire with the combo step: the first hit of a combo is 1; a miss has no step', () => {
+    for (const pitch of [undefined, null, 'streak'] as const) {
+      const h = open(arcadeCfg, pitch);
+      hitAt(h, START + 20);
+      hitAt(h, START + 30);
+      missAt(h, START + 40);
+      hitAt(h, START + 50);
+      expect(h.fired, String(pitch)).toEqual([
+        ['hit', 1],
+        ['hit', 2],
+        ['miss', undefined],
+        ['hit', 1],
+      ]);
+      expect(h.session.arcade?.state.combo).toBe(1);
+    }
+  });
+
+  it("pitch 'streak' fires the streak step; default fires 0", () => {
+    const s = open(gridshot, 'streak');
+    const d = open(gridshot);
+    for (const h of [s, d]) {
+      hitAt(h, START + 20);
+      hitAt(h, START + 30);
+      missAt(h, START + 40);
+      hitAt(h, START + 50);
+    }
+    expect(s.fired).toEqual([
+      ['hit', 1],
+      ['hit', 2],
+      ['miss', undefined],
+      ['hit', 1],
+    ]);
+    expect(d.fired).toEqual([
+      ['hit', 0],
+      ['hit', 0],
+      ['miss', undefined],
+      ['hit', 0],
+    ]);
+  });
+
+  it("pitch 'streak': an expired target breaks the streak, so the next hit is 1 again", () => {
+    const h = open({ ...gridshot, modifiers: { lifetimeMs: 300 } }, 'streak');
+    hitAt(h, START + 20);
+    hitAt(h, START + 30);
+    h.frame(START + 700); // every target alive at 32 has expired: misses, with no click
+    hitAt(h, START + 710);
+    expect(h.fired.map(([, step]) => step)).toEqual([1, 2, 1]);
+  });
+
+  it('arcade tracking ticks fire with the combo step', () => {
+    const cfg: RunConfig = { drill: 'tracking', seed: 3, durationMs: 3000, degPerCount: 0.01, params: resolveParams('tracking'), arcade: { v: 1, win: 'score', slot: 0, roster: 2 } };
+    const h = open(cfg);
+    const state = h.session.arcade?.state;
+    let checked = 0;
+    for (let at = START + 32; at < START + 2000; at += 16) {
+      // Follow the target, so the combo climbs.
+      const want = trackingAim(cfg.seed, at - START);
+      const aim = h.aims[h.aims.length - 1];
+      h.input.emitMove(at - 4, Math.round(-(want.yaw - aim.yaw) / 0.01), Math.round(-(want.pitch - aim.pitch) / 0.01));
+      const before = h.fired.length;
+      h.frame(at);
+      for (const [event, step] of h.fired.slice(before)) {
+        expect(event).toBe('track');
+        expect(step).toBe(state?.combo);
+        checked++;
+      }
+    }
+    expect(checked).toBeGreaterThan(0);
+    expect(h.fired.some(([, step]) => (step ?? 0) > 0)).toBe(true);
+  });
+
+  it("a classic session logs exactly as before, with or without pitch, and plays no cue", () => {
+    for (const pitch of [undefined, null, 'streak'] as const) {
+      const h = harness(gridshot, true, false, undefined, undefined, undefined, undefined, undefined, { pitch });
+      expect(h.session.arcade).toBeNull();
+      h.input.emitMove(START + 1, 0, 0);
+      h.frame(START + 16);
+      h.input.emitMove(START + 20, 10, -5);
+      h.input.emitDown(START + 25);
+      h.frame(START + 40);
+      h.input.emitMove(START + 30, 3, 3); // stamped before the last frame: logged at the frame's time
+      h.input.emitDown(START + 50);
+      h.frame(START + 3100);
+      h.input.emitMove(START + 3200, 1, 1);
+      const end = h.ends[0];
+      if (end?.kind !== 'finished') throw new Error('expected finished');
+      expect(Array.from(end.log.t), String(pitch)).toEqual([20, 25, 40, 50]);
+      expect(Array.from(end.log.kind)).toEqual([EV_MOVE, EV_DOWN, EV_MOVE, EV_DOWN]);
+      expect(Array.from(end.log.dx)).toEqual([10, 0, 3, 0]);
+      expect(Array.from(end.log.dy)).toEqual([-5, 0, 3, 0]);
+      expect(h.timeline).toEqual(['end finished']);
     }
   });
 });

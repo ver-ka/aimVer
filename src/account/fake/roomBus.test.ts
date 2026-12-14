@@ -1,20 +1,21 @@
 import { afterEach, describe, expect, it, vi } from 'vitest';
 import type { RoomBusHandlers } from '../../rooms/bus';
-import { FAKE_ROOMS_CHANNEL, fakeNudge } from './nudge';
+import { FAKE_ROOMS_CHANNEL, fakeAttackPing, fakeNudge } from './nudge';
 import { FakeRoomBus } from './roomBus';
 
 const ROOM_A = '11111111-1111-4111-8111-111111111111';
 const ROOM_B = '22222222-2222-4222-8222-222222222222';
 
-type Seen = { nudges: number; live: unknown[]; react: unknown[]; presence: string[][]; status: boolean[] };
+type Seen = { nudges: number; live: unknown[]; react: unknown[]; attack: unknown[]; presence: string[][]; status: boolean[] };
 
 function handlers(): RoomBusHandlers & { seen: Seen } {
-  const seen: Seen = { nudges: 0, live: [], react: [], presence: [], status: [] };
+  const seen: Seen = { nudges: 0, live: [], react: [], attack: [], presence: [], status: [] };
   return {
     seen,
     nudge: () => void seen.nudges++,
     live: (p) => void seen.live.push(p),
     react: (p) => void seen.react.push(p),
+    attack: (p) => void seen.attack.push(p),
     presence: (uids) => void seen.presence.push([...uids].sort()),
     status: (up) => void seen.status.push(up),
   };
@@ -140,6 +141,32 @@ describe('FakeRoomBus', () => {
     });
     await pause();
     expect(h3.seen.nudges).toBe(0);
+  });
+
+  it('fakeAttackPing reaches the buses on the topic with to/from/seq, and nothing malformed gets through', async () => {
+    const [h1, h2, h3] = [handlers(), handlers(), handlers()];
+    bus().subscribe(ROOM_A, 'u1', h1);
+    bus().subscribe(ROOM_A, 'u2', h2);
+    bus().subscribe(ROOM_B, 'u3', h3);
+    await vi.waitFor(() => expect([h1, h2, h3].every((h) => h.seen.status[0] === true)).toBe(true));
+    fakeAttackPing(ROOM_A, { to: 'u2', from: 'u1', seq: 4 });
+    await vi.waitFor(() => {
+      expect(h1.seen.attack).toEqual([{ to: 'u2', from: 'u1', seq: 4 }]);
+      expect(h2.seen.attack).toEqual([{ to: 'u2', from: 'u1', seq: 4 }]);
+    });
+    const ghost = new BroadcastChannel(FAKE_ROOMS_CHANNEL);
+    try {
+      for (const payload of [null, 'x', {}, { to: 'a', from: 'b', seq: 0 }, { to: 'a', from: 'b', seq: 1024 }, { to: 'a', from: 'b', seq: 1.5 }, { to: 'a', from: 'b', seq: '3' }, { to: 1, from: 'b', seq: 3 }, { to: 'a', from: null, seq: 3 }]) {
+        ghost.postMessage({ topic: `room:${ROOM_A}`, event: 'attack', payload });
+      }
+      ghost.postMessage({ topic: `room:${ROOM_A}`, event: 'attack', payload: { to: 'a', from: 'b', seq: 1023, extra: 1 } });
+      await vi.waitFor(() => expect(h1.seen.attack).toHaveLength(2));
+      expect(h1.seen.attack[1]).toEqual({ to: 'a', from: 'b', seq: 1023 });
+    } finally {
+      ghost.close();
+    }
+    await pause();
+    expect(h3.seen.attack).toEqual([]);
   });
 
   it('roomBusDown gives status(false) and no delivery', async () => {

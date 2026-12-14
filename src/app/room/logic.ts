@@ -5,6 +5,7 @@ import { formatScoreFigure } from '../../game/setup';
 import { PRESENT_MS, START_ANYWAY_MS } from '../../rooms/constants';
 import { matchWinners, standingsOf } from '../../rooms/score';
 import type { RoomMember, RoomRead, RoomResult, RoomRoundView, RoomState } from '../../rooms/state';
+import type { ArenaEnd } from './RoomArena';
 
 export interface MemberRow {
   userId: string;
@@ -161,4 +162,23 @@ export class ReloadRule {
  */
 export function heldRound(read: 'loading' | 'failed' | 'too_fast' | 'banned' | RoomRead, last: RoomState | null): RoomState | null {
   return (read === 'too_fast' || read === 'failed') && last !== null && last.phase === 'round' ? last : null;
+}
+
+/** How long an arcade run's arena stays once the run has ended, so its recap (and `knocked out`) show before the standings. */
+export const ARCADE_RECAP_MS = 3000;
+
+/**
+ * Whether this end of a run holds the arena for ARCADE_RECAP_MS: an arcade run that ended with its run
+ * (`submitted`: time up, knocked out or last standing). A forfeit and a classic run go to the standings at once.
+ */
+export function holdsRecap(status: ArenaEnd, arcade: boolean): boolean {
+  return arcade && status === 'submitted';
+}
+
+/**
+ * Whether a player's open round shows their arena: `seat` (on the roster, the round seeded, not
+ * forfeited at load), until their run ends (`ended`), or while an arcade run's recap holds it.
+ */
+export function arenaShows(seat: boolean, ended: ArenaEnd | null, recap: boolean): boolean {
+  return seat && (ended === null || recap);
 }

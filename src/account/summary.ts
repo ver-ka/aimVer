@@ -37,7 +37,7 @@ export const HIDDEN_SETUP = { mouseId: '', mouseName: '', dpi: 0, gameId: null }
 export function parseRunSummary(v: unknown): RunSummary | null {
   if (typeof v !== 'object' || v === null || Array.isArray(v)) return null;
   const r = v as Record<string, unknown>;
-  const { id, at, drill, mouseId, mouseName, gameId, raw, rules, playlistId, endedAtMs, total, twist, daily, room } = r;
+  const { id, at, drill, mouseId, mouseName, gameId, raw, rules, playlistId, endedAtMs, total, twist, daily, room, standing } = r;
   if (!str(id) || !UUID.test(id)) return null;
   if (!str(at) || !isoTime(at)) return null;
   if (!DRILL_IDS.includes(drill as DrillId)) return null;
@@ -75,6 +75,7 @@ export function parseRunSummary(v: unknown): RunSummary | null {
     ...(absent(total) ? {} : { total: total as number }),
     ...(absent(twist) ? {} : { twist }),
     ...(absent(daily) ? {} : { daily: daily as number }),
+    ...(num(standing) ? { standing } : {}),
     ...(absent(room) ? {} : { room: { id: (room as RoomLabel).id, round: (room as RoomLabel).round } }),
   };
   // RunSummary types rules as always present; stored summaries from before it existed lack it.

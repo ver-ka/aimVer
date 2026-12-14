@@ -1,3 +1,4 @@
+import type { ArcadeConfig } from './arcade/types';
 import type { DrillParamsOf } from './params';
 
 export type DrillId = 'gridshot' | 'flicks' | 'precision' | 'tracking' | 'clusters';
@@ -42,6 +43,8 @@ export interface RunConfig {
   params?: Partial<DrillParamsOf[DrillId]>;
   modifiers?: Partial<Modifiers>;
   variant?: Partial<Variant>;
+  /** Set only on a room's arcade rounds; a run with it is never a board or a daily. */
+  arcade?: ArcadeConfig;
 }
 
 /** Degrees; pitch is clamped to [-89, 89]. */
@@ -64,6 +67,11 @@ export interface RunResult {
   onTargetPct?: number;
   /** When the run ended: durationMs unless the drill ended itself early (sudden death, the last clusters kill). */
   endedAtMs: number;
+  /**
+   * Arcade knockout only (no such key otherwise): the placement the server ranks by, higher is better
+   * (Arcade.standing): the knockout time if knocked out, else STANDING_ALIVE plus health in hundredths.
+   */
+  standing?: number;
 }
 
 /** A drill's own part of the result; `Run` adds when the run ended. */
@@ -84,6 +92,13 @@ export interface DrillLogic {
   liveShots(): number;
   /** Whether the aim was on the target at the latest tick; only tracking has one. Allocation-free, side-effect-free. */
   liveOnTarget?(): boolean;
+  /**
+   * The id of the target the latest hit hit, set on each hit before the respawn (gridshot, flicks,
+   * precision, clusters); the arcade layer looks up gold targets by it. Allocation-free, side-effect-free.
+   */
+  lastHitId?(): number;
+  /** Arcade: the live targets' radii become `mul` times their base radii (tracking, clusters: tiny and big). */
+  scale?(mul: number): void;
   result(durationMs: number): DrillResult;
 }
 

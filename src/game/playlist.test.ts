@@ -23,8 +23,10 @@ const three = preset([
 
 type Event = ['step', number, number, DrillId] | ['countdown', number, number, DrillId, number];
 
-function harness(p: Preset, countdownMs?: number, start?: StartOn, startCountdownMs?: number) {
+function harness(p: Preset, countdownMs?: number, start?: StartOn, startCountdownMs?: number, pitch?: 'streak' | null) {
   const input = new FakeInput();
+  /** Each sound fired, with its step. */
+  const fired: [event: string, step: number | undefined][] = [];
   let unlocks = 0;
   input.unlock = () => {
     unlocks++;
@@ -51,6 +53,9 @@ function harness(p: Preset, countdownMs?: number, start?: StartOn, startCountdow
     setVerticalFov() {},
     setMarker() {},
     setDisplay() {},
+    setGold() {},
+    setFog() {},
+    resetFog() {},
     drawInfo: (out) => out,
     needsRender: () => needsRender(),
     gpuMs: () => null,
@@ -63,7 +68,7 @@ function harness(p: Preset, countdownMs?: number, start?: StartOn, startCountdow
   const deps: SessionDeps = {
     input,
     arena,
-    sfx: null,
+    sfx: { fire: (e, step) => fired.push([e, step]) },
     hud: {
       time: { textContent: '' } as HTMLElement,
       primary: { textContent: '' } as HTMLElement,
@@ -100,7 +105,7 @@ function harness(p: Preset, countdownMs?: number, start?: StartOn, startCountdow
       },
     },
     (e) => ends.push(e),
-    { countdownMs, start, startCountdownMs },
+    { countdownMs, start, startCountdownMs, pitch },
   );
   const frame = (at: number) => {
     clock.now = at;
@@ -114,6 +119,7 @@ function harness(p: Preset, countdownMs?: number, start?: StartOn, startCountdow
   };
   return {
     input,
+    fired,
     events,
     ends,
     aims,
@@ -327,6 +333,34 @@ describe('startPlaylist', () => {
     expect(first.log.n).toBe(2);
     expect(replay(first.log)).toEqual(first.result);
     expect(end.steps[1].result.endedAtMs).toBe(STEP_MS);
+  });
+
+  it("pitch reaches every step: under 'streak' a later step's hits climb with its streak; without it they play at 0", () => {
+    const p = preset([
+      { drill: 'flicks', durationMs: STEP_MS },
+      { drill: 'gridshot', durationMs: STEP_MS },
+    ]);
+    for (const [pitch, want] of [
+      ['streak', [1, 2]],
+      [undefined, [0, 0]],
+    ] as const) {
+      const h = harness(p, undefined, undefined, undefined, pitch);
+      while (h.events[h.events.length - 1][0] !== 'step' || h.events[h.events.length - 1][1] !== 1) h.frame(h.clock.now + 16);
+      h.frame(h.clock.now + 16);
+      h.input.emitMove(h.clock.now + 1, 0, 0);
+      let aim = { yaw: 0, pitch: 0 };
+      for (let i = 0; i < 2; i++) {
+        const t = h.targets()[0];
+        const to = anglesTo(t.x, t.y, t.z);
+        const dx = Math.round(-(to.yaw - aim.yaw) / K);
+        const dy = Math.round(-(to.pitch - aim.pitch) / K);
+        aim = { yaw: aim.yaw - dx * K, pitch: aim.pitch - dy * K };
+        h.input.emitMove(h.clock.now + 2, dx, dy);
+        h.input.emitDown(h.clock.now + 3);
+        h.frame(h.clock.now + 16);
+      }
+      expect(h.fired, String(pitch)).toEqual(want.map((step) => ['hit', step]));
+    }
   });
 
   it('plays a hit in a later step at the targets of that step', () => {

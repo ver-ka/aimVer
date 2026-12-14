@@ -123,6 +123,7 @@ export const SETTING_HINTS = {
   missSound: 'the sound a missed shot makes',
   trackSound: 'ticks while your aim is on the target in tracking',
   soundPreview: 'plays each game sound once',
+  pitchClimb: 'each hit in a streak plays a step higher',
 } as const;
 
 export type SettingId = keyof typeof SETTING_HINTS;

@@ -1,8 +1,9 @@
 export * from './types';
+export * from './arcade/types';
 export { mulberry32 } from './rng';
 export { aimDir, rayHitsSphere, anglesTo, normCounts, turnAim } from './math';
 export { Run, type DrillFactory } from './run';
-export { LogWriter, replay, type RunLog } from './log';
+export { EV_DOWN, EV_INCOMING, EV_MOVE, EV_STOP, EV_TARGET, LogWriter, applyEvent, packIncoming, replay, replayRun, unpackIncoming, type RunLog } from './log';
 export { throughput, type Trial } from './fitts';
 export {
   CLUSTERS_CAP_MS,

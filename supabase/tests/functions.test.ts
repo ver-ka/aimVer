@@ -62,8 +62,12 @@ const MEMBER_CALLS = [
   [`select public.room_peek('ABCD')`],
   [`select public.room_state('ABCD')`],
   [`select public.room_new_match('ABCD')`],
+  [`select public.room_attack($1, 1, $1, 1, 'tiny', 1, 0)`, 'uid'],
+  [`select public.room_arcade($1, 1)`, 'uid'],
 ] as const;
 const MEMBER_FUNCTIONS = [
+  'room_arcade(uuid,integer)',
+  'room_attack(uuid,integer,uuid,integer,text,integer,integer)',
   'room_kick(text,uuid)',
   'room_leave(text)',
   'room_lock(text,boolean)',
@@ -109,6 +113,7 @@ const SERVICE_CALLS = [
   [`select public.room_start($1, 'ABCD', 1, false)`, 'uid'],
   [`select public.room_round($1, 'ABCD')`, 'uid'],
   [`select public.room_submit($1, $1, 1, '{}')`, 'uid'],
+  [`select public.room_arcade_of($1, 1)`, 'uid'],
   [`select public.rooms_cleanup()`],
   [`select public.supporter_add($1, '1m', 30, 1, null)`, 'uid'],
   [`select public.supporter_revoke($1, 'owner')`, 'uid'],
@@ -166,6 +171,7 @@ const SERVICE_FUNCTIONS = [
   'keep_ban(uuid)',
   'mint_guard(uuid,text,integer,integer)',
   'prune_submissions(integer)',
+  'room_arcade_of(uuid,integer)',
   'room_create(uuid,text,jsonb)',
   'room_join(uuid,text)',
   'room_round(uuid,text,integer)',
@@ -665,7 +671,7 @@ describe('functions', () => {
     const uid = await db.addUser();
     for (const [text, arg] of PUBLIC_CALLS) await as(ANON, text, arg ? [uid] : []);
     for (const t of ['profiles', 'runs', 'docs', 'submissions', 'reserved_handles', 'ticket_reuses', 'ticket_mints', 'badges', 'badge_runs', 'daily_runs', 'rooms',
-      'room_members', 'room_limits', 'room_rounds', 'room_results', 'supporter_grants']) {
+      'room_members', 'room_limits', 'room_rounds', 'room_results', 'room_attacks', 'supporter_grants']) {
       await expect(as(ANON, `select * from public.${t}`)).rejects.toThrow(DENIED);
     }
   });
@@ -681,7 +687,7 @@ describe('functions', () => {
               has_function_privilege('anon', p.oid, 'execute') as anon,
               has_function_privilege('authenticated', p.oid, 'execute') as auth
        from pg_proc p where p.pronamespace = 'public'::regnamespace and p.proname in ('room_seen', 'room_ready', 'room_watch', 'room_kick',
-         'room_make_host', 'room_public', 'room_lock', 'room_leave', 'room_topic_member', 'room_peek', 'room_state', 'room_new_match') order by 1`,
+         'room_make_host', 'room_public', 'room_lock', 'room_leave', 'room_topic_member', 'room_peek', 'room_state', 'room_new_match', 'room_attack', 'room_arcade') order by 1`,
     );
     expect(fns).toEqual(MEMBER_FUNCTIONS.map((fn) => ({ fn, anon: false, auth: true })));
   });

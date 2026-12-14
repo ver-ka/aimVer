@@ -89,3 +89,9 @@ export function writeLiveShown(on: boolean): void {
  * that row; e2e/rooms-round.spec.ts measures both against this bound.
  */
 export const HUD_BAND_PX = 60;
+
+/**
+ * The arcade bottom band's reach at 1440 × 900, in px up from the bottom of the view: its 16 px offset
+ * and its height (at most 44). bottomBand.test.ts keeps it below the lowest spawnable target.
+ */
+export const BOTTOM_BAND_PX = 60;

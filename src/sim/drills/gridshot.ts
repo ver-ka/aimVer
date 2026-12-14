@@ -1,3 +1,4 @@
+import type { Arcade } from '../arcade/layer';
 import { aimDir, rayHitsSphere } from '../math';
 import { TargetMods } from '../modifiers';
 import { MOVE_RANGE_DEG, VIEW_YAW_DEG, angularRadiusDeg, type GridshotParams } from '../params';
@@ -15,15 +16,17 @@ export function scoreAfter(score: number, hit: boolean): number {
 const DEG = 180 / Math.PI;
 
 /**
- * Yaw range (degrees) a moving grid target may slide either side of its cell: MOVE_RANGE_DEG,
- * reduced so that two neighbours sliding towards each other never touch and the outer columns stay
- * in view. Targets slide in their own plane, so the widest slide is the outer column's outward one.
+ * Yaw range (degrees) a moving grid target of `radius` may slide either side of its cell:
+ * MOVE_RANGE_DEG, reduced so that two neighbours sliding towards each other never touch and the outer
+ * columns stay in view. Targets slide in their own plane, so the widest slide is the outer column's
+ * outward one: with this range no target moves more than spacingX / 2 - radius in x, so each stays
+ * inside its own cell, and neighbours of different radii, each with the range of its own, never meet.
  */
-export function gridMoveRangeDeg(p: GridshotParams): number {
+export function gridMoveRangeDeg(p: GridshotParams, radius = p.radius): number {
   const d = p.distance;
   const outer = Math.atan(((p.cols - 1) / 2) * p.spacingX / d) * DEG;
-  const apart = Math.atan((((p.cols - 1) / 2) * p.spacingX + p.spacingX / 2 - p.radius) / d) * DEG - outer;
-  const inView = VIEW_YAW_DEG - angularRadiusDeg(p.radius, d) - outer;
+  const apart = Math.atan((((p.cols - 1) / 2) * p.spacingX + p.spacingX / 2 - radius) / d) * DEG - outer;
+  const inView = VIEW_YAW_DEG - angularRadiusDeg(radius, d) - outer;
   const range = Math.min(MOVE_RANGE_DEG, apart, inView);
   return range > 0 ? range : 0;
 }
@@ -61,30 +64,50 @@ export function movingGridLayout(p: GridshotParams): { cols: number; spacingX: n
   return { cols: p.cols, spacingX: p.spacingX, range: gridMoveRangeDeg(p) };
 }
 
+/** A grid target's radius stays under min(spacingX, spacingY) / this (resolveParams' 2.2 radius rule), so big never reaches a neighbour. */
+const GRID_RADIUS_SPACING = 2.2;
+
 /**
  * Targets sit on the cells of a grid in the plane z = -distance. With modifiers, a target slides in
  * x so that its yaw is its cell's yaw plus the offset, shrinks, and expires (see TargetMods). A
- * moving grid is laid out by movingGridLayout, so it may be wider or have fewer columns.
+ * moving grid is laid out by movingGridLayout, so it may be wider or have fewer columns. With
+ * `arcade`, each target takes the arcade layer's spawn rule (TargetMods) on the normal layout: a
+ * drifting one slides within gridMoveRangeDeg of its own size at spawn (a bigger one less far), so
+ * big never lets it reach a neighbour.
  */
-export function createGridshot(cfg: RunConfig, rng: () => number, p: GridshotParams, m: Modifiers = NO_MODIFIERS): DrillLogic {
+export function createGridshot(cfg: RunConfig, rng: () => number, p: GridshotParams, m: Modifiers = NO_MODIFIERS, arcade: Arcade | null = null): DrillLogic {
   const { rows, spacingY } = p;
   const layout = m.moveDegPerSec !== null ? movingGridLayout(p) : null;
   const cols = layout ? layout.cols : p.cols;
   const spacingX = layout ? layout.spacingX : p.spacingX;
-  const moveRange = layout ? layout.range : 0;
+  const moveRange = layout ? layout.range : arcade ? gridMoveRangeDeg(p) : 0;
   const cells = cols * rows;
   // resolveParams already clamps, but a moving grid may have fewer cells; a respawn always has a free cell to pick.
   const live = Math.min(p.live, cells - 1);
   const list: Target[] = [];
   const cellOf = new Int32Array(live).fill(-1);
   const dir: Vec3 = { x: 0, y: 0, z: 0 };
-  const mods = new TargetMods(m, cfg.seed, live);
+  const maxRadius = Math.min(spacingX, spacingY) / GRID_RADIUS_SPACING;
+  const mods = new TargetMods(m, cfg.seed, live, arcade, maxRadius);
   // Each target's cell yaw, degrees (moving only).
   const cellYaw = new Float64Array(live);
   let nextId = 1;
+  let lastHit = 0;
   let hits = 0;
   let shots = 0;
   let score = 0;
+
+  /**
+   * Arcade: the drift range of a target spawned now, from its radius at spawn (its largest; shrink
+   * only makes it smaller). A bigger one gets the range of its own radius, capped as TargetMods caps
+   * it; a normal or smaller one keeps the normal range, which already keeps it inside its cell.
+   */
+  const spawnRange = (a: Arcade): number => {
+    const mul = a.spawnRule().sizeMul;
+    if (mul <= 1) return moveRange;
+    const r = p.radius * mul;
+    return gridMoveRangeDeg(p, r < maxRadius ? r : maxRadius);
+  };
 
   const place = (i: number, cell: number): void => {
     const target = list[i];
@@ -94,7 +117,9 @@ export function createGridshot(cfg: RunConfig, rng: () => number, p: GridshotPar
     target.r = p.radius;
     target.id = nextId++;
     if (mods.moving) cellYaw[i] = Math.atan2(-target.x, p.distance) * DEG;
-    mods.spawn(i, moveRange);
+    mods.spawn(i, arcade ? spawnRange(arcade) : moveRange);
+    // Arcade: a tiny or big target has its size at once, not from the next tick.
+    if (arcade) target.r = mods.radius(i, p.radius);
   };
 
   const isFree = (cell: number): boolean => {
@@ -127,6 +152,7 @@ export function createGridshot(cfg: RunConfig, rng: () => number, p: GridshotPar
         if (!rayHitsSphere(dir, list[i])) continue;
         hits++;
         score = scoreAfter(score, true);
+        lastHit = list[i].id;
         place(i, pickCell());
         return true;
       }
@@ -155,6 +181,7 @@ export function createGridshot(cfg: RunConfig, rng: () => number, p: GridshotPar
     liveScore: () => score,
     liveHits: () => hits,
     liveShots: () => shots,
+    lastHitId: () => lastHit,
     result(durationMs: number): DrillResult {
       const accuracy = shots === 0 ? 0 : hits / shots;
       return { drill: cfg.drill, durationMs, score, hits, shots, accuracy };

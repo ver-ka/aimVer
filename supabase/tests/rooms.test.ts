@@ -46,7 +46,7 @@ const DENIED = /permission denied/;
 const RLS = /row-level security/;
 const MIGRATION = new URL('../migrations/20261204000022_rooms.sql', import.meta.url);
 
-const TABLES = ['rooms', 'room_members', 'room_limits', 'room_rounds', 'room_results'];
+const TABLES = ['rooms', 'room_members', 'room_limits', 'room_rounds', 'room_results', 'room_attacks'];
 /** The member calls with a valid argument list each (the code first). */
 const MEMBER_FNS: readonly [string, unknown[]][] = [
   ['room_seen($1)', []],
@@ -153,7 +153,7 @@ describe('rooms', () => {
         for (const t of TABLES) {
           await expect(db.as(who, (q) => q(`select * from public.${t}`))).rejects.toThrow(DENIED);
           await expect(db.as(who, (q) => q(`insert into public.${t} default values`))).rejects.toThrow(DENIED);
-          await expect(db.as(who, (q) => q(`update public.${t} set ${t === 'rooms' ? 'host' : t === 'room_rounds' ? 'twist' : 'user_id'} = null`))).rejects.toThrow(DENIED);
+          await expect(db.as(who, (q) => q(`update public.${t} set ${t === 'rooms' ? 'host' : t === 'room_rounds' ? 'twist' : t === 'room_attacks' ? 'to_id' : 'user_id'} = null`))).rejects.toThrow(DENIED);
           await expect(db.as(who, (q) => q(`delete from public.${t}`))).rejects.toThrow(DENIED);
         }
       }
@@ -1507,8 +1507,8 @@ describe('rooms', () => {
     const CODE = 'AB2C';
     const SEED_1 = 4_000_000_000;
     const SEED_2 = 2_200_000_000;
-    const ok = (score: number) => ({ status: 'ok' as const, reason: null, score, hits: 10, shots: 12, accuracy: 10 / 12 });
-    const VOID = { status: 'void' as const, reason: 'mismatch', score: 0, hits: 0, shots: 0, accuracy: 0 };
+    const ok = (score: number) => ({ status: 'ok' as const, reason: null, score, hits: 10, shots: 12, accuracy: 10 / 12, standing: null });
+    const VOID = { status: 'void' as const, reason: 'mismatch', score: 0, hits: 0, shots: 0, accuracy: 0, standing: null };
 
     type Step = { at: number; label: string } & (
       | { kind: 'create'; by: string }

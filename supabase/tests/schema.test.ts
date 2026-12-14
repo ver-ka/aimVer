@@ -81,6 +81,8 @@ const OWN_READS = [
   'room_peek(text)',
   'room_state(text)',
   'room_new_match(text)',
+  'room_attack(uuid,integer,uuid,integer,text,integer,integer)',
+  'room_arcade(uuid,integer)',
 ];
 const CLIENT_FUNCTIONS: Record<'anon' | 'authenticated', string[]> = { anon: PUBLIC_READS, authenticated: [...PUBLIC_READS, ...OWN_READS] };
 const TABLES = ['profiles', 'runs', 'docs', 'submissions', 'reserved_handles'];
@@ -762,6 +764,7 @@ describe('schema', () => {
         'docs',
         'profiles',
         'reserved_handles',
+        'room_attacks',
         'room_limits',
         'room_members',
         'room_results',

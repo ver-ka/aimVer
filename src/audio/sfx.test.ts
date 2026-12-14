@@ -16,6 +16,7 @@ interface FakeSource {
   connect: ReturnType<typeof vi.fn>;
   start: ReturnType<typeof vi.fn>;
   stop: ReturnType<typeof vi.fn>;
+  playbackRate: { value: number };
   onended: (() => void) | null;
 }
 
@@ -39,7 +40,7 @@ function makeCtx(sampleRate = 8000) {
       return { length, sampleRate, numberOfChannels: channels, getChannelData: () => data };
     }),
     createBufferSource: vi.fn(() => {
-      const s: FakeSource = { buffer: null, connect: vi.fn(), start: vi.fn(), stop: vi.fn(), onended: null };
+      const s: FakeSource = { buffer: null, connect: vi.fn(), start: vi.fn(), stop: vi.fn(), playbackRate: { value: 1 }, onended: null };
       sources.push(s);
       return s;
     }),
@@ -50,7 +51,7 @@ function makeCtx(sampleRate = 8000) {
 }
 
 type Sound = Settings['sound'];
-const base: Sound = { volume: 0.6, muted: false, hit: 'thock', kill: 'off', miss: 'off', track: 'off', levels: { hit: 1, kill: 1, miss: 1, track: 1 } };
+const base: Sound = { volume: 0.6, muted: false, hit: 'thock', kill: 'off', miss: 'off', track: 'off', pitchClimb: false, levels: { hit: 1, kill: 1, miss: 1, track: 1 } };
 const sound = (p: Partial<Sound> = {}, levels: Partial<Sound['levels']> = {}): Sound => ({ ...base, ...p, levels: { ...base.levels, ...levels } });
 
 const missing = () => vi.stubGlobal('fetch', vi.fn(async () => ({ ok: false, status: 404 })));
@@ -549,5 +550,129 @@ describe('local sounds', () => {
     sfx.fire('hit');
     expect(sources).toHaveLength(1);
     expect(lengthOf(sources[0])).toBe(Math.round(THOCK_S * 8000));
+  });
+});
+
+describe('rising pitch', () => {
+  const rateOf = (s: FakeSource) => s.playbackRate.value;
+
+  it('fire(hit, 8) is an octave up; no step, 0, negative, NaN and Infinity stay at 1', async () => {
+    const { ctx, sources } = makeCtx();
+    const sfx = await createSfx(ctx);
+    sfx.fire('hit', 8);
+    expect(rateOf(sources[0])).toBeCloseTo(2, 10);
+    for (const step of [undefined, 0, -1, NaN, -Infinity, Infinity]) {
+      sfx.fire('hit', step);
+    }
+    // Infinity is not finite, so it is rate 1 as well
+    expect(sources.slice(1).map(rateOf)).toEqual([1, 1, 1, 1, 1, 1]);
+  });
+
+  it('step 3 is 2^(4/12); 2.7 is step 2; 20 holds at 8', async () => {
+    const { ctx, sources } = makeCtx();
+    const sfx = await createSfx(ctx);
+    sfx.fire('hit', 3);
+    sfx.fire('hit', 2.7);
+    sfx.fire('hit', 20);
+    expect(rateOf(sources[0])).toBeCloseTo(2 ** (4 / 12), 10);
+    expect(rateOf(sources[1])).toBeCloseTo(2 ** (2 / 12), 10);
+    expect(rateOf(sources[2])).toBeCloseTo(2, 10);
+  });
+
+  it('the kill and track voices climb too, and a merged hit/kill voice takes the rate', async () => {
+    const { ctx, sources } = makeCtx();
+    const sfx = await createSfx(ctx);
+    sfx.apply(sound({ kill: 'click', track: 'click' }));
+    sfx.fire('hit', 8);
+    expect(sources.map(rateOf)).toEqual([2, 2]);
+    sfx.fire('track', 8);
+    expect(rateOf(sources[2])).toBeCloseTo(2, 10);
+    sfx.apply(sound({ kill: 'thock' }));
+    sfx.fire('hit', 8);
+    expect(sources).toHaveLength(4);
+    expect(rateOf(sources[3])).toBeCloseTo(2, 10);
+  });
+
+  it('a miss ignores the step', async () => {
+    const { ctx, sources } = makeCtx();
+    const sfx = await createSfx(ctx);
+    sfx.apply(sound({ miss: 'click' }));
+    sfx.fire('miss', 8);
+    expect(sources).toHaveLength(1);
+    expect(rateOf(sources[0])).toBe(1);
+  });
+
+  it('previews and the menu sounds stay at rate 1', async () => {
+    const { ctx, sources } = makeCtx();
+    const sfx = await ready(ctx);
+    sfx.fire('hit', 8);
+    sfx.preview('hit');
+    sfx.play('hit');
+    sfx.play('move');
+    expect(sources.map(rateOf)).toEqual([2, 1, 1, 1]);
+  });
+});
+
+describe('arcade cues', () => {
+  it('plays through out at 0.7 and is silent when muted', async () => {
+    const { ctx, gains, sources, out } = makeCtx(8000);
+    const sfx = await createSfx(ctx);
+    sfx.cue?.('send');
+    expect(sources).toHaveLength(1);
+    expect(sources[0].start).toHaveBeenCalledTimes(1);
+    expect(sources[0].playbackRate.value).toBe(1);
+    const g = gains[gains.length - 1];
+    expect(g.gain.value).toBeCloseTo(0.7, 10);
+    expect(g.connect).toHaveBeenCalledWith(gains[0]);
+    sfx.apply(sound({ muted: true }));
+    expect(out().value).toBe(0);
+  });
+
+  it('renders each cue once per sample rate: the cache key is arcade:<name>@<rate>', async () => {
+    const a = makeCtx(8000);
+    const sfx = await createSfx(a.ctx);
+    sfx.cue?.('gold');
+    sfx.cue?.('gold');
+    expect(a.sources[0].buffer).not.toBe(a.sources[1].buffer); // a buffer per play is fine, samples are shared
+    const { ARCADE_SYNTHS, ARCADE_CUE_SECONDS } = await import('./arcadeSynth');
+    expect((a.sources[0].buffer as { length: number }).length).toBe(Math.round(ARCADE_CUE_SECONDS.gold * 8000));
+    expect(typeof ARCADE_SYNTHS.gold).toBe('function');
+  });
+
+  it('is dropped, not queued, while the context is not running', async () => {
+    const m = makeCtx();
+    (m.raw as unknown as { state: string }).state = 'suspended';
+    const sfx = await createSfx(m.ctx);
+    sfx.cue?.('ko');
+    expect(m.sources).toHaveLength(0);
+    (m.raw as unknown as { state: string }).state = 'running';
+    await Promise.resolve();
+    expect(m.sources).toHaveLength(0);
+    sfx.cue?.('ko');
+    expect(m.sources).toHaveLength(1);
+  });
+
+  it('never fetches or awaits: it plays in the same tick', async () => {
+    const m = makeCtx();
+    const sfx = await createSfx(m.ctx);
+    sfx.cue?.('win');
+    expect(m.sources).toHaveLength(1);
+  });
+
+  it('caps its own voices at MAX_VOICES, fading out the oldest, apart from the slots', async () => {
+    const m = makeCtx();
+    const sfx = await createSfx(m.ctx);
+    for (let i = 0; i < MAX_VOICES; i++) sfx.fire('hit');
+    const slots = m.sources.length;
+    for (let i = 0; i < MAX_VOICES + 1; i++) sfx.cue?.('block');
+    const cues = m.sources.slice(slots);
+    expect(cues).toHaveLength(MAX_VOICES + 1);
+    expect(cues[0].stop).toHaveBeenCalledTimes(1);
+    expect(cues[0].stop).toHaveBeenCalledWith(1 + STOP_FADE_S);
+    for (const c of cues.slice(1)) expect(c.stop).not.toHaveBeenCalled();
+    for (const s of m.sources.slice(0, slots)) expect(s.stop).not.toHaveBeenCalled();
+    cues[1].onended?.();
+    sfx.cue?.('block');
+    expect(cues[2].stop).not.toHaveBeenCalled();
   });
 });

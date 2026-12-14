@@ -7,7 +7,7 @@ import type { RoomBus } from '../rooms/bus';
 import type { RoomStatus } from '../rooms/score';
 import type { RoomSettingsInput } from '../rooms/settings';
 import type { RoomAction, RoomActError, RoomPeek, RoomRead } from '../rooms/state';
-import type { DrillId } from '../sim';
+import type { AttackKind, DrillId, Level } from '../sim';
 import type { RunSummary } from '../store';
 import type { BadgeId, EarnedBadge } from './badges';
 import type { BannerError } from './bannerUpload';
@@ -153,6 +153,16 @@ export type RoomStartError = 'not_host' | 'busy' | 'not_ready' | 'need_2' | 'ove
 export type RoomSubmitError = 'not_roster' | 'closed' | 'no_round' | 'pending' | 'too_fast';
 /** A room run as it is submitted: the summary (labelled with the room, never a twist) and its gzipped log, or a forfeit. */
 export type RoomRun = { summary: RunSummary; logGz: Uint8Array } | 'forfeit';
+/**
+ * room_attack's refusals, first to last (supabase/migrations/20261204000025_arcade.sql); `network` is
+ * a call that did not work out (the service failed or answered something this app does not know).
+ */
+export type RoomAttackError = 'banned' | 'not_found' | 'closed' | 'done' | 'judging' | 'bad_target' | 'bad_seq' | 'bad_time' | 'too_fast' | 'network';
+export const ROOM_ATTACK_ERRORS: readonly Exclude<RoomAttackError, 'network'>[] = ['banned', 'not_found', 'closed', 'done', 'judging', 'bad_target', 'bad_seq', 'bad_time', 'too_fast'];
+/** An attack the player sends: `seq` rises per sender per round (gaps allowed), `sentMs` is the sender's run time. */
+export interface AttackSend { to: string; seq: number; kind: AttackKind; level: Level; sentMs: number }
+/** An attack aimed at the caller, as room_arcade gives it: `atMs` is the server's time since go. */
+export interface AttackRow { from: string; seq: number; kind: AttackKind; level: Level; sentMs: number; atMs: number }
 /** room_state's answer: `too_fast` past the peek limit (a stranger's read is a peek), `banned` for a player with no profile or banned. */
 export type RoomStateRes = Res<RoomRead, 'too_fast' | 'banned'>;
 
@@ -334,6 +344,18 @@ export interface Backend {
    * or left player is `outside`. `banned` for no profile or banned.
    */
   roomState(code: string): Promise<RoomStateRes>;
+  /**
+   * room_attack (a member call, never a nudge): an attack from the player to `a.to` in round `round` of
+   * the room `roomId` (its id, as roomJoin and the room's state give it). The refusals are
+   * RoomAttackError's, in the order the database answers them.
+   */
+  roomAttack(roomId: string, round: number, a: AttackSend): Promise<Res<null, RoomAttackError>>;
+  /**
+   * room_arcade: the attacks aimed at the player in the round, in the order they landed, and the
+   * roster players who are out (have a result), in roster order. `not_found` for a round that is not
+   * an arcade round, no such round, or a player not on its roster.
+   */
+  roomArcade(roomId: string, round: number): Promise<Res<{ attacks: AttackRow[]; out: string[] }, 'not_found' | 'network'>>;
   /** room_peek: the public facts of the open room of `code`, or null. Signed in only, ROOM_PEEKS_HOUR_MAX an hour (`too_fast`). */
   roomPeek(code: string): Promise<Res<RoomPeek | null, 'too_fast'>>;
   /** rooms_public: open public rooms, not locked, not full, newest first. Public: no session needed. */

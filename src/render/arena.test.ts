@@ -6,7 +6,7 @@ import { verticalFovDeg } from '../sens';
 import { DEFAULT_PARAMS, EYE, type Target } from '../sim';
 import { DEFAULT_DISPLAY, MAP_THEMES, type DisplaySettings } from '../store';
 import { theme } from '../theme';
-import { arenaDrawn, createArena, drawInfo, lowLatencyContext, markerColour, outlineScale, PX_PER_STEP, pxToWorldOf, type ArenaHooks } from './arena';
+import { arenaDrawn, createArena, GOLD, drawInfo, lowLatencyContext, markerColour, outlineScale, PX_PER_STEP, pxToWorldOf, type ArenaHooks } from './arena';
 import { deltaE2000 } from './colour';
 import { DETAIL_LEVELS } from './detail';
 import { POP_MS, popScale } from './pop';
@@ -434,6 +434,113 @@ describe('createArena instanced targets', () => {
     expect(drawn).toMatchObject({ visibleTargets: 2, visibleHulls: 2 });
     a.setTargets([]);
     expect(drawn).toMatchObject({ visibleTargets: 0, visibleHulls: 0 });
+  });
+
+  describe('gold and fog', () => {
+    const rgb = (m: InstancedMesh, i: number) => [0, 1, 2].map((k) => m.instanceColor!.array[i * 3 + k]);
+    const col = (hex: string) => new Color(hex).toArray();
+    const close = (a: number[], b: number[]) => a.forEach((v, k) => expect(v).toBeCloseTo(b[k], 5));
+    const used = (ms: InstancedMesh[]) => ms.find((m) => m.visible)!;
+
+    it('setGold colours gold ids and leaves others the theme colour', async () => {
+      const { a, targetMeshes } = await sized();
+      a.setGold((id) => id === 2);
+      a.setTargets(grid(3));
+      const m = used(targetMeshes);
+      close(rgb(m, 0), col(resolveDisplay(DEFAULT_DISPLAY).target));
+      close(rgb(m, 1), col(GOLD));
+      close(rgb(m, 2), col(resolveDisplay(DEFAULT_DISPLAY).target));
+    });
+
+    it('without setGold no instanceColor is created', async () => {
+      const { a, targetMeshes } = await sized();
+      a.setTargets(grid(3));
+      a.setFog(6, 16);
+      a.resetFog();
+      for (const m of targetMeshes) expect(m.instanceColor).toBeNull();
+    });
+
+    it('setFog sets scene.fog near and far; resetFog restores 22 and 60', async () => {
+      const { a, scene } = await sized();
+      const fog = scene.fog as unknown as { near: number; far: number };
+      a.setFog(6, 16);
+      expect([fog.near, fog.far]).toEqual([6, 16]);
+      a.resetFog();
+      expect([fog.near, fog.far]).toEqual([22, 60]);
+    });
+
+    it('a fog change redraws once, and the same fog again does not', async () => {
+      const { a } = await sized();
+      a.render(AHEAD);
+      expect(a.needsRender()).toBe(false);
+      a.setFog(6, 16);
+      expect(a.needsRender()).toBe(true);
+      a.render(AHEAD);
+      a.setFog(6, 16);
+      expect(a.needsRender()).toBe(false);
+      a.resetFog();
+      expect(a.needsRender()).toBe(true);
+      a.render(AHEAD);
+      a.resetFog();
+      expect(a.needsRender()).toBe(false);
+    });
+
+    it('setDisplay keeps the gold colour on gold ids and recolours the others', async () => {
+      const { a, targetMeshes } = await sized();
+      a.setGold((id) => id === 1);
+      a.setTargets(grid(2));
+      const d = structuredClone(DEFAULT_DISPLAY);
+      d.target.colour = '#33aa55';
+      a.setDisplay(resolveDisplay(d));
+      const m = used(targetMeshes);
+      close(rgb(m, 0), col(GOLD));
+      close(rgb(m, 1), col(resolveDisplay(d).target));
+    });
+
+    it('a gold slot does not leak to the next target at that index', async () => {
+      const { a, targetMeshes } = await sized();
+      a.setGold((id) => id === 1);
+      a.setTargets(grid(2)); // id 1 gold at slot 0
+      a.setTargets([{ id: 9, x: EYE.x, y: EYE.y, z: EYE.z - 12, r: 0.5 }, ...grid(2).slice(1)]); // same place, new id
+      const m = used(targetMeshes);
+      close(rgb(m, 0), col(resolveDisplay(DEFAULT_DISPLAY).target));
+      a.setTargets(grid(2).slice(1)); // fewer: slot 0 is now id 2, plain
+      close(rgb(m, 0), col(resolveDisplay(DEFAULT_DISPLAY).target));
+    });
+
+    it('setGold(null) restores the theme colours', async () => {
+      const { a, targetMeshes, all } = await sized();
+      const display = resolveDisplay(DEFAULT_DISPLAY);
+      a.setDisplay(display);
+      a.setGold(() => true);
+      a.setTargets(grid(2));
+      a.setGold(null);
+      const m = used(targetMeshes);
+      const mat = m.material as unknown as { color: Color };
+      close(mat.color.toArray(), col(display.target));
+      for (let i = 0; i < 2; i++) close(rgb(m, i), [1, 1, 1]);
+      // and a later setDisplay paints the material straight
+      const d = structuredClone(DEFAULT_DISPLAY);
+      d.target.colour = '#33aa55';
+      a.setDisplay(resolveDisplay(d));
+      close(mat.color.toArray(), col(resolveDisplay(d).target));
+      expect(all.length).toBeGreaterThan(0);
+    });
+
+    it('gold flags are part of the unchanged-set cache', async () => {
+      const { a, targetMeshes } = await sized();
+      let gold = 1;
+      a.setGold((id) => id === gold);
+      a.setTargets(grid(2));
+      const m = used(targetMeshes);
+      const v = m.instanceMatrix.version;
+      a.setTargets(grid(2));
+      expect(m.instanceMatrix.version).toBe(v);
+      gold = 2;
+      a.setTargets(grid(2));
+      expect(m.instanceMatrix.version).toBeGreaterThan(v);
+      close(rgb(m, 1), col(GOLD));
+    });
   });
 
   it('unchanged targets write and upload nothing', async () => {

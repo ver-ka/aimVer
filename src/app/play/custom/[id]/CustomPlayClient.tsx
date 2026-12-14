@@ -206,7 +206,13 @@ function PresetPlayer({ preset, mode }: { preset: Preset; mode: Mode }) {
           },
         },
         (end) => void onEnd(end, settings, seed, runId),
-        { countdownMs: mode.cd ?? COUNTDOWN_MS, start: settings.start, startCountdownMs: mode.cd ?? START_COUNTDOWN_MS, freshLock },
+        {
+          countdownMs: mode.cd ?? COUNTDOWN_MS,
+          start: settings.start,
+          startCountdownMs: mode.cd ?? START_COUNTDOWN_MS,
+          freshLock,
+          pitch: settings.sound.pitchClimb ? 'streak' : null,
+        },
       );
     },
     [preset, mode, onEnd],

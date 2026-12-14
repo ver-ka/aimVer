@@ -12,7 +12,8 @@ import { BANNER_BUCKET, bannerPath, bannerPaths, isBannerExt, type BannerExt } f
 import { rowOfRun, seedOf } from '../account/supabase/map';
 import type { RoomStatus } from '../rooms/score';
 import type { RoundConfig, StoredRoomSettings } from '../rooms/settings';
-import type { DailyRow, RoomResultRow, RoomRoundRow, ServerStore } from './store';
+import { ATTACK_KINDS, type Level } from '../sim';
+import type { DailyRow, RoomAttackOf, RoomResultRow, RoomResultStored, RoomRoundRow, ServerStore } from './store';
 
 const GUARD_ANSWERS = ['ok', 'done', 'pending', 'ticket_used', 'too_fast', 'daily_cap'] as const;
 /** The auth server's statuses that refuse a token itself. */
@@ -527,8 +528,9 @@ export class SupabaseServerStore implements ServerStore {
     return { roomId: a.room_id, round: a.round as number, config: config as unknown as RoundConfig, seed, goAt, deadline, roster: [...(a.roster as string[])], closed: a.closed, mine: a.mine as RoomStatus | null, claim: a.claim as RoomRoundRow['claim'], now };
   }
 
-  async roomSubmit(userId: string, roomId: string, round: number, result: RoomResultRow): Promise<{ fresh: boolean; result: RoomResultRow } | { error: 'no_round' }> {
-    const p_result = { status: result.status, reason: result.reason, score: result.score, hits: result.hits, shots: result.shots, accuracy: result.accuracy };
+  async roomSubmit(userId: string, roomId: string, round: number, result: RoomResultRow): Promise<{ fresh: boolean; result: RoomResultStored } | { error: 'no_round' }> {
+    // standing is left out when there is none (null), as room_submit stores null for it either way
+    const p_result = { status: result.status, reason: result.reason, score: result.score, hits: result.hits, shots: result.shots, accuracy: result.accuracy, ...(result.standing !== null && { standing: result.standing }) };
     const a = obj(await data('room_submit', this.db.rpc('room_submit', { p_user: userId, p_room: roomId, p_round: round, p_result })));
     if (a?.error === 'no_round') return { error: 'no_round' };
     const r = a ? obj(a.result) : null;
@@ -548,6 +550,29 @@ export class SupabaseServerStore implements ServerStore {
     throw unexpected('room_submit', a);
   }
 
+  async roomArcade(roomId: string, round: number): Promise<{ attacks: RoomAttackOf[]; results: { userId: string; status: RoomStatus; standing: number | null }[] }> {
+    const raw = await data('room_arcade_of', this.db.rpc('room_arcade_of', { p_room: roomId, p_round: round }));
+    const a = obj(raw);
+    if (a && Array.isArray(a.attacks) && Array.isArray(a.results)) {
+      const attacks: RoomAttackOf[] = [];
+      for (const x of a.attacks) {
+        const k = obj(x);
+        if (k && typeof k.from === 'string' && typeof k.to === 'string' && Number.isSafeInteger(k.seq) && oneOf(k.kind, ATTACK_KINDS) && (ATTACK_LEVELS as readonly unknown[]).includes(k.level) && Number.isSafeInteger(k.sentMs) && Number.isSafeInteger(k.atMs)) {
+          attacks.push({ from: k.from, to: k.to, seq: k.seq as number, kind: k.kind, level: k.level as Level, sentMs: k.sentMs as number, atMs: k.atMs as number });
+        } else throw unexpected('room_arcade_of', raw);
+      }
+      const results: { userId: string; status: RoomStatus; standing: number | null }[] = [];
+      for (const x of a.results) {
+        const y = obj(x);
+        if (y && typeof y.user === 'string' && oneOf(y.status, ROOM_STATUSES) && (y.standing === null || num(y.standing) !== null)) {
+          results.push({ userId: y.user, status: y.status, standing: y.standing === null ? null : (y.standing as number) });
+        } else throw unexpected('room_arcade_of', raw);
+      }
+      return { attacks, results };
+    }
+    throw unexpected('room_arcade_of', raw);
+  }
+
   async roomsCleanup(): Promise<{ closed: number; deleted: number }> {
     const a = obj(await data('rooms_cleanup', this.db.rpc('rooms_cleanup')));
     if (a && Number.isSafeInteger(a.closed) && Number.isSafeInteger(a.deleted)) return { closed: a.closed as number, deleted: a.deleted as number };
@@ -559,6 +584,7 @@ const JOIN_ERRORS = ['not_found', 'full', 'kicked', 'locked', 'too_fast'] as con
 const SETTINGS_ANSWERS = ['ok', 'not_found', 'not_host', 'busy', 'banned'] as const;
 const START_ERRORS = ['not_found', 'not_host', 'busy', 'not_ready', 'need_2', 'over', 'banned', 'too_fast'] as const;
 const ROOM_STATUSES = ['ok', 'void', 'dnf'] as const;
+const ATTACK_LEVELS: readonly Level[] = [1, 2, 3, 4];
 
 const obj = (v: unknown): Record<string, unknown> | null => (typeof v === 'object' && v !== null && !Array.isArray(v) ? (v as Record<string, unknown>) : null);
 const oneOf = <T extends string>(v: unknown, list: readonly T[]): v is T => (list as readonly unknown[]).includes(v);

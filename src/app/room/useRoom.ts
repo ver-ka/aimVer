@@ -9,7 +9,7 @@ import { useCallback, useEffect, useRef, useState } from 'react';
 import type { Res, RoomJoinError } from '../../account/backend';
 import { loadBackend } from '../../account/client';
 import { ClockSync } from '../../rooms/clock';
-import type { Reaction } from '../../rooms/live';
+import type { LiveArcade, Reaction } from '../../rooms/live';
 import type { RoomAction, RoomActError } from '../../rooms/state';
 import { useAccount, type Account } from '../components/useAccount';
 import { INITIAL_VIEW, RoomController, type RoomHookRead, type RoomView } from './controller';
@@ -23,6 +23,8 @@ export interface RoomHook {
   clock: ClockSync;
   online: ReadonlySet<string>;
   live: ReadonlyMap<string, number>;
+  /** An arcade round's live hp (knockout) and ko by user id. */
+  liveArcade: ReadonlyMap<string, LiveArcade>;
   reactions: ReadonlyMap<string, { r: Reaction; at: number }>;
   liveOff: boolean;
   otherTab: boolean;
@@ -38,8 +40,11 @@ export interface RoomHook {
   refresh(): void;
   /** Tell the hook this tab has a result for `round` (its run submitted, or forfeited): pagehide then sends no forfeit for it. */
   roundDone(round: number): void;
-  sendLive(score: number): void;
+  /** The run's live score; an arcade run's also carries its hp (knockout) and ko. */
+  sendLive(score: number, arcade?: LiveArcade): void;
   sendReact(r: Reaction): void;
+  /** Calls `f` on each attack ping aimed at this player (the arcade link reads its rows then); returns the unsubscribe. */
+  onAttack(f: () => void): () => void;
 }
 
 /** The player the room is read for: signed in with a handle (or a profile that could not be read); null keeps the hook idle. */
@@ -63,6 +68,8 @@ export function useRoom(code: string): RoomHook {
   const [clock] = useState(() => new ClockSync());
   const [view, setView] = useState<{ key: string; view: RoomView } | null>(null);
   const ctl = useRef<RoomController | null>(null);
+  // The attack pings' listeners, here rather than on a controller, so they outlive a controller made again.
+  const [attackSubs] = useState(() => new Set<() => void>());
   const key = `${code}|${me ?? ''}`;
 
   useEffect(() => {
@@ -89,6 +96,9 @@ export function useRoom(code: string): RoomHook {
           setTimeout: (f, ms) => setTimeout(f, ms),
           clearTimeout: (t) => clearTimeout(t),
           emit: (v) => setView({ key, view: v }),
+          attacked: () => {
+            for (const f of attackSubs) f();
+          },
         });
         ctl.current = made;
         made.start();
@@ -101,18 +111,27 @@ export function useRoom(code: string): RoomHook {
       made?.stop();
       if (ctl.current === made) ctl.current = null;
     };
-  }, [code, me, key, clock]);
+  }, [code, me, key, clock, attackSubs]);
 
   const useHere = useCallback(() => ctl.current?.useHere(), []);
   const act = useCallback((a: RoomAction) => ctl.current?.act(a) ?? Promise.resolve(NO_BACKEND), []);
   const join = useCallback(() => ctl.current?.join() ?? Promise.resolve(NO_BACKEND), []);
   const refresh = useCallback(() => ctl.current?.refresh(), []);
   const roundDone = useCallback((round: number) => ctl.current?.roundDone(round), []);
-  const sendLive = useCallback((score: number) => ctl.current?.sendLive(score), []);
+  const sendLive = useCallback((score: number, arcade?: LiveArcade) => ctl.current?.sendLive(score, arcade), []);
   const sendReact = useCallback((r: Reaction) => ctl.current?.sendReact(r), []);
+  const onAttack = useCallback(
+    (f: () => void) => {
+      attackSubs.add(f);
+      return () => {
+        attackSubs.delete(f);
+      };
+    },
+    [attackSubs],
+  );
 
   // A view of another code or player (before this one's first emit) is not shown.
   const v = view !== null && view.key === key ? view.view : INITIAL_VIEW;
   const read: RoomHookRead = me === null ? (account.state === 'loading' ? 'loading' : 'failed') : v.read;
-  return { ...v, read, me, clock, useHere, act, join, refresh, roundDone, sendLive, sendReact };
+  return { ...v, read, me, clock, useHere, act, join, refresh, roundDone, sendLive, sendReact, onAttack };
 }

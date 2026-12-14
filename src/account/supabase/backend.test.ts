@@ -980,6 +980,63 @@ describe('supabase backend: rooms', () => {
     expect(await b.roomAct('AB2C', { kind: 'dance' } as unknown as RoomAction)).toEqual({ ok: false, error: 'failed' });
   });
 
+  const ROOM_ID = '55555555-5555-4555-8555-555555555555';
+  const ATTACK = { to: '44444444-4444-4444-8444-444444444444', seq: 3, kind: 'fog' as const, level: 2 as const, sentMs: 12345 };
+
+  it('roomAttack is room_attack by rpc with these arguments; its text answer passes through; anything else is network', async () => {
+    let answer: unknown = 'ok';
+    const { b, sent } = rig(() => ({ status: 200, body: answer }));
+    expect(await b.roomAttack(ROOM_ID, 2, ATTACK)).toEqual({ ok: true, data: null });
+    const last = sent[sent.length - 1];
+    expect([last.method, last.url.pathname, JSON.parse(last.body!)]).toEqual([
+      'POST',
+      '/rest/v1/rpc/room_attack',
+      { p_room: ROOM_ID, p_round: 2, p_to: ATTACK.to, p_seq: 3, p_kind: 'fog', p_level: 2, p_sent_ms: 12345 },
+    ]);
+    for (const e of ['not_found', 'closed', 'done', 'judging', 'bad_target', 'bad_seq', 'bad_time', 'too_fast']) {
+      answer = e;
+      expect(await b.roomAttack(ROOM_ID, 2, ATTACK)).toEqual({ ok: false, error: e });
+    }
+    // an unknown string, or no string, is a call that did not work out
+    for (const odd of ['something_else', null, 7, { error: 'x' }]) {
+      answer = odd;
+      expect(await b.roomAttack(ROOM_ID, 2, ATTACK)).toEqual({ ok: false, error: 'network' });
+    }
+  });
+
+  it('roomAttack and roomArcade: a PostgREST error or a failed fetch is network; signed out is failed', async () => {
+    const down = rig(() => ({ status: 500, body: pgError('XX000', 'boom') }));
+    expect(await down.b.roomAttack(ROOM_ID, 1, ATTACK)).toEqual({ ok: false, error: 'network' });
+    expect(await down.b.roomArcade(ROOM_ID, 1)).toEqual({ ok: false, error: 'network' });
+    const dropped = rig(() => {
+      throw new TypeError('Failed to fetch');
+    });
+    expect(await dropped.b.roomAttack(ROOM_ID, 1, ATTACK)).toEqual({ ok: false, error: 'network' });
+    expect(await dropped.b.roomArcade(ROOM_ID, 1)).toEqual({ ok: false, error: 'network' });
+    const out = rig(() => ({ status: 200, body: 'ok' }), { signedIn: false });
+    expect(await out.b.roomAttack(ROOM_ID, 1, ATTACK)).toEqual({ ok: false, error: 'failed' });
+    expect(await out.b.roomArcade(ROOM_ID, 1)).toEqual({ ok: false, error: 'failed' });
+    expect(out.sent.filter(rest)).toEqual([]);
+  });
+
+  it('roomArcade is room_arcade by rpc: the rows and who is out, not_found as it is, anything unreadable network', async () => {
+    const OTHER_ID = '44444444-4444-4444-8444-444444444444';
+    const row = { from: OTHER_ID, seq: 1, kind: 'rush', level: 4, sentMs: 900, atMs: 1010 };
+    let answer: unknown = { attacks: [row], out: [OTHER_ID] };
+    const { b, sent } = rig(() => ({ status: 200, body: answer }));
+    expect(await b.roomArcade(ROOM_ID, 2)).toEqual({ ok: true, data: { attacks: [row], out: [OTHER_ID] } });
+    const last = sent[sent.length - 1];
+    expect([last.method, last.url.pathname, JSON.parse(last.body!)]).toEqual(['POST', '/rest/v1/rpc/room_arcade', { p_room: ROOM_ID, p_round: 2 }]);
+    answer = { attacks: [], out: [] };
+    expect(await b.roomArcade(ROOM_ID, 2)).toEqual({ ok: true, data: { attacks: [], out: [] } });
+    answer = { error: 'not_found' };
+    expect(await b.roomArcade(ROOM_ID, 2)).toEqual({ ok: false, error: 'not_found' });
+    for (const odd of [null, 'ok', { error: 'else' }, { attacks: 1, out: [] }, { attacks: [{ ...row, kind: 'nuke' }], out: [] }, { attacks: [{ ...row, level: 5 }], out: [] }, { attacks: [], out: [3] }, { attacks: [] }]) {
+      answer = odd;
+      expect(await b.roomArcade(ROOM_ID, 2)).toEqual({ ok: false, error: 'network' });
+    }
+  });
+
   it('a keepalive forfeit is sent synchronously inside the call: keepalive, the bearer token, { round, forfeit: true }', async () => {
     const posted: { url: string; init: RequestInit }[] = [];
     vi.stubGlobal(

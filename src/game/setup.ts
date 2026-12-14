@@ -126,6 +126,7 @@ export function summaryOf(
     rules: RULES_VERSION,
     ...early,
     ...total,
+    ...(result.standing !== undefined && { standing: result.standing }),
     ...(label?.twist !== undefined && { twist: label.twist }),
     ...(label?.daily !== undefined && { daily: label.daily }),
     ...(label?.room !== undefined && { room: label.room }),

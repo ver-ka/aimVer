@@ -33,7 +33,7 @@ import { roomStatePolls } from '../../account/backend';
 import type { RoomBus } from '../../rooms/bus';
 import type { ClockSync } from '../../rooms/clock';
 import { REACT_SHOW_MS } from '../../rooms/constants';
-import { coalesce, liveAccepted, reactAccepted, ReactGate, type Reaction } from '../../rooms/live';
+import { coalesce, liveAccepted, reactAccepted, ReactGate, type LiveArcade, type Reaction } from '../../rooms/live';
 import type { RoomAction, RoomActError, RoomRead, RoomState } from '../../rooms/state';
 import { ReloadRule } from './logic';
 import { roomSchedule, type RoomSchedule } from './schedule';
@@ -45,6 +45,8 @@ export interface RoomView {
   read: RoomHookRead;
   online: ReadonlySet<string>;
   live: ReadonlyMap<string, number>;
+  /** An arcade round's live hp (knockout) and ko by user id, from the same messages as `live`. */
+  liveArcade: ReadonlyMap<string, LiveArcade>;
   reactions: ReadonlyMap<string, { r: Reaction; at: number }>;
   liveOff: boolean;
   otherTab: boolean;
@@ -54,7 +56,7 @@ export interface RoomView {
   busUp: boolean;
 }
 
-export const INITIAL_VIEW: RoomView = { read: 'loading', online: new Set(), live: new Map(), reactions: new Map(), liveOff: false, otherTab: false, forfeited: null, busUp: false };
+export const INITIAL_VIEW: RoomView = { read: 'loading', online: new Set(), live: new Map(), liveArcade: new Map(), reactions: new Map(), liveOff: false, otherTab: false, forfeited: null, busUp: false };
 
 /** sessionStorage key marking this tab's player as a member of the room (set on an `in` read, cleared by `leave`, a kick and a refused rejoin). */
 export const roomMarkerKey = (code: string, me: string): string => `aimver.room.in.${code}.${me}`;
@@ -93,6 +95,8 @@ export interface RoomControllerDeps {
   setTimeout(f: () => void, ms: number): Timer;
   clearTimeout(t: Timer): void;
   emit(view: RoomView): void;
+  /** An attack broadcast aimed at this player arrived: the arcade link reads its rows now. */
+  attacked?(): void;
 }
 
 export class RoomController {
@@ -218,9 +222,14 @@ export class RoomController {
     this.done.add(round);
   }
 
-  sendLive(score: number): void {
+  /** The run's live score; an arcade run's message also carries `hp` (knockout) and `ko`. */
+  sendLive(score: number, arcade?: LiveArcade): void {
     const r = this.openRound();
-    if (r !== null && this.bus !== null) this.bus.send('live', { uid: this.d.me, round: r.round, score });
+    if (r === null || this.bus === null) return;
+    const msg: Record<string, unknown> = { uid: this.d.me, round: r.round, score };
+    if (arcade?.hp !== undefined) msg.hp = arcade.hp;
+    if (arcade?.ko !== undefined) msg.ko = arcade.ko;
+    this.bus.send('live', msg);
   }
 
   sendReact(r: Reaction): void {
@@ -356,8 +365,10 @@ export class RoomController {
     this.marker(true);
     const prevRound = this.state?.round?.round ?? null;
     this.state = state;
-    const live = (state.round?.round ?? null) === prevRound ? this.view.live : new Map<string, number>();
-    this.set({ read, live, online: this.onlineOf(this.presence) });
+    const same = (state.round?.round ?? null) === prevRound;
+    const live = same ? this.view.live : new Map<string, number>();
+    const liveArcade = same ? this.view.liveArcade : new Map<string, LiveArcade>();
+    this.set({ read, live, liveArcade, online: this.onlineOf(this.presence) });
     this.updateSlow();
     if (!this.held) {
       this.reload.read(state, this.d.me, false);
@@ -427,13 +438,32 @@ export class RoomController {
       nudge: () => {
         if (n === this.sub) this.nudged();
       },
+      // An attack aimed at this player: the arcade link reads its rows now (its reads are coalesced).
+      attack: (p) => {
+        if (n === this.sub && p.to === this.d.me) this.d.attacked?.();
+      },
       live: (p) => {
         if (n !== this.sub) return;
         const m = liveAccepted(p, this.openRound());
-        if (m === null || m.uid === this.d.me || this.view.live.get(m.uid) === m.score) return;
-        const live = new Map(this.view.live);
-        live.set(m.uid, m.score);
-        this.set({ live });
+        if (m === null || m.uid === this.d.me) return;
+        const patch: Partial<RoomView> = {};
+        if (this.view.live.get(m.uid) !== m.score) {
+          const live = new Map(this.view.live);
+          live.set(m.uid, m.score);
+          patch.live = live;
+        }
+        // An arcade message's hp and ko, each kept until a good one replaces it.
+        if (m.hp !== undefined || m.ko !== undefined) {
+          const was = this.view.liveArcade.get(m.uid);
+          const hp = m.hp ?? was?.hp;
+          const ko = m.ko ?? was?.ko;
+          if (was?.hp !== hp || was?.ko !== ko) {
+            const liveArcade = new Map(this.view.liveArcade);
+            liveArcade.set(m.uid, { ...(hp !== undefined && { hp }), ...(ko !== undefined && { ko }) });
+            patch.liveArcade = liveArcade;
+          }
+        }
+        if (patch.live !== undefined || patch.liveArcade !== undefined) this.set(patch);
       },
       react: (p) => {
         if (n !== this.sub || this.state === null) return;

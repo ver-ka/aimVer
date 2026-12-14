@@ -1,3 +1,4 @@
+import type { Arcade } from '../arcade/layer';
 import { throughputOf } from '../fitts';
 import { aimDir, rayHitsSphere } from '../math';
 import { TargetMods } from '../modifiers';
@@ -28,9 +29,10 @@ export function measureTrial(
  * Centre and back: a centre target (yaw 0, pitch 0); hitting it brings an outer target at a seeded
  * direction, hitting that brings the centre back. Misses count as shots and change nothing else.
  * With modifiers an expiry also moves on (with no trial), and a moving target's trial is measured
- * at its position on the tick of the hit.
+ * at its position on the tick of the hit. With `arcade`, each target takes the arcade layer's spawn
+ * rule (TargetMods); one target has no neighbour, so its radius has no cap.
  */
-export function createFlicks(cfg: RunConfig, rng: () => number, p: FlicksParams, m: Modifiers = NO_MODIFIERS): DrillLogic {
+export function createFlicks(cfg: RunConfig, rng: () => number, p: FlicksParams, m: Modifiers = NO_MODIFIERS, arcade: Arcade | null = null): DrillLogic {
   const target: Target = { id: 0, x: 0, y: 0, z: 0, r: p.radius };
   const list: readonly Target[] = [target];
   const dir: Vec3 = { x: 0, y: 0, z: 0 };
@@ -43,7 +45,7 @@ export function createFlicks(cfg: RunConfig, rng: () => number, p: FlicksParams,
   const noFlickDeg = angularRadiusDeg(p.radius, p.distance);
   // Downward pitch cap keeping every target clear of the floor.
   const lowPitch = minPitchDeg(p.radius, p.distance);
-  const mods = new TargetMods(m, cfg.seed, 1);
+  const mods = new TargetMods(m, cfg.seed, 1, arcade, Infinity);
   // Moving: the centre target never moves. An outer target's whole range stays in view and at least
   // twice the angular radius + 1 deg from the centre (resolveParams' ring rule), so it cannot reach an
   // aim anywhere on the centre target. Its spawn already clears that (minDeg is above the ring); its
@@ -56,6 +58,7 @@ export function createFlicks(cfg: RunConfig, rng: () => number, p: FlicksParams,
   let fromPitch = 0;
   let spawnT = 0;
   let nextId = 1;
+  let lastHit = 0;
   let hits = 0;
   let shots = 0;
 
@@ -112,6 +115,8 @@ export function createFlicks(cfg: RunConfig, rng: () => number, p: FlicksParams,
     fromPitch = aim.pitch;
     spawnT = t;
     mods.spawn(0, outer ? outerRange : 0);
+    // Arcade: a tiny or big target has its size at once, not from the next tick.
+    if (arcade) target.r = mods.radius(0, p.radius);
   };
 
   const tp = (): number => (n < FLICKS_MIN_TRIALS ? 0 : throughputOf(n, dist, mt, err));
@@ -139,6 +144,7 @@ export function createFlicks(cfg: RunConfig, rng: () => number, p: FlicksParams,
         err[n] = scratch.errDeg;
         n++;
       }
+      lastHit = target.id;
       outer = !outer;
       show(t, aim);
       return true;
@@ -164,6 +170,7 @@ export function createFlicks(cfg: RunConfig, rng: () => number, p: FlicksParams,
     liveScore: score,
     liveHits: () => hits,
     liveShots: () => shots,
+    lastHitId: () => lastHit,
     result(durationMs: number): DrillResult {
       const throughput = tp();
       const accuracy = shots === 0 ? 0 : hits / shots;

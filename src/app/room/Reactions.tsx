@@ -32,13 +32,14 @@ export function useMute(): [boolean, (on: boolean) => void] {
   return [muted, set];
 }
 
-const typing = (t: EventTarget | null): boolean => t instanceof HTMLElement && (t.isContentEditable || t.tagName === 'INPUT' || t.tagName === 'TEXTAREA' || t.tagName === 'SELECT');
+/** A key typed into a field, not a hotkey. */
+export const typingIn = (t: EventTarget | null): boolean => t instanceof HTMLElement && (t.isContentEditable || t.tagName === 'INPUT' || t.tagName === 'TEXTAREA' || t.tagName === 'SELECT');
 
 export function Reactions({ onReact, muted, setMuted, keys, disabled = false }: { onReact(r: Reaction): void; muted: boolean; setMuted(on: boolean): void; keys: boolean; disabled?: boolean }): ReactElement {
   useEffect(() => {
     if (!keys || disabled) return;
     const onKey = (e: KeyboardEvent) => {
-      if (e.repeat || e.altKey || e.ctrlKey || e.metaKey || typing(e.target)) return;
+      if (e.repeat || e.altKey || e.ctrlKey || e.metaKey || typingIn(e.target)) return;
       const i = ['1', '2', '3', '4'].indexOf(e.key);
       if (i >= 0) onReact(REACTIONS[i]);
     };

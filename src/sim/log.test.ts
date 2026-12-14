@@ -1,7 +1,8 @@
 import { describe, expect, it } from 'vitest';
 import { anglesTo, normCounts } from './math';
-import { LogPool, LogWriter, replay } from './log';
+import { EV_DOWN, EV_INCOMING, EV_MOVE, EV_STOP, EV_TARGET, LogPool, LogWriter, applyEvent, packIncoming, replay, replayRun, unpackIncoming } from './log';
 import { MODIFIER_BOUNDS, PARAM_BOUNDS, resolveModifiers, resolveParams, type DrillParamsOf } from './params';
+import { ATTACK_KINDS, type ArcadeConfig, type ArcadeWin, type Incoming, type Level } from './arcade/types';
 import { Run } from './run';
 import { DRILL_IDS, NO_MODIFIERS, TICK_MS, type DrillId, type Modifiers, type RunConfig } from './types';
 import { trackingAim } from './drills/tracking';
@@ -234,6 +235,16 @@ const NON_DEFAULT: { [D in DrillId]: Partial<DrillParamsOf[D]> } = {
   tracking: { radius: 0.4, distance: 15, speedDegPerSec: 45, rangeYawDeg: 15, rangePitchDeg: 6, minHoldMs: 200, maxHoldMs: 900 },
   clusters: { total: 240, radius1: 0.2, radius2: 0.3, radius3: 0.08, distance: 12, spreadYawDeg: 20, spreadPitchDeg: 9 },
 };
+
+describe('LogWriter copies the arcade config', () => {
+  it('mutating the caller object after construction leaves the log config unchanged', () => {
+    const arcade: ArcadeConfig = { v: 1, win: 'score', slot: 1, roster: 4 };
+    const w = new LogWriter({ drill: 'gridshot', seed: 3, durationMs: 1000, degPerCount: 0.01, arcade });
+    arcade.slot = 7;
+    arcade.win = 'knockout';
+    expect(w.finish().cfg.arcade).toEqual({ v: 1, win: 'score', slot: 1, roster: 4 });
+  });
+});
 
 describe('replay for every drill', () => {
   const cases = DRILL_IDS.flatMap((drill) => [[drill, 'default'], [drill, 'custom']] as const);
@@ -501,3 +512,197 @@ describe('LogPool', () => {
     expect(set!.t.length).toBe(grown);
   });
 });
+
+describe('arcade events', () => {
+  it('event kinds are numbered as the wire carries them', () => {
+    expect([EV_MOVE, EV_DOWN, EV_TARGET, EV_INCOMING, EV_STOP]).toEqual([0, 1, 2, 3, 4]);
+  });
+
+  it('pack and unpack round-trip every kind, level 1–4, from 0–7, seq 1 and 1023, sentMs 0 and 125000', () => {
+    let count = 0;
+    for (const kind of ATTACK_KINDS)
+      for (const level of [1, 2, 3, 4] as const)
+        for (let from = 0; from < 8; from++)
+          for (const seq of [1, 1023])
+            for (const sentMs of [0, 125000]) {
+              const a: Incoming = { from, seq, kind, level, sentMs };
+              const [dx, dy] = packIncoming(a);
+              expect(dx).toBe(from | (ATTACK_KINDS.indexOf(kind) << 3) | (level << 6));
+              expect(dy).toBe(sentMs * 1024 + seq);
+              // Both fit the log's Int32Array.
+              expect(Array.from(Int32Array.from([dx, dy]))).toEqual([dx, dy]);
+              expect(unpackIncoming(dx, dy)).toStrictEqual(a);
+              count++;
+            }
+    expect(count).toBe(7 * 4 * 8 * 2 * 2);
+  });
+
+  it('packs the largest incoming inside int32', () => {
+    const [dx, dy] = packIncoming({ from: 7, seq: 1023, kind: 'fog', level: 4, sentMs: 2_000_000 });
+    expect([dx, dy]).toEqual([7 | (6 << 3) | (4 << 6), 2_048_001_023]);
+    expect(dy).toBeLessThanOrEqual(2147483647);
+    expect(unpackIncoming(dx, dy)).toStrictEqual({ from: 7, seq: 1023, kind: 'fog', level: 4, sentMs: 2_000_000 });
+  });
+
+  it('unpackIncoming rejects kind 7, level 0 and 5, and seq 0', () => {
+    const dy = 5000 * 1024 + 3;
+    expect(unpackIncoming(2 | (0 << 3) | (1 << 6), dy)).not.toBeNull();
+    expect(unpackIncoming(2 | (7 << 3) | (1 << 6), dy)).toBeNull();
+    expect(unpackIncoming(2 | (0 << 3) | (0 << 6), dy)).toBeNull();
+    expect(unpackIncoming(2 | (0 << 3) | (5 << 6), dy)).toBeNull();
+    expect(unpackIncoming(2 | (0 << 3) | (1 << 6), 5000 * 1024)).toBeNull();
+  });
+
+  it('unpackIncoming rejects a negative dx or dy and a sentMs past 2_000_000', () => {
+    expect(unpackIncoming(-1, 1)).toBeNull();
+    expect(unpackIncoming(1 << 6, -1)).toBeNull();
+    expect(unpackIncoming(1 << 6, 2_000_000 * 1024 + 1)).not.toBeNull();
+    expect(unpackIncoming(1 << 6, 2_000_001 * 1024 + 1)).toBeNull();
+    expect(unpackIncoming(1 << 6, 2147483647)).toBeNull();
+  });
+
+  it('packIncoming throws for an incoming the log cannot carry exactly', () => {
+    const ok: Incoming = { from: 1, seq: 1, kind: 'tiny', level: 1, sentMs: 0 };
+    expect(() => packIncoming(ok)).not.toThrow();
+    const bad: Partial<Incoming>[] = [
+      { seq: 0 },
+      { seq: 1024 },
+      { seq: 1.5 },
+      { sentMs: -1 },
+      { sentMs: 2_000_001 },
+      { sentMs: 0.5 },
+      { level: 0 as Level },
+      { level: 5 as Level },
+      { from: -1 },
+      { from: 8 },
+      { kind: 'nope' as Incoming['kind'] },
+    ];
+    for (const b of bad) expect(() => packIncoming({ ...ok, ...b }), JSON.stringify(b)).toThrow(RangeError);
+  });
+
+  it('LogWriter logs target, incoming and stop as kinds 2, 3 and 4', () => {
+    const a: Incoming = { from: 2, seq: 9, kind: 'drift', level: 3, sentMs: 4321 };
+    const w = new LogWriter(arcadeCfg('knockout'));
+    w.target(1, 2);
+    w.incoming(2, a);
+    w.stop(3);
+    const log = w.finish();
+    expect(Array.from(log.kind)).toEqual([2, 3, 4]);
+    expect(Array.from(log.dx)).toEqual([2, packIncoming(a)[0], 0]);
+    expect(Array.from(log.dy)).toEqual([0, packIncoming(a)[1], 0]);
+    expect(Array.from(log.t)).toEqual([1, 2, 3]);
+  });
+
+  it('applyEvent drives target, incoming and stop the same as calling Run directly', () => {
+    for (const win of ['score', 'knockout'] as const) {
+      const c = arcadeCfg(win);
+      const { run, log } = arcadeScript(c);
+      const replayed = new Run(c);
+      for (let i = 0; i < log.n; i++) applyEvent(replayed, log, i);
+      replayed.advance(c.durationMs);
+      expect(snapshot(replayed), win).toStrictEqual(snapshot(run));
+      // The script did something: attacks went out and came in, the target changed, a knockout stopped.
+      const a = run.arcade!;
+      expect(a.counts.sends + a.counts.blocks, win).toBeGreaterThan(0);
+      expect(a.counts.lands + a.counts.blocks + a.counts.shrugs, win).toBeGreaterThan(0);
+      expect(a.target, win).toBe(2);
+      expect(a.stopped, win).toBe(win === 'knockout');
+      expect(log.kind.includes(EV_INCOMING) && log.kind.includes(EV_TARGET), win).toBe(true);
+    }
+  });
+
+  it('replayRun is the run after every event and the end; replay is its result', () => {
+    for (const win of ['score', 'knockout'] as const) {
+      const c = arcadeCfg(win);
+      const { run, log } = arcadeScript(c);
+      const back = replayRun(log);
+      expect(back.finished).toBe(true);
+      expect(snapshot(back)).toStrictEqual(snapshot(run));
+      expect(replay(log)).toStrictEqual(run.result());
+      if (win === 'knockout') expect(replay(log).standing).toBeTypeOf('number');
+      else expect('standing' in replay(log)).toBe(false);
+    }
+  });
+
+  it('applyEvent throws for a kind it does not know', () => {
+    const w = new LogWriter(cfg);
+    w.down(1);
+    const log = w.finish();
+    log.kind[0] = 5;
+    expect(() => applyEvent(new Run(cfg), log, 0)).toThrow();
+    log.kind[0] = 255;
+    expect(() => replay(log)).toThrow();
+  });
+
+  it('a plain run ignores target, incoming and stop events', () => {
+    const w = new LogWriter(cfg);
+    w.move(1, 10, 10);
+    w.down(2);
+    const plain = replay(w.finish());
+    const log = w.finish();
+    const withArcade: typeof log = {
+      ...log,
+      n: 5,
+      t: Float64Array.from([1, 2, 3, 4, 5]),
+      dx: Int32Array.from([10, 0, 1, packIncoming({ from: 1, seq: 1, kind: 'tiny', level: 1, sentMs: 0 })[0], 0]),
+      dy: Int32Array.from([10, 0, 0, packIncoming({ from: 1, seq: 1, kind: 'tiny', level: 1, sentMs: 0 })[1], 0]),
+      kind: Uint8Array.from([0, 1, 2, 3, 4]),
+    };
+    expect(replay(withArcade)).toEqual(plain);
+  });
+});
+
+/** A 20 s gridshot arcade run for slot 0 of 3. */
+function arcadeCfg(win: ArcadeWin): RunConfig {
+  return { drill: 'gridshot', seed: 5, durationMs: 20000, degPerCount: 0.01, arcade: { v: 1, win, slot: 0, roster: 3 } };
+}
+
+/**
+ * A live arcade run, every call made on the Run directly and logged: the first listed target shot
+ * every 152 ms (every fifth 3 deg high), an attack in every 1704 ms from slots 1 and 2 in turn, the
+ * target changed to slot 2 at 7 s and, in a knockout, a stop at 15 s.
+ */
+function arcadeScript(c: RunConfig): { run: Run; log: ReturnType<LogWriter['finish']> } {
+  const run = new Run(c);
+  const w = new LogWriter(c);
+  const seqs = [0, 0, 0];
+  let shots = 0;
+  for (let t = 8; t < c.durationMs; t += 8) {
+    run.advance(t);
+    if (run.finished) break;
+    if (c.arcade!.win === 'knockout' && t === 15000) {
+      run.stop(t);
+      w.stop(t);
+      break;
+    }
+    if (t % 1704 === 0) {
+      const from = 1 + (seqs[1] + seqs[2]) % 2;
+      const i = seqs[1] + seqs[2];
+      const a: Incoming = { from, seq: ++seqs[from], kind: ATTACK_KINDS[i % ATTACK_KINDS.length], level: ((i % 4) + 1) as Level, sentMs: t - 400 };
+      run.incoming(t, a);
+      w.incoming(t, a);
+    }
+    if (t === 7000) {
+      run.target(t, 2);
+      w.target(t, 2);
+    }
+    if (t % 152 !== 0) continue;
+    const tg = run.targets()[0];
+    if (!tg) continue;
+    const g = anglesTo(tg.x, tg.y, tg.z);
+    const sign = run.arcade!.mirrored() ? -1 : 1;
+    const dx = sign * Math.round(-(g.yaw - run.aim.yaw) / c.degPerCount);
+    const dy = Math.round(-(g.pitch + (++shots % 5 === 0 ? 3 : 0) - run.aim.pitch) / c.degPerCount);
+    run.move(t, dx, dy);
+    w.move(t, dx, dy);
+    run.down(t);
+    w.down(t);
+  }
+  run.advance(c.durationMs);
+  return { run, log: w.finish() };
+}
+
+const snapshot = (run: Run): Record<string, unknown> => {
+  const a = run.arcade!;
+  return { result: run.result(), sends: a.sends.map((s) => ({ ...s })), counts: { ...a.counts }, health: a.health, combo: a.combo, target: a.target, stopped: a.stopped };
+};

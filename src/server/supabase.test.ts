@@ -702,7 +702,7 @@ describe('supabase server store', () => {
     // Past 2^31, as every epoch ms and half the seeds are.
     const T = 1_765_000_000_123;
     const SEED = 4_294_967_295;
-    const RESULT = { status: 'ok' as const, reason: null, score: 12.5, hits: 10, shots: 12, accuracy: 10 / 12 };
+    const RESULT = { status: 'ok' as const, reason: null, score: 12.5, hits: 10, shots: 12, accuracy: 10 / 12, standing: null };
 
     it('the room store methods call their rpcs with these arguments and map their answers', async () => {
       let body: unknown = { id: ROOM };
@@ -756,9 +756,15 @@ describe('supabase server store', () => {
       body = null;
       expect(await store.roomRound(ME, 'AB2C', null)).toBeNull();
 
-      body = { fresh: true, result: RESULT };
-      expect(await store.roomSubmit(ME, ROOM, 2, RESULT)).toEqual({ fresh: true, result: RESULT });
-      expect(last()).toEqual(['POST', '/rest/v1/rpc/room_submit', { p_user: ME, p_room: ROOM, p_round: 2, p_result: RESULT }]);
+      const { standing: _none, ...bare } = RESULT;
+      body = { fresh: true, result: bare };
+      expect(await store.roomSubmit(ME, ROOM, 2, RESULT)).toEqual({ fresh: true, result: bare });
+      // a null standing is left out of p_result; a number goes as `standing`
+      expect(last()).toEqual(['POST', '/rest/v1/rpc/room_submit', { p_user: ME, p_room: ROOM, p_round: 2, p_result: bare }]);
+      body = { fresh: true, result: bare };
+      // the answer is the stored numbers, no standing
+      expect(await store.roomSubmit(ME, ROOM, 2, { ...RESULT, standing: 1_000_040 })).toEqual({ fresh: true, result: bare });
+      expect(last()).toEqual(['POST', '/rest/v1/rpc/room_submit', { p_user: ME, p_room: ROOM, p_round: 2, p_result: { ...bare, standing: 1_000_040 } }]);
       body = { fresh: false, result: { status: 'dnf', reason: 'no_result', score: 0, hits: 0, shots: 0, accuracy: 0 } };
       expect(await store.roomSubmit(ME, ROOM, 2, RESULT)).toEqual(body);
       body = { error: 'no_round' };
@@ -767,6 +773,24 @@ describe('supabase server store', () => {
       body = { closed: 2, deleted: 5 };
       expect(await store.roomsCleanup()).toEqual({ closed: 2, deleted: 5 });
       expect(last()).toEqual(['POST', '/rest/v1/rpc/rooms_cleanup', {}]);
+    });
+
+    it('roomArcade is room_arcade_of with the service client: the rows with their targets, the results as { userId, status, standing }', async () => {
+      const row = { from: ME, to: OTHER, seq: 2, kind: 'drift', level: 3, sentMs: 4000, atMs: 4100 };
+      let body: unknown = { attacks: [row], results: [{ user: OTHER, status: 'ok', standing: 1_000_040.5 }, { user: ME, status: 'dnf', standing: null }] };
+      const { store, sent } = rig(() => ({ status: 200, body }));
+      expect(await store.roomArcade(ROOM, 2)).toEqual({
+        attacks: [row],
+        results: [{ userId: OTHER, status: 'ok', standing: 1_000_040.5 }, { userId: ME, status: 'dnf', standing: null }],
+      });
+      const last = sent[sent.length - 1];
+      expect([last.method, last.url.pathname, json(last)]).toEqual(['POST', '/rest/v1/rpc/room_arcade_of', { p_room: ROOM, p_round: 2 }]);
+      body = { attacks: [], results: [] };
+      expect(await store.roomArcade(ROOM, 9)).toEqual({ attacks: [], results: [] });
+      for (const bad of [null, {}, { attacks: [], results: [{ user: ME, status: 'won', standing: null }] }, { attacks: [{ ...row, kind: 'nuke' }], results: [] }, { attacks: [{ ...row, to: 3 }], results: [] }, { attacks: [], results: [{ user: ME, status: 'ok', standing: 'x' }] }]) {
+        body = bad;
+        await expect(store.roomArcade(ROOM, 2)).rejects.toThrow(/room_arcade_of/);
+      }
     });
 
     it('an answer the room rpcs never give throws', async () => {

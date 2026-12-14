@@ -1,5 +1,5 @@
 import { describe, expect, it } from 'vitest';
-import { mulberry32 } from './rng';
+import { mulberry32, mulberry32First } from './rng';
 
 describe('mulberry32', () => {
   it('is deterministic per seed', () => {
@@ -21,5 +21,14 @@ describe('mulberry32', () => {
       expect(v).toBeGreaterThanOrEqual(0);
       expect(v).toBeLessThan(1);
     }
+  });
+});
+
+describe('mulberry32First', () => {
+  it('equals the first draw of mulberry32 for every seed tried, the extremes included', () => {
+    const seeds = [0, 1, 0x7fffffff, 0x80000000, 0xfffffffe, 0xffffffff, -1, 2 ** 32, 2 ** 32 + 5];
+    const step = mulberry32(2024);
+    for (let i = 0; i < 10000; i++) seeds.push(i, Math.floor(step() * 2 ** 32));
+    for (const seed of seeds) expect(mulberry32First(seed)).toBe(mulberry32(seed)());
   });
 });
