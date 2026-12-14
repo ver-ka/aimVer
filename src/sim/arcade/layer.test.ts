@@ -1,0 +1,539 @@
+import { describe, expect, it } from 'vitest';
+import { mulberry32 } from '../rng';
+import type { DrillId } from '../types';
+import { Arcade } from './layer';
+import { goldTarget, personalSeed, trackingGoldWindows } from './streams';
+import { POWER_WEIGHTS } from './tuning';
+import { ATTACK_KINDS, POWER_UPS, attacksFor, type ArcadeWin, type AttackKind, type Incoming, type Level, type PowerUp, type Send } from './types';
+
+type ClickDrill = Exclude<DrillId, 'tracking'>;
+interface Opts { seed?: number; slot?: number; roster?: number; win?: ArcadeWin; durationMs?: number }
+
+const make = (drill: DrillId, o: Opts = {}): Arcade =>
+  new Arcade({
+    drill,
+    seed: o.seed ?? 7,
+    durationMs: o.durationMs ?? 60000,
+    degPerCount: 0.022,
+    arcade: { v: 1, win: o.win ?? 'score', slot: o.slot ?? 0, roster: o.roster ?? 2 },
+  });
+
+const atk = (kind: AttackKind, level: Level, sentMs: number, seq = 1, from = 1): Incoming => ({ from, seq, kind, level, sentMs });
+const K = (kind: AttackKind): number => ATTACK_KINDS.indexOf(kind);
+
+/** The spec's charge for the hit that makes the combo `c`: 1 + bonus (0 below 5, 1 at 5–9, 2 at 10–19, 3 at 20+). */
+const charge = (c: number): number => 1 + (c >= 20 ? 3 : c >= 10 ? 2 : c >= 5 ? 1 : 0);
+
+/** The first gold target id of a clicking drill. */
+function goldId(seed: number, drill: ClickDrill): number {
+  let id = 1;
+  while (!goldTarget(seed, drill, id)) id++;
+  return id;
+}
+
+/** A gridshot layer whose first gold hit, made after `setup`, rolled `p`. `setup` must not fill the meter. */
+function withPowerUp(p: PowerUp, setup: (a: Arcade) => void = () => {}): { a: Arcade; seed: number } {
+  for (let seed = 1; seed < 1000; seed++) {
+    const a = make('gridshot', { seed });
+    setup(a);
+    a.hit(goldId(seed, 'gridshot'));
+    if (a.lastPowerUp === p) return { a, seed };
+  }
+  throw new Error(`no seed rolls ${p}`);
+}
+
+describe('Arcade', () => {
+  it('combo counts hits and a miss breaks it but keeps the charge', () => {
+    const a = make('gridshot');
+    for (let i = 0; i < 6; i++) a.hit(null);
+    expect(a.combo).toBe(6);
+    expect(a.meter).toBe(1 + 1 + 1 + 1 + 2 + 2);
+    a.miss();
+    expect(a.combo).toBe(0);
+    expect(a.meter).toBe(8);
+    expect(a.bestCombo).toBe(6);
+    for (let i = 0; i < 3; i++) a.hit(null);
+    expect(a.combo).toBe(3);
+    expect(a.meter).toBe(11);
+    expect(a.bestCombo).toBe(6);
+  });
+
+  it('a full meter sends to the current target with overflow carried', () => {
+    const a = make('gridshot', { slot: 2, roster: 3 });
+    expect(a.threshold).toBe(36);
+    a.begin(1234.75);
+    let total = 0;
+    for (let c = 1; total + charge(c) < 36; c++) {
+      a.hit(null);
+      total += charge(c);
+    }
+    expect(a.sends).toHaveLength(0);
+    a.hit(null);
+    total += charge(a.combo);
+    expect(a.sends).toHaveLength(1);
+    expect(a.meter).toBe(total - 36);
+    const s = a.sends[0];
+    expect(s.to).toBe((2 + 1) % 3);
+    expect(s.sentMs).toBe(Math.floor(1234.75));
+    expect(s.seq).toBe(1);
+    expect(attacksFor('gridshot')).toContain(s.kind);
+    expect(a.counts.sends).toBe(1);
+  });
+
+  it("the attack kind is the personal stream's draw", () => {
+    const kinds = (slot: number): AttackKind[] => {
+      const a = make('flicks', { slot, roster: 4 });
+      while (a.sends.length < 20) a.hit(null);
+      return a.sends.map((s) => s.kind);
+    };
+    expect(kinds(1)).toEqual(kinds(1));
+    expect(kinds(2)).not.toEqual(kinds(1));
+    // One draw per kind pick from mulberry32(personalSeed(seed, slot)), nothing else in between.
+    const r = mulberry32(personalSeed(7, 1));
+    const list = attacksFor('flicks');
+    expect(kinds(1)).toEqual(Array.from({ length: 20 }, () => list[Math.floor(r() * list.length)]));
+  });
+
+  it('level = combo tier plus banked comeback, capped at 4', () => {
+    /** The send made by the flicks hit (threshold 15) that brings the combo to `c`, with `bank` attacks landed just before it. */
+    const sendAt = (c: number, bank = 0): { send: Send; a: Arcade } => {
+      const a = make('flicks');
+      let s = 0;
+      for (let i = 1; i <= c; i++) s += charge(i);
+      // Pre-charge with hit, miss pairs (1 each) so the meter crosses exactly on the c-th hit of the streak.
+      for (let i = 0; i < (15 - (s % 15)) % 15; i++) {
+        a.hit(null);
+        a.miss();
+      }
+      for (let i = 1; i < c; i++) a.hit(null);
+      for (let i = 0; i < bank; i++) a.incoming(atk('fog', 1, 0, i + 1));
+      a.begin(3000);
+      expect(a.bank).toBe(bank);
+      const before = a.sends.length;
+      a.hit(null);
+      expect(a.combo).toBe(c);
+      expect(a.sends).toHaveLength(before + 1);
+      return { send: a.sends[before], a };
+    };
+    expect(sendAt(9).send.level).toBe(1);
+    expect(sendAt(10).send.level).toBe(2);
+    expect(sendAt(25).send.level).toBe(3);
+    expect(sendAt(31).send.level).toBe(4);
+    const banked = sendAt(25, 2);
+    expect(banked.send.level).toBe(4);
+    expect(banked.a.bank).toBe(0);
+    expect(sendAt(9, 2).send.level).toBe(3);
+
+    const capped = make('flicks');
+    for (let i = 0; i < 3; i++) capped.incoming(atk('fog', 1, 0, i + 1));
+    capped.begin(3000);
+    expect(capped.counts.lands).toBe(3);
+    expect(capped.bank).toBe(2);
+  });
+
+  it('an incoming attack waits in the queue and lands TELEGRAPH_MS after sentMs, or on arrival if later', () => {
+    const a = make('gridshot');
+    a.begin(1000);
+    a.incoming(atk('tiny', 1, 500));
+    expect(a.queue).toHaveLength(1);
+    expect(a.queue[0].landAt).toBe(3500);
+    a.begin(3499);
+    expect(a.queue).toHaveLength(1);
+    expect(a.counts.lands).toBe(0);
+    expect(a.activeUntil[K('tiny')]).toBe(0);
+    a.begin(3500);
+    expect(a.queue).toHaveLength(0);
+    expect(a.counts.lands).toBe(1);
+    expect(a.activeUntil[K('tiny')]).toBe(3500 + 3000);
+
+    // Arriving after its telegraph: lands on arrival.
+    a.begin(10000);
+    a.incoming(atk('fog', 2, 2000, 2));
+    expect(a.queue[0].landAt).toBe(10000);
+    a.begin(10002);
+    expect(a.counts.lands).toBe(2);
+    expect(a.activeUntil[K('fog')]).toBe(10000 + 4000);
+
+    // Several due at once land in landAt order, not arrival order: the third active wins, the fourth is shrugged.
+    const b = make('gridshot');
+    b.incoming(atk('tiny', 4, 0, 1));
+    b.incoming(atk('mirror', 4, 0, 2));
+    b.begin(3000);
+    b.begin(4000);
+    b.incoming(atk('fog', 1, 2000, 3)); // arrives first, lands at 5000
+    b.incoming(atk('blackout', 1, 1500, 4)); // arrives second, lands at 4500
+    b.begin(6000);
+    expect(b.activeUntil[K('blackout')]).toBe(4500 + 2250);
+    expect(b.activeUntil[K('fog')]).toBe(0);
+    expect(b.counts.shrugs).toBe(1);
+
+    // Ties land in arrival order.
+    const c = make('gridshot');
+    c.incoming(atk('tiny', 4, 0, 1));
+    c.incoming(atk('rush', 4, 0, 2));
+    c.begin(3000);
+    c.incoming(atk('fog', 1, 2000, 3));
+    c.incoming(atk('blackout', 1, 2000, 4));
+    c.begin(5000);
+    expect(c.activeUntil[K('fog')]).toBe(5000 + 3000);
+    expect(c.activeUntil[K('blackout')]).toBe(0);
+    expect(c.counts.shrugs).toBe(1);
+  });
+
+  it('a full meter with anything queued blocks the oldest instead of sending', () => {
+    const a = make('flicks');
+    a.incoming(atk('drift', 1, 0, 1));
+    a.begin(3000);
+    expect(a.bank).toBe(1);
+    a.incoming(atk('tiny', 1, 3000, 2));
+    a.incoming(atk('fog', 2, 3000, 3));
+    expect(a.queue).toHaveLength(2);
+    let total = 0;
+    for (let c = 1; total + charge(c) < 15; c++) {
+      a.hit(null);
+      total += charge(c);
+    }
+    a.hit(null);
+    total += charge(a.combo);
+    expect(a.counts.blocks).toBe(1);
+    expect(a.sends).toHaveLength(0);
+    expect(a.queue).toHaveLength(1);
+    expect(a.queue[0].kind).toBe('fog');
+    expect(a.meter).toBe(total - 15);
+    expect(a.bank).toBe(1); // only a send empties the bank
+  });
+
+  it('landing opens the window for its level; the same kind extends to the later end', () => {
+    const a = make('gridshot');
+    a.begin(2000);
+    a.incoming(atk('tiny', 2, 2000));
+    a.begin(5000);
+    expect(a.activeUntil[K('tiny')]).toBe(9000);
+    a.incoming(atk('tiny', 1, 2500, 2)); // lands at 5500, would end at 8500
+    a.begin(5500);
+    expect(a.activeUntil[K('tiny')]).toBe(9000);
+    a.incoming(atk('tiny', 4, 3000, 3)); // lands at 6000, ends at 12000
+    a.begin(6000);
+    expect(a.activeUntil[K('tiny')]).toBe(12000);
+
+    for (const [level, ms] of [[1, 3000], [2, 4000], [3, 5000], [4, 6000]] as const) {
+      for (const [kind, scale] of [['drift', 1], ['mirror', 0.5], ['blackout', 0.75]] as const) {
+        const b = make('gridshot');
+        b.incoming(atk(kind, level, 0));
+        b.begin(3000);
+        expect(b.activeUntil[K(kind)]).toBe(3000 + ms * scale);
+      }
+    }
+
+    const m = make('gridshot');
+    m.incoming(atk('mirror', 1, 0));
+    m.begin(3000);
+    expect(m.activeUntil[K('mirror')]).toBe(3000 + 1500);
+    expect(m.mirrored()).toBe(true);
+    m.begin(4499);
+    expect(m.mirrored()).toBe(true);
+    m.begin(4500);
+    expect(m.mirrored()).toBe(false);
+    expect(m.activeUntil[K('mirror')]).toBe(0);
+  });
+
+  it('the fourth distinct active attack is shrugged; the seventh queued is shrugged on arrival; extending an active kind is not', () => {
+    const a = make('gridshot');
+    a.incoming(atk('tiny', 4, 0, 1));
+    a.incoming(atk('mirror', 4, 0, 2));
+    a.incoming(atk('fog', 4, 0, 3));
+    a.begin(3000);
+    expect(a.counts.lands).toBe(3);
+    a.incoming(atk('drift', 1, 0, 4));
+    a.begin(3002);
+    expect(a.counts.shrugs).toBe(1);
+    expect(a.counts.lands).toBe(3);
+    expect(a.activeUntil[K('drift')]).toBe(0);
+    a.incoming(atk('tiny', 1, 0, 5));
+    a.begin(3004);
+    expect(a.counts.shrugs).toBe(1);
+    expect(a.counts.lands).toBe(4);
+
+    for (let i = 0; i < 6; i++) a.incoming(atk('rush', 1, 3004, 10 + i));
+    expect(a.queue).toHaveLength(6);
+    expect(a.counts.shrugs).toBe(1);
+    a.incoming(atk('rush', 1, 3004, 16));
+    expect(a.queue).toHaveLength(6);
+    expect(a.counts.shrugs).toBe(2);
+  });
+
+  it('shield absorbs the next landing; cleanse empties active and queued; double sends twice with consecutive seqs; focus keeps the combo through misses for FOCUS_MS', () => {
+    // Shield: a shrug does not use it up; the next real landing (extending an active kind) does.
+    const { a: s } = withPowerUp('shield', (a) => {
+      a.incoming(atk('tiny', 4, 0, 1));
+      a.incoming(atk('mirror', 4, 0, 2));
+      a.incoming(atk('fog', 4, 0, 3));
+      a.begin(3000);
+    });
+    expect(s.shield).toBe(true);
+    s.incoming(atk('drift', 1, 0, 4));
+    s.begin(3002);
+    expect(s.counts.shrugs).toBe(1);
+    expect(s.shield).toBe(true);
+    s.incoming(atk('tiny', 1, 0, 5));
+    s.begin(3004);
+    expect(s.counts.absorbs).toBe(1);
+    expect(s.counts.lands).toBe(3);
+    expect(s.shield).toBe(false);
+    s.incoming(atk('tiny', 4, 0, 6));
+    s.begin(3006);
+    expect(s.counts.lands).toBe(4);
+    expect(s.activeUntil[K('tiny')]).toBe(3004 + 6000); // landed on arrival at 3004
+
+    // Cleanse.
+    const { a: c } = withPowerUp('cleanse', (a) => {
+      a.incoming(atk('tiny', 2, 0, 1));
+      a.incoming(atk('mirror', 2, 0, 2));
+      a.begin(3000);
+      a.incoming(atk('fog', 1, 3000, 3));
+      expect(a.queue).toHaveLength(1);
+      expect(a.mirrored()).toBe(true);
+    });
+    expect(c.queue).toHaveLength(0);
+    expect(Array.from(c.activeUntil)).toEqual([0, 0, 0, 0, 0, 0, 0]);
+    expect(c.mirrored()).toBe(false);
+
+    // Double: an identical copy with the next seq, drawing nothing from the personal stream.
+    const { a: d, seed } = withPowerUp('double');
+    expect(d.doubleNext).toBe(true);
+    d.begin(2500.5);
+    while (d.sends.length === 0) d.hit(null);
+    expect(d.sends).toHaveLength(2);
+    expect(d.sends[0].seq).toBe(1);
+    expect(d.sends[1]).toEqual({ ...d.sends[0], seq: 2 });
+    expect(d.doubleNext).toBe(false);
+    expect(d.counts.sends).toBe(2);
+    while (d.sends.length === 2) d.hit(null);
+    expect(d.sends).toHaveLength(3);
+    expect(d.sends[2].seq).toBe(3);
+    const r = mulberry32(personalSeed(seed, 0));
+    r(); // the power-up roll
+    const list = attacksFor('gridshot');
+    expect(d.sends[0].kind).toBe(list[Math.floor(r() * list.length)]);
+    expect(d.sends[2].kind).toBe(list[Math.floor(r() * list.length)]);
+
+    // Focus.
+    const { a: f } = withPowerUp('focus', (a) => a.begin(1000));
+    expect(f.focusUntil).toBe(1000 + 6000);
+    for (let i = 0; i < 11; i++) f.hit(null);
+    expect(f.combo).toBe(12);
+    f.begin(6999);
+    f.miss();
+    f.miss();
+    expect(f.combo).toBe(12);
+    expect(f.counts.breaks).toBe(0);
+    f.begin(7000);
+    f.miss();
+    expect(f.combo).toBe(0);
+    expect(f.counts.breaks).toBe(1);
+  });
+
+  it('a gold hit rolls a power-up from the personal stream with calm weights, or pressure weights after two lands in ten seconds', () => {
+    const N = 2000;
+    /** N gold hits at time `at`, after `lands` attacks landed at 3000. */
+    const rolls = (drill: ClickDrill, win: ArcadeWin, lands: number, at: number): { n: Record<PowerUp, number>; a: Arcade } => {
+      const seed = 11;
+      const a = make(drill, { seed, win });
+      for (let i = 0; i < lands; i++) a.incoming(atk(ATTACK_KINDS[i], 1, 0, i + 1));
+      a.begin(3000);
+      expect(a.counts.lands).toBe(lands);
+      a.begin(at);
+      const id = goldId(seed, drill);
+      const n: Record<PowerUp, number> = { shield: 0, cleanse: 0, double: 0, focus: 0, big: 0, heal: 0 };
+      for (let i = 0; i < N; i++) {
+        a.hit(id);
+        n[a.lastPowerUp as PowerUp]++;
+      }
+      return { n, a };
+    };
+    const near = (n: Record<PowerUp, number>, w: Record<PowerUp, number>): void => {
+      let total = 0;
+      for (const p of POWER_UPS) total += w[p];
+      for (const p of POWER_UPS) expect(Math.abs(n[p] / N - w[p] / total), p).toBeLessThanOrEqual(0.03);
+    };
+
+    const calm = rolls('gridshot', 'score', 0, 3000);
+    near(calm.n, POWER_WEIGHTS.calm);
+    expect(calm.n.heal).toBe(0);
+    // A gold hit still counts as a hit.
+    expect(calm.a.combo).toBe(N);
+    expect(calm.a.counts.golds).toBe(N);
+
+    near(rolls('gridshot', 'knockout', 2, 3000).n, POWER_WEIGHTS.pressure);
+    // Score race never rolls heal, even under pressure; clusters never rolls big.
+    const scorePressure = rolls('gridshot', 'score', 2, 3000).n;
+    near(scorePressure, { ...POWER_WEIGHTS.pressure, heal: 0 });
+    expect(scorePressure.heal).toBe(0);
+    const clusters = rolls('clusters', 'score', 0, 3000).n;
+    near(clusters, { ...POWER_WEIGHTS.calm, big: 0 });
+    expect(clusters.big).toBe(0);
+
+    // Heal only rolls under pressure: two lands within the last 10 s, not one, not 10 s ago.
+    expect(rolls('gridshot', 'knockout', 2, 12999).n.heal).toBeGreaterThan(0);
+    expect(rolls('gridshot', 'knockout', 2, 13000).n.heal).toBe(0);
+    expect(rolls('gridshot', 'knockout', 1, 3000).n.heal).toBe(0);
+  });
+
+  it('spawnRule reflects active attacks and big', () => {
+    const land = (a: Arcade, kind: AttackKind, seq = 1): void => {
+      a.incoming(atk(kind, 4, 0, seq));
+      a.begin(3000);
+    };
+
+    const none = make('gridshot');
+    expect(none.spawnRule()).toEqual({ sizeMul: 1, shrinkTo: null, lifetimeMs: null, moveDegPerSec: null });
+    expect(none.spawnRule()).toBe(none.spawnRule());
+
+    const tiny = make('gridshot');
+    land(tiny, 'tiny');
+    expect(tiny.spawnRule()).toEqual({ sizeMul: 0.6, shrinkTo: null, lifetimeMs: null, moveDegPerSec: null });
+    expect(tiny.liveSizeMul()).toBe(0.6);
+
+    const { a: big } = withPowerUp('big', (a) => land(a, 'tiny'));
+    expect(big.bigUntil).toBe(3000 + 5000);
+    expect(big.spawnRule().sizeMul).toBe(0.6 * 1.35);
+    expect(big.liveSizeMul()).toBe(0.6 * 1.35);
+    big.begin(8000);
+    expect(big.spawnRule().sizeMul).toBe(0.6);
+
+    const shrink = make('gridshot');
+    land(shrink, 'shrink');
+    expect(shrink.spawnRule()).toEqual({ sizeMul: 1, shrinkTo: 0.4, lifetimeMs: 1500, moveDegPerSec: null });
+    land(shrink, 'rush', 2);
+    expect(shrink.spawnRule()).toEqual({ sizeMul: 1, shrinkTo: 0.4, lifetimeMs: 1200, moveDegPerSec: null });
+
+    const rush = make('gridshot');
+    land(rush, 'rush');
+    expect(rush.spawnRule()).toEqual({ sizeMul: 1, shrinkTo: null, lifetimeMs: 1200, moveDegPerSec: null });
+
+    const drift = make('gridshot');
+    land(drift, 'drift');
+    expect(drift.spawnRule()).toEqual({ sizeMul: 1, shrinkTo: null, lifetimeMs: null, moveDegPerSec: 12 });
+    drift.begin(9000);
+    expect(drift.spawnRule()).toEqual({ sizeMul: 1, shrinkTo: null, lifetimeMs: null, moveDegPerSec: null });
+
+    // Tracking and clusters scale live targets instead.
+    for (const drill of ['tracking', 'clusters'] as const) {
+      const a = make(drill);
+      land(a, 'tiny');
+      expect(a.spawnRule()).toEqual({ sizeMul: 1, shrinkTo: null, lifetimeMs: null, moveDegPerSec: null });
+      expect(a.liveSizeMul()).toBe(0.6);
+    }
+  });
+
+  it('tracking: 250 ms on target is one combo step; 400 ms off breaks it; a gold window collects after 600 ms on target', () => {
+    const a = make('tracking', { durationMs: 60000 });
+    let T = 0;
+    const ticks = (on: boolean, ms: number): void => {
+      for (let i = 0; i < ms / 2; i++) {
+        T += 2;
+        a.begin(T);
+        a.tickEnd(on);
+      }
+    };
+    ticks(true, 248);
+    expect(a.combo).toBe(0);
+    ticks(true, 2);
+    expect(a.combo).toBe(1);
+    expect(a.meter).toBe(1);
+    // On-target time accumulates across short gaps.
+    ticks(true, 150);
+    ticks(false, 300);
+    ticks(true, 98);
+    expect(a.combo).toBe(1);
+    ticks(true, 2);
+    expect(a.combo).toBe(2);
+    // 400 ms off in a row breaks the combo and resets the accumulator.
+    ticks(true, 200);
+    ticks(false, 398);
+    expect(a.combo).toBe(2);
+    ticks(false, 2);
+    expect(a.combo).toBe(0);
+    ticks(false, 1000);
+    ticks(true, 248);
+    expect(a.combo).toBe(0);
+    ticks(true, 2);
+    expect(a.combo).toBe(1);
+
+    // The first gold window: isGold ignores the id, and 600 ms on target inside it collects it.
+    const w = trackingGoldWindows(7, 60000);
+    while (T + 2 < w[0]) ticks(false, 2);
+    expect(a.isGold(1)).toBe(false);
+    ticks(true, 300);
+    expect(a.isGold(1)).toBe(true);
+    expect(a.isGold(99)).toBe(true);
+    ticks(false, 100);
+    ticks(true, 298);
+    expect(a.counts.golds).toBe(0);
+    expect(a.lastPowerUp).toBeNull();
+    expect(a.isGold(1)).toBe(true);
+    ticks(true, 2);
+    expect(a.counts.golds).toBe(1);
+    expect(a.lastPowerUp).not.toBeNull();
+    expect(a.isGold(1)).toBe(false);
+    ticks(true, 1000);
+    expect(a.counts.golds).toBe(1);
+  });
+
+  it('setTarget() changes the slot; an own slot or one out of range is ignored', () => {
+    const a = make('flicks', { slot: 1, roster: 4 });
+    expect(a.target).toBe(2);
+    a.setTarget(3);
+    expect(a.target).toBe(3);
+    for (const bad of [1, 4, -1, 1.5, NaN]) a.setTarget(bad);
+    expect(a.target).toBe(3);
+    a.setTarget(0);
+    expect(a.target).toBe(0);
+    while (a.sends.length === 0) a.hit(null);
+    expect(a.sends[0].to).toBe(0);
+  });
+
+  it('counts.breaks counts a combo of 10+ breaking; counts.tierUps counts crossing 5, 10, 20, 30', () => {
+    const a = make('gridshot');
+    for (let i = 0; i < 4; i++) a.hit(null);
+    expect(a.tier).toBe(0);
+    a.hit(null);
+    expect(a.tier).toBe(1);
+    expect(a.counts.tierUps).toBe(1);
+    for (let i = 0; i < 4; i++) a.hit(null);
+    a.miss(); // combo 9
+    expect(a.counts.breaks).toBe(0);
+    expect(a.tier).toBe(0);
+    for (let i = 0; i < 10; i++) a.hit(null);
+    expect(a.tier).toBe(2);
+    expect(a.counts.tierUps).toBe(3);
+    a.miss(); // combo 10
+    expect(a.counts.breaks).toBe(1);
+    for (let i = 0; i < 30; i++) a.hit(null);
+    expect(a.tier).toBe(4);
+    expect(a.counts.tierUps).toBe(7);
+    for (let i = 0; i < 10; i++) a.hit(null);
+    expect(a.counts.tierUps).toBe(7);
+    a.miss();
+    expect(a.counts.breaks).toBe(2);
+    a.miss();
+    expect(a.counts.breaks).toBe(2);
+
+    // A tracking break counts too.
+    const t = make('tracking');
+    let T = 0;
+    for (let i = 0; i < 1250; i++) {
+      T += 2;
+      t.begin(T);
+      t.tickEnd(true);
+    }
+    expect(t.combo).toBe(10);
+    for (let i = 0; i < 200; i++) {
+      T += 2;
+      t.begin(T);
+      t.tickEnd(false);
+    }
+    expect(t.combo).toBe(0);
+    expect(t.counts.breaks).toBe(1);
+  });
+});
