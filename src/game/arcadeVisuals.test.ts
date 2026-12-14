@@ -28,6 +28,13 @@ describe('arcadeVisuals', () => {
   it('is off before the clock starts', () => {
     expect(arcadeVisuals(fake({ [FOG]: 9e9 }), -1).fog).toBe(false);
   });
+  it('writes into the object it is given and returns it, so the per-frame watcher allocates nothing', () => {
+    const out = { fog: false, blackout: true };
+    expect(arcadeVisuals(fake({ [FOG]: 5000 }), 2000, out)).toBe(out);
+    expect(out).toEqual({ fog: true, blackout: false });
+    expect(arcadeVisuals(fake({}, { over: true }), 2000, out)).toBe(out);
+    expect(out).toEqual({ fog: false, blackout: false });
+  });
 });
 
 describe('visualsWatcher', () => {

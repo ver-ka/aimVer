@@ -17,11 +17,14 @@ export interface ArcadeVisuals {
 /**
  * The screen attacks active at run time `now`: an attack is on only while its `activeUntil` is above
  * `now` (a knockout leaves stale ends behind, so a nonzero end proves nothing), and none once the run is
- * over or stopped, or before the clock starts (`now` < 0).
+ * over or stopped, or before the clock starts (`now` < 0). Written into `out`, which is returned: the
+ * per-frame caller passes one it reuses, so nothing is allocated.
  */
-export function arcadeVisuals(state: Arcade, now: number): ArcadeVisuals {
-  if (state.over || state.stopped || now < 0) return { fog: false, blackout: false };
-  return { fog: state.activeUntil[FOG] > now, blackout: state.activeUntil[BLACKOUT] > now };
+export function arcadeVisuals(state: Arcade, now: number, out: ArcadeVisuals = { fog: false, blackout: false }): ArcadeVisuals {
+  const live = !state.over && !state.stopped && now >= 0;
+  out.fog = live && state.activeUntil[FOG] > now;
+  out.blackout = live && state.activeUntil[BLACKOUT] > now;
+  return out;
 }
 
 /**
@@ -31,6 +34,8 @@ export function arcadeVisuals(state: Arcade, now: number): ArcadeVisuals {
 export function visualsWatcher(on: { fog(active: boolean): void; blackout(active: boolean): void }): { see(state: Arcade, now: number): void; clear(): void } {
   let fog = false;
   let blackout = false;
+  /** `see`'s reading, reused every frame. */
+  const seen: ArcadeVisuals = { fog: false, blackout: false };
   const set = (f: boolean, b: boolean): void => {
     if (f !== fog) {
       fog = f;
@@ -43,8 +48,8 @@ export function visualsWatcher(on: { fog(active: boolean): void; blackout(active
   };
   return {
     see(state, now) {
-      const v = arcadeVisuals(state, now);
-      set(v.fog, v.blackout);
+      arcadeVisuals(state, now, seen);
+      set(seen.fog, seen.blackout);
     },
     clear() {
       set(false, false);
