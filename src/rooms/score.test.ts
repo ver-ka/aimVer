@@ -1,9 +1,13 @@
 import { describe, expect, it } from 'vitest';
-import { MATCH_CASES, PLACE_CASES, matchOver, matchWinners, placeRound, standingsOf } from './score';
+import { MATCH_CASES, PLACE_CASES, PLACE_STANDING_CASES, matchOver, matchWinners, placeRound, standingsOf } from './score';
 
 describe('room scoring', () => {
   it('PLACE_CASES on the TS rule', () => {
     for (const c of PLACE_CASES) expect(placeRound(c.rows, c.rosterSize), c.name).toEqual(c.want);
+  });
+
+  it('PLACE_STANDING_CASES on the TS rule: standing first, then score', () => {
+    for (const c of PLACE_STANDING_CASES) expect(placeRound(c.rows, c.rosterSize), c.name).toEqual(c.want);
   });
 
   it('MATCH_CASES on the TS rule', () => {

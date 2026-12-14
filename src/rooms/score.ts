@@ -9,21 +9,30 @@ export interface Placed { userId: string; status: RoomStatus; score: number; pla
 
 export interface Standing { userId: string; wins: number; points: number; best: number }
 
-type Row = { userId: string; status: RoomStatus; score: number };
+type Row = { userId: string; status: RoomStatus; score: number; standing?: number | null };
 type PlacedRow = Row & { place: number; points: number };
 
 const byId = (a: string, b: string): number => (a < b ? -1 : a > b ? 1 : 0);
 
+/** Whether `o` ranks above `r`: by standing (score when it has none), then by score. */
+const ahead = (o: Row, r: Row): boolean => {
+  const a = o.standing ?? o.score;
+  const b = r.standing ?? r.score;
+  return a > b || (a === b && o.score > r.score);
+};
+
 /**
- * `ok` rows by score descending, equal scores sharing a place (1, 1, 3); `void` and `dnf` share the
- * place after every `ok`. Points are `rosterSize − place` for `ok`, else 0. Ordered by place, then userId.
+ * `ok` rows by standing descending (a knockout round's; score for a row without one), then score
+ * descending, equal pairs sharing a place (1, 1, 3); `void` and `dnf` share the place after every
+ * `ok`. Points are `rosterSize − place` for `ok`, else 0. Ordered by place, then userId. The SQL is
+ * room_settle's `rank() over (order by coalesce(standing, score) desc, score desc)`.
  */
 export function placeRound(rows: readonly Row[], rosterSize: number): Placed[] {
   const ok = rows.filter((r) => r.status === 'ok');
   const last = ok.length + 1;
   return rows
     .map((r) => {
-      const place = r.status === 'ok' ? 1 + ok.filter((o) => o.score > r.score).length : last;
+      const place = r.status === 'ok' ? 1 + ok.filter((o) => ahead(o, r)).length : last;
       return { userId: r.userId, status: r.status, score: r.score, place, points: r.status === 'ok' ? rosterSize - place : 0 };
     })
     .sort((a, b) => a.place - b.place || byId(a.userId, b.userId));
@@ -93,6 +102,34 @@ export const PLACE_CASES: readonly { name: string; rows: readonly Row[]; rosterS
     rows: [bad('b', 'void'), bad('a', 'void'), bad('c', 'dnf')],
     rosterSize: 3,
     want: [placed('a', 'void', 0, 1, 0), placed('b', 'void', 0, 1, 0), placed('c', 'dnf', 0, 1, 0)],
+  },
+];
+
+const ko = (userId: string, score: number, standing: number | null): Row => ({ userId, status: 'ok', score, standing });
+
+/**
+ * Knockout rounds rank by standing (alive: STANDING_ALIVE plus health in hundredths; knocked out: the
+ * time of it), then score. Kept apart from PLACE_CASES, whose rows the classic tests store without a
+ * standing. supabase/tests/arcade.test.ts runs these on the SQL and the fake.
+ */
+export const PLACE_STANDING_CASES: readonly { name: string; rows: readonly Row[]; rosterSize: number; want: Placed[] }[] = [
+  {
+    name: 'alive above knocked out, a later knockout above an earlier one, whatever the scores',
+    rows: [ko('a', 900, 30000), ko('b', 200, 1_000_040), ko('c', 700, 45000), bad('d', 'dnf')],
+    rosterSize: 4,
+    want: [placed('b', 'ok', 200, 1, 3), placed('c', 'ok', 700, 2, 2), placed('a', 'ok', 900, 3, 1), placed('d', 'dnf', 0, 4, 0)],
+  },
+  {
+    name: 'equal standing: the score breaks it, equal scores share a place',
+    rows: [ko('a', 300, 1_000_050), ko('c', 500, 1_000_050), ko('b', 500, 1_000_050), ko('d', 999, 1_000_049)],
+    rosterSize: 4,
+    want: [placed('b', 'ok', 500, 1, 3), placed('c', 'ok', 500, 1, 3), placed('a', 'ok', 300, 3, 1), placed('d', 'ok', 999, 4, 0)],
+  },
+  {
+    name: 'mixed: a row without standing ranks by its score, and a tie with a standing goes to the score',
+    rows: [ko('a', 900, null), ko('b', 100, 1_000_000), ko('c', 500, 30000), ok('e', 30000), bad('d', 'void')],
+    rosterSize: 5,
+    want: [placed('b', 'ok', 100, 1, 4), placed('e', 'ok', 30000, 2, 3), placed('c', 'ok', 500, 3, 2), placed('a', 'ok', 900, 4, 1), placed('d', 'void', 0, 5, 0)],
   },
 ];
 
