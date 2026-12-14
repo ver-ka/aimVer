@@ -5,6 +5,7 @@ import {
   aimDir,
   anglesTo,
   angularRadiusDeg,
+  applyEvent,
   createClusters,
   createFlicks,
   createGridshot,
@@ -311,10 +312,7 @@ export function analyzeRun(log: RunLog): RunAnalysis {
   const factory: DrillFactory = (c, rng, params, mods, arcade) => observe(base(c, rng, params, mods, arcade), drill, raw, clicks, killTimes, streak);
 
   const run = new Run(cfg, factory);
-  for (let i = 0; i < log.n; i++) {
-    if (log.kind[i] === 0) run.move(log.t[i], log.dx[i], log.dy[i]);
-    else run.down(log.t[i]);
-  }
+  for (let i = 0; i < log.n; i++) applyEvent(run, log, i);
   run.advance(cfg.durationMs);
   const result = run.result();
 

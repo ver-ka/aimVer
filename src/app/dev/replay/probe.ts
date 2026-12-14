@@ -1,4 +1,4 @@
-import { Run, type RunConfig, type RunLog, type RunResult } from '../../../sim';
+import { replayRun, type RunConfig, type RunLog, type RunResult } from '../../../sim';
 import { analyzeRun, type RunAnalysis } from '../../../stats';
 import { timeOf } from '../../../sync/merge';
 
@@ -26,13 +26,7 @@ export function logOfPlain(p: PlainLog): RunLog {
 
 /** replay(log)'s loop, also giving the final aim. */
 export function replayAim(p: PlainLog): RunResult & { yaw: number; pitch: number } {
-  const log = logOfPlain(p);
-  const run = new Run(log.cfg);
-  for (let i = 0; i < log.n; i++) {
-    if (log.kind[i] === 0) run.move(log.t[i], log.dx[i], log.dy[i]);
-    else run.down(log.t[i]);
-  }
-  run.advance(log.cfg.durationMs);
+  const run = replayRun(logOfPlain(p));
   return { ...run.result(), yaw: run.aim.yaw, pitch: run.aim.pitch };
 }
 

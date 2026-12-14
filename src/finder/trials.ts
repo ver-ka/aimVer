@@ -34,10 +34,14 @@ export function blockTrials(log: BlockLog): ExtractedBlock {
   const endIdx = new Int32Array(cap);
   let pending = -1;
   for (let i = 0; i < log.n; i++) {
-    if (log.kind[i] === 0) {
+    // Kinds as src/sim/log.ts EV_MOVE (0) and EV_DOWN (1), not imported: that would bring the run in.
+    const kind = log.kind[i];
+    if (kind === 0) {
       b.move(log.t[i], log.dx[i], log.dy[i]);
       continue;
     }
+    // Only a click is one: a block log has no other kind, and a stray one is never taken for a click.
+    if (kind !== 1) continue;
     const wasOuter = b.outerShown;
     const before = tr.count;
     b.down(log.t[i]);

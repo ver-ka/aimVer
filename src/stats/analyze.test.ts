@@ -19,6 +19,7 @@ import {
   type RunConfig,
   type RunLog,
 } from '../sim';
+import { arcadeRun, arcadeRunCfg } from '../account/testing';
 import { analyzeRun, clickOffset, consistencyOf, type RunAnalysis } from './analyze';
 
 const MOD_SETS: [string, Partial<Modifiers>][] = [
@@ -173,6 +174,26 @@ describe('analyzeRun result equals replay', () => {
       if (a.endedAtMs < cfg.durationMs) early++;
     }
     expect(early).toBeGreaterThan(10);
+  });
+});
+
+describe('analyzeRun of an arcade log', () => {
+  const cases = [
+    ['gridshot', 'knockout'],
+    ['flicks', 'knockout'],
+    ['precision', 'knockout'],
+    ['tracking', 'knockout'],
+    ['gridshot', 'score'],
+    ['clusters', 'score'],
+  ] as const;
+  it.each(cases)("%s %s equals replay's result, including standing", (drill, win) => {
+    const { log, result } = arcadeRun(arcadeRunCfg(drill, 20000, 9, win, 1, 3), win === 'knockout' ? 15000 : null);
+    expect(log.kind.includes(3)).toBe(true);
+    const a = analyzeRun(log);
+    expect(a.result).toStrictEqual(replay(log));
+    expect(a.result).toStrictEqual(result);
+    if (win === 'knockout') expect(a.result.standing).toBeTypeOf('number');
+    else expect('standing' in a.result).toBe(false);
   });
 });
 

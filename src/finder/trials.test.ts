@@ -66,6 +66,32 @@ describe('per-trial extraction', () => {
     expect(ex.result.complete).toBe(true);
   });
 
+  it('takes only kind 1 as a click: a stray arcade kind is skipped, never a click', () => {
+    const cfg = blockConfig(21, K);
+    const { log } = playLogged(cfg, cfg.flicks, (i) => (i % 3 === 0 ? 3 : 0.1 * (i % 5)));
+    // After every move, an event of kind 2, 3 or 4 at its time: as a click, each would shoot mid-glide.
+    const evs: [t: number, kind: number, dx: number, dy: number][] = [];
+    for (let i = 0; i < log.n; i++) {
+      evs.push([log.t[i], log.kind[i], log.dx[i], log.dy[i]]);
+      if (log.kind[i] === 0) evs.push([log.t[i], 2 + (i % 3), 0, 0]);
+    }
+    const stray = {
+      cfg,
+      n: evs.length,
+      t: Float64Array.from(evs, (e) => e[0]),
+      dx: Int32Array.from(evs, (e) => e[2]),
+      dy: Int32Array.from(evs, (e) => e[3]),
+      kind: Uint8Array.from(evs, (e) => e[1]),
+    };
+    const a = blockTrials(log);
+    const b = blockTrials(stray);
+    expect(b.trials.count).toBe(a.trials.count);
+    for (const key of ['spawnT', 'clickT', 'mtMs', 'distanceDeg', 'errDeg', 'hit'] as const) {
+      expect(Array.from(b.trials[key].subarray(0, b.trials.count))).toEqual(Array.from(a.trials[key].subarray(0, a.trials.count)));
+    }
+    expect(b.result).toEqual(a.result);
+  });
+
   it('replays the returns too: one per flick, from the flick click to the next click', () => {
     const cfg = blockConfig(21, K);
     const { block, log } = playLogged(cfg, cfg.flicks, (i) => (i % 3 === 0 ? 3 : 0.1 * (i % 5)), (i) => (i % 4 === 0 ? 2 : 0.1 * (i % 3)));

@@ -1,7 +1,7 @@
 import { describe, expect, it } from 'vitest';
 import { analyzeRun } from '../stats';
 import { degPerCount } from '../sens';
-import { mulberry32, replay, resolveParams, resolveVariant, Run, type DrillId, type RunConfig, type RunLog, type RunResult } from '../sim';
+import { mulberry32, packIncoming, replay, resolveParams, resolveVariant, Run, type ArcadeConfig, type DrillId, type Incoming, type RunConfig, type RunLog, type RunResult } from '../sim';
 import { dailyConfig, type DailyToday } from '../daily/def';
 import { K, countsTo, logOf, type Ev } from '../../e2e/scripts';
 import { BOARDS } from './boards';
@@ -10,7 +10,7 @@ import { parseRunSummary } from './summary';
 import { badShape, ineligible, roomTiming, verifyDailyRun, verifyRoomRun, verifyRun, type RoomRoundCheck, type VerifyFailure } from './verify';
 import { TICKET_EARLY_MS } from './ticket';
 import { resolveRoomSettings, roundRunConfig, type RoundConfig } from '../rooms/settings';
-import { humanRun, humanRuns, perfectRun, runCfg, summaryFor, underTop } from './testing';
+import { arcadeRun, arcadeRunCfg, humanRun, humanRuns, perfectRun, runCfg, summaryFor, underTop } from './testing';
 
 /** A log of `times` under cfg: moves of no counts, or clicks where `click(i)`. */
 function logAt(cfg: RunConfig, times: ArrayLike<number>, click: (i: number) => boolean = () => false): RunLog {
@@ -292,9 +292,9 @@ describe('badShape', { timeout: 30000 }, () => {
     expect(badShape(logAt({ ...cfg60, variant: { mirror: true } }, [1]))).toBeNull();
   });
 
-  it('kind: other than 0 or 1, or a click that moves', () => {
+  it('kind: other than 0 to 4, or a click that moves', () => {
     const log = logAt(cfg60, [1, 2, 3]);
-    log.kind[2] = 2;
+    log.kind[2] = 5;
     expect(badShape(log)).toBe('kind');
     const click = logAt(cfg60, [1, 2, 3], (i) => i === 1);
     expect(badShape(click)).toBeNull();
@@ -361,6 +361,148 @@ describe('badShape', { timeout: 30000 }, () => {
     const log = { ...run.log, t: run.log.t.slice() };
     log.t[5] = log.t[4] - 1;
     expect(failure(verifyRun(summaryFor(run), log))).toEqual({ kind: 'shape', why: 'times' });
+  });
+});
+
+describe('badShape: arcade', { timeout: 30000 }, () => {
+  type RawEv = [t: number, kind: number, dx: number, dy: number];
+  const KO: ArcadeConfig = { v: 1, win: 'knockout', slot: 0, roster: 3 };
+  const cfgOf = (arcade: ArcadeConfig = KO): RunConfig => ({ ...runCfg('gridshot', 60000, 1), arcade });
+  /** A log of raw events under `cfg`. */
+  const raw = (cfg: RunConfig, evs: readonly RawEv[]): RunLog => ({
+    cfg,
+    n: evs.length,
+    t: Float64Array.from(evs, (e) => e[0]),
+    dx: Int32Array.from(evs, (e) => e[2]),
+    dy: Int32Array.from(evs, (e) => e[3]),
+    kind: Uint8Array.from(evs, (e) => e[1]),
+  });
+  const inc = (t: number, a: Partial<Incoming> = {}): RawEv => [t, 3, ...packIncoming({ from: 1, seq: 1, kind: 'tiny', level: 1, sentMs: 0, ...a })];
+  const target = (t: number, slot: number): RawEv => [t, 2, slot, 0];
+  const stop = (t: number): RawEv => [t, 4, 0, 0];
+  const move = (t: number): RawEv => [t, 0, 5, -5];
+  const down = (t: number): RawEv => [t, 1, 0, 0];
+
+  it('passes honest arcade logs, knockout and score race', () => {
+    const ko = arcadeRun(arcadeRunCfg('gridshot', 30000, 5, 'knockout'), 20000).log;
+    expect(ko.kind.includes(4)).toBe(true);
+    expect(badShape(ko)).toBeNull();
+    expect(badShape(arcadeRun(arcadeRunCfg('tracking', 30000, 5, 'score', 2, 4)).log)).toBeNull();
+    expect(badShape(raw(cfgOf(), [move(1), down(2), target(3, 1), inc(4), inc(5, { from: 2 }), target(6, 2), stop(7)]))).toBeNull();
+  });
+
+  it('a new kind without cfg.arcade', () => {
+    const plain = runCfg('gridshot', 60000, 1);
+    for (const ev of [target(1, 1), inc(1), stop(1)]) expect(badShape(raw(plain, [move(0), ev])), `kind ${ev[1]}`).toBe('arcade');
+    // Above 4 is no kind at all, arcade or not.
+    expect(badShape(raw(plain, [[1, 5, 0, 0]]))).toBe('kind');
+    expect(badShape(raw(cfgOf(), [[1, 5, 0, 0]]))).toBe('kind');
+  });
+
+  it('a target slot out of range or the player\'s own', () => {
+    expect(badShape(raw(cfgOf(), [target(1, 1), target(2, 2)]))).toBeNull();
+    expect(badShape(raw(cfgOf(), [target(1, 0)]))).toBe('arcade');
+    expect(badShape(raw(cfgOf(), [target(1, 3)]))).toBe('arcade');
+    expect(badShape(raw(cfgOf(), [target(1, -1)]))).toBe('arcade');
+    expect(badShape(raw(cfgOf({ ...KO, slot: 2 }), [target(1, 0), target(2, 1)]))).toBeNull();
+    expect(badShape(raw(cfgOf({ ...KO, slot: 2 }), [target(1, 2)]))).toBe('arcade');
+  });
+
+  it('incoming from the player\'s own slot, or one outside the roster', () => {
+    expect(badShape(raw(cfgOf(), [inc(1, { from: 1 }), inc(2, { from: 2 })]))).toBeNull();
+    expect(badShape(raw(cfgOf(), [inc(1, { from: 0 })]))).toBe('arcade');
+    expect(badShape(raw(cfgOf(), [inc(1, { from: 3 })]))).toBe('arcade');
+    expect(badShape(raw(cfgOf(), [inc(1, { from: 7 })]))).toBe('arcade');
+  });
+
+  it('a bad level, a bad attack kind or seq 0: an incoming that does not unpack', () => {
+    const [dx, dy] = packIncoming({ from: 1, seq: 1, kind: 'tiny', level: 1, sentMs: 0 });
+    expect(badShape(raw(cfgOf(), [[1, 3, dx, dy]]))).toBeNull();
+    expect(badShape(raw(cfgOf(), [[1, 3, 1 | (0 << 6), dy]]))).toBe('arcade');
+    expect(badShape(raw(cfgOf(), [[1, 3, 1 | (5 << 6), dy]]))).toBe('arcade');
+    expect(badShape(raw(cfgOf(), [[1, 3, 1 | (7 << 3) | (1 << 6), dy]]))).toBe('arcade');
+    expect(badShape(raw(cfgOf(), [[1, 3, dx, 0]]))).toBe('arcade');
+    expect(badShape(raw(cfgOf(), [[1, 3, -1, dy]]))).toBe('arcade');
+  });
+
+  it('sentMs not an integer in 0 to 2_000_000', () => {
+    const [dx] = packIncoming({ from: 1, seq: 1, kind: 'tiny', level: 1, sentMs: 0 });
+    expect(badShape(raw(cfgOf(), [inc(1, { sentMs: 2_000_000 })]))).toBeNull();
+    expect(badShape(raw(cfgOf(), [[1, 3, dx, 2_000_001 * 1024 + 1]]))).toBe('arcade');
+    expect(badShape(raw(cfgOf(), [[1, 3, dx, -1024 + 1]]))).toBe('arcade');
+  });
+
+  it('seq not strictly rising per sender', () => {
+    expect(badShape(raw(cfgOf(), [inc(1, { seq: 1 }), inc(2, { seq: 3 }), inc(3, { from: 2, seq: 1 }), inc(4, { seq: 4 })]))).toBeNull();
+    expect(badShape(raw(cfgOf(), [inc(1, { seq: 2 }), inc(2, { seq: 2 })]))).toBe('arcade');
+    expect(badShape(raw(cfgOf(), [inc(1, { seq: 3 }), inc(2, { from: 2, seq: 5 }), inc(3, { seq: 2 })]))).toBe('arcade');
+  });
+
+  it('more than (roster − 1) × 120 incoming', () => {
+    for (const roster of [2, 3, 8]) {
+      const cap = (roster - 1) * 120;
+      const many = (count: number): RawEv[] => Array.from({ length: count }, (_, i) => inc(i * 50, { from: 1 + (i % (roster - 1)), seq: 1 + Math.floor(i / (roster - 1)) }));
+      const cfg = cfgOf({ ...KO, roster });
+      expect(badShape(raw(cfg, many(cap))), `roster ${roster}`).toBeNull();
+      expect(badShape(raw(cfg, many(cap + 1))), `roster ${roster}`).toBe('arcade');
+    }
+  });
+
+  it('more than 2000 targets', () => {
+    const many = (count: number): RawEv[] => Array.from({ length: count }, (_, i) => target(i * 25, 1 + (i % 2)));
+    expect(badShape(raw(cfgOf(), many(2000)))).toBeNull();
+    expect(badShape(raw(cfgOf(), many(2001)))).toBe('arcade');
+  });
+
+  it('a stop in a score race, two stops, or a stop that is not the last event', () => {
+    expect(badShape(raw(cfgOf(), [move(1), stop(2)]))).toBeNull();
+    expect(badShape(raw(cfgOf({ ...KO, win: 'score' }), [move(1), stop(2)]))).toBe('arcade');
+    expect(badShape(raw(cfgOf(), [stop(1), stop(2)]))).toBe('arcade');
+    expect(badShape(raw(cfgOf(), [stop(1), move(2)]))).toBe('arcade');
+    expect(badShape(raw(cfgOf(), [stop(1), inc(2)]))).toBe('arcade');
+  });
+
+  it('non-zero dx or dy on a down or a stop, or dy on a target', () => {
+    expect(badShape(raw(cfgOf(), [[1, 1, 1, 0]]))).toBe('arcade');
+    expect(badShape(raw(cfgOf(), [[1, 1, 0, 1]]))).toBe('arcade');
+    expect(badShape(raw(cfgOf(), [[1, 4, 1, 0]]))).toBe('arcade');
+    expect(badShape(raw(cfgOf(), [[1, 4, 0, -1]]))).toBe('arcade');
+    expect(badShape(raw(cfgOf(), [[1, 2, 1, 1]]))).toBe('arcade');
+  });
+
+  it('modifiers or a variant beside arcade', () => {
+    expect(badShape(raw({ ...cfgOf(), modifiers: {} }, [move(1)]))).toBe('arcade');
+    expect(badShape(raw({ ...cfgOf(), modifiers: { suddenDeath: true } }, [move(1)]))).toBe('arcade');
+    expect(badShape(raw({ ...cfgOf(), variant: {} }, [move(1)]))).toBe('arcade');
+    expect(badShape(raw({ ...cfgOf(), variant: { mirror: true } }, [move(1)]))).toBe('arcade');
+  });
+
+  it('a malformed arcade config', () => {
+    const bad: unknown[] = [
+      null,
+      [],
+      1,
+      { ...KO, v: 2 },
+      { ...KO, win: 'race' },
+      { ...KO, roster: 1 },
+      { ...KO, roster: 9 },
+      { ...KO, roster: 2.5 },
+      { ...KO, slot: -1 },
+      { ...KO, slot: 3 },
+      { ...KO, slot: 0.5 },
+      { ...KO, slot: '0' },
+      { v: 1, win: 'knockout', slot: 0 },
+      { ...KO, extra: 1 },
+    ];
+    for (const arcade of bad) expect(badShape(raw({ ...runCfg('gridshot', 60000, 1), arcade } as RunConfig, [move(1)])), JSON.stringify(arcade)).toBe('arcade');
+    for (const arcade of [{ ...KO, roster: 2, slot: 1 }, { ...KO, roster: 8, slot: 7 }, { ...KO, win: 'score' as const }]) expect(badShape(raw(cfgOf(arcade), [move(1)]))).toBeNull();
+  });
+
+  it('checks arcade after kind and before times', () => {
+    expect(badShape(raw(cfgOf(), [target(2, 0), move(1)]))).toBe('arcade');
+    expect(badShape(raw(cfgOf(), [target(2, 0), [3, 9, 0, 0]]))).toBe('kind');
+    expect(badShape(raw({ ...cfgOf(), extra: 1 } as RunConfig, [target(2, 0)]))).toBe('cfg');
+    expect(badShape(raw(cfgOf(), [target(2, 1), move(1)]))).toBe('times');
   });
 });
 

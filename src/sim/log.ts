@@ -1,8 +1,56 @@
+import { ATTACK_KINDS, type Incoming, type Level } from './arcade/types';
 import { normCounts } from './math';
 import { Run } from './run';
 import type { RunConfig, RunResult } from './types';
 
-/** kind 0 = move, 1 = down. Arrays are trimmed to n. `C` is the recorded config: a run's, or another simulation's (the sens finder's blocks). */
+/** A move: dx, dy are its counts. */
+export const EV_MOVE = 0;
+/** A click: dx = dy = 0. */
+export const EV_DOWN = 1;
+/** Arcade, the current target changed: dx is the roster slot, dy = 0. */
+export const EV_TARGET = 2;
+/** Arcade, an attack arrived: dx, dy are packIncoming's. */
+export const EV_INCOMING = 3;
+/** Arcade, last standing: dx = dy = 0. */
+export const EV_STOP = 4;
+
+/** The most a packed seq may be: it takes dy's low 10 bits. */
+const SEQ_MAX = 1023;
+/** The most a packed sentMs may be (about 33 minutes): sentMs * 1024 + seq stays inside int32. */
+const SENT_MS_MAX = 2_000_000;
+
+const inRange = (v: number, min: number, max: number): boolean => Number.isInteger(v) && v >= min && v <= max;
+
+/**
+ * An incoming attack as a log event's dx and dy: dx = from | kind << 3 | level << 6 (the kind's index
+ * in ATTACK_KINDS), dy = sentMs * 1024 + seq. Both fit int32. Throws a RangeError for one it cannot
+ * carry exactly: from outside 0..7, an unknown kind, level outside 1..4, seq outside 1..1023, sentMs
+ * not an integer in 0..2_000_000.
+ */
+export function packIncoming(a: Incoming): [dx: number, dy: number] {
+  const kind = ATTACK_KINDS.indexOf(a.kind);
+  if (!inRange(a.from, 0, 7) || kind < 0 || !inRange(a.level, 1, 4) || !inRange(a.seq, 1, SEQ_MAX) || !inRange(a.sentMs, 0, SENT_MS_MAX)) {
+    throw new RangeError(`incoming not packable: ${JSON.stringify(a)}`);
+  }
+  return [a.from | (kind << 3) | (a.level << 6), a.sentMs * 1024 + a.seq];
+}
+
+/** packIncoming's inverse: the incoming that packs to exactly dx, dy, or null if none does. */
+export function unpackIncoming(dx: number, dy: number): Incoming | null {
+  // dx below 5 << 6 (level 4 at most) before any bit is read, so nothing wraps.
+  if (!Number.isInteger(dx) || !Number.isInteger(dy) || dx < 0 || dx >= 5 << 6 || dy < 0) return null;
+  const kind = (dx >> 3) & 7;
+  const level = dx >> 6;
+  const seq = dy % 1024;
+  const sentMs = (dy - seq) / 1024;
+  if (kind >= ATTACK_KINDS.length || level < 1 || seq === 0 || sentMs > SENT_MS_MAX) return null;
+  return { from: dx & 7, seq, kind: ATTACK_KINDS[kind], level: level as Level, sentMs };
+}
+
+/**
+ * kind is EV_MOVE, EV_DOWN or, on an arcade run, EV_TARGET, EV_INCOMING or EV_STOP. Arrays are
+ * trimmed to n. `C` is the recorded config: a run's, or another simulation's (the sens finder's blocks).
+ */
 export interface RunLog<C = RunConfig> {
   cfg: C;
   n: number;
@@ -105,11 +153,27 @@ export class LogWriter<C extends object = RunConfig> {
   }
 
   move(t: number, dx: number, dy: number): void {
-    this.push(t, normCounts(dx), normCounts(dy), 0);
+    this.push(t, normCounts(dx), normCounts(dy), EV_MOVE);
   }
 
   down(t: number): void {
-    this.push(t, 0, 0, 1);
+    this.push(t, 0, 0, EV_DOWN);
+  }
+
+  /** Arcade: sends go to roster slot `slot` from `t`. */
+  target(t: number, slot: number): void {
+    this.push(t, slot, 0, EV_TARGET);
+  }
+
+  /** Arcade: attack `a` arrived at `t`. Throws as packIncoming does for one the log cannot carry. */
+  incoming(t: number, a: Incoming): void {
+    const [dx, dy] = packIncoming(a);
+    this.push(t, dx, dy, EV_INCOMING);
+  }
+
+  /** Arcade: last standing at `t`. */
+  stop(t: number): void {
+    this.push(t, 0, 0, EV_STOP);
   }
 
   /** Copies the used part, then gives the arrays back to the pool. Later calls return the same log. Throws after `release()`: the arrays may be lent to another writer by then. */
@@ -170,12 +234,45 @@ export class LogWriter<C extends object = RunConfig> {
   }
 }
 
-export function replay(log: RunLog): RunResult {
-  const run = new Run(log.cfg);
-  for (let i = 0; i < log.n; i++) {
-    if (log.kind[i] === 0) run.move(log.t[i], log.dx[i], log.dy[i]);
-    else run.down(log.t[i]);
+/**
+ * Event `i` of `log` applied to `run`, as every replay loop applies it. An incoming that does not
+ * unpack does nothing (badShape refuses such a log before any replay). Throws for a kind that is no
+ * event. A plain run ignores the arcade kinds (Run's target, incoming and stop do nothing on one).
+ */
+export function applyEvent(run: Run, log: RunLog, i: number): void {
+  const t = log.t[i];
+  const kind = log.kind[i];
+  switch (kind) {
+    case EV_MOVE:
+      run.move(t, log.dx[i], log.dy[i]);
+      return;
+    case EV_DOWN:
+      run.down(t);
+      return;
+    case EV_TARGET:
+      run.target(t, log.dx[i]);
+      return;
+    case EV_INCOMING: {
+      const a = unpackIncoming(log.dx[i], log.dy[i]);
+      if (a !== null) run.incoming(t, a);
+      return;
+    }
+    case EV_STOP:
+      run.stop(t);
+      return;
+    default:
+      throw new Error(`log event ${i} has kind ${kind}, which is no event`);
   }
+}
+
+/** The run after every event of `log` and the end (advance to durationMs). */
+export function replayRun(log: RunLog): Run {
+  const run = new Run(log.cfg);
+  for (let i = 0; i < log.n; i++) applyEvent(run, log, i);
   run.advance(log.cfg.durationMs);
-  return run.result();
+  return run;
+}
+
+export function replay(log: RunLog): RunResult {
+  return replayRun(log).result();
 }

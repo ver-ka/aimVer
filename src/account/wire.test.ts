@@ -1,8 +1,9 @@
+import { createHash } from 'node:crypto';
 import { describe, expect, it } from 'vitest';
-import { CLUSTERS_CAP_MS, DRILL_IDS, LogWriter, replay, type DrillId, type RunConfig, type RunLog } from '../sim';
+import { CLUSTERS_CAP_MS, DRILL_IDS, LogWriter, mulberry32, packIncoming, replay, type DrillId, type Incoming, type RunConfig, type RunLog } from '../sim';
 import { gzip } from './gzip';
-import { humanRun, mouseNoise, perfectRun, runCfg } from './testing';
-import { LogFormatError, MAX_CFG_BYTES, MAX_EVENTS, MAX_LOG_BYTES, MAX_SUBMIT_BYTES, WIRE_MAGIC, decodeLog, encodeLog } from './wire';
+import { arcadeRun, arcadeRunCfg, humanRun, mouseNoise, perfectRun, runCfg } from './testing';
+import { LogFormatError, MAX_CFG_BYTES, MAX_EVENTS, MAX_LOG_BYTES, MAX_SUBMIT_BYTES, WIRE_MAGIC, WIRE_MAGIC_ARCADE, decodeLog, encodeLog } from './wire';
 
 type Ev = [t: number, kind: 0 | 1, dx?: number, dy?: number];
 
@@ -195,6 +196,187 @@ describe('wire format', () => {
       const bytes = new Uint8Array([...ascii(WIRE_MAGIC), 3, 0x7b, 0xff, 0x7d, 0]);
       expect(() => decodeLog(bytes)).toThrow(LogFormatError);
     });
+  });
+});
+
+/** Zig-zag, written here independently of the module under test. */
+const zz = (v: number): number => (v >= 0 ? v * 2 : -v * 2 - 1);
+
+/** A log of raw events: [t, kind, dx, dy]. */
+function rawLog(cfg: RunConfig, evs: readonly [t: number, kind: number, dx: number, dy: number][]): RunLog {
+  return {
+    cfg,
+    n: evs.length,
+    t: Float64Array.from(evs, (e) => e[0]),
+    dx: Int32Array.from(evs, (e) => e[2]),
+    dy: Int32Array.from(evs, (e) => e[3]),
+    kind: Uint8Array.from(evs, (e) => e[1]),
+  };
+}
+
+const magicOf = (bytes: Uint8Array): string => new TextDecoder().decode(bytes.subarray(0, 4));
+
+describe('AVL1 stays as it was', () => {
+  // SHA-256 of each log's encoding, taken from encodeLog before arcade logs existed.
+  const PINNED: [name: string, log: () => RunLog, sha: string][] = [
+    ['mouseNoise', () => mouseNoise(1000, 5000, 40), '54a75fb71c6879f0e56b87bb70ad1cfdfedf87936cebcff3eb8de26b9110ef1c'],
+    ['gridshot', () => humanRun(runCfg('gridshot', 15000, 11)).log, 'd276fa0c4fd560e7cca284c916ed9417f2ae9288e3d3816b79b3e57c4d8e8408'],
+    ['flicks', () => humanRun(runCfg('flicks', 15000, 11)).log, 'e4c2e25a16954eb1f898c00c03fb9fbfcfbe40389c440846c3f8d9c4be3074cd'],
+    ['precision', () => humanRun(runCfg('precision', 15000, 11)).log, '2b970a2d02a219b385231a77384a38d0ea611c741ad60dcb9826766fa0d088af'],
+    ['tracking', () => humanRun(runCfg('tracking', 15000, 11)).log, 'b4879f58cd970546a8c8fc135086409db6e77c25bc26fc06da81eb21b1926197'],
+    ['clusters', () => humanRun(runCfg('clusters', CLUSTERS_CAP_MS, 11)).log, '800ad5981b07b8300f0c64a590e4e5c2bdd2a3c6c36cf7e39004a646f6e8a112'],
+    ['perfectRun', () => perfectRun(runCfg('gridshot', 15000, 3), 123.4567).log, 'aeea390d5dd602e5d5bb8840d833e787f9950761dbe74932172caa24389fe431'],
+  ];
+
+  it.each(PINNED)('a plain log still encodes byte-identical AVL1: %s', (_name, log, sha) => {
+    const bytes = encodeLog(log());
+    expect(bytes).not.toBeNull();
+    expect(magicOf(bytes!)).toBe('AVL1');
+    expect(createHash('sha256').update(bytes!).digest('hex')).toBe(sha);
+  });
+
+  it('a plain log encodes to the AVL1 layout, byte for byte', () => {
+    const log = logOf([[0.5, 0, 300, -20], [1.25, 1], [9, 0, -1, 1]]);
+    const want = blob(JSON.stringify(CFG), [...varuint(3), ...varuint(500 * 2), ...varuint(zz(300)), ...varuint(zz(-20)), ...varuint(750 * 2 + 1), ...varuint(7750 * 2), ...varuint(zz(-1)), ...varuint(zz(1))]);
+    expect(encodeLog(log)).toEqual(want);
+  });
+
+  it('AVL1 bytes never decode a kind above 1', () => {
+    const cfg = JSON.stringify(CFG);
+    // Every head of one byte, with a move's dx and dy after it when it reads as a move.
+    for (let head = 0; head < 128; head++) {
+      const back = decodeLog(blob(cfg, [1, head, ...(head % 2 === 0 ? [0, 0] : [])]));
+      expect(back.kind[0], `head ${head}`).toBe(head % 2);
+    }
+    // Random events of one-byte varints (an arcade log's heads among them): whatever decodes holds kinds 0 and 1 alone.
+    const rand = mulberry32(17);
+    let decoded = 0;
+    for (let k = 0; k < 2000; k++) {
+      const rest = Array.from({ length: 1 + Math.floor(rand() * 12) }, () => Math.floor(rand() * 128));
+      try {
+        const back = decodeLog(blob(cfg, [1 + Math.floor(rand() * 4), ...rest]));
+        decoded++;
+        for (let i = 0; i < back.n; i++) expect(back.kind[i]).toBeLessThanOrEqual(1);
+      } catch (e) {
+        expect(e).toBeInstanceOf(LogFormatError);
+      }
+    }
+    expect(decoded).toBeGreaterThan(0);
+  });
+});
+
+describe('AVL2: arcade logs', () => {
+  const ARC = arcadeRunCfg('gridshot', 20000, 7, 'knockout');
+  const atk: Incoming = { from: 1, seq: 2, kind: 'rush', level: 2, sentMs: 1234 };
+
+  it('the arcade magic is AVL1 with its version byte changed', () => {
+    expect(WIRE_MAGIC_ARCADE).toBe('AVL2');
+  });
+
+  it('an arcade log round-trips through AVL2 with every event kind', () => {
+    const cases = [
+      ['gridshot', 'knockout'],
+      ['flicks', 'knockout'],
+      ['precision', 'knockout'],
+      ['tracking', 'knockout'],
+      ['clusters', 'score'],
+      ['gridshot', 'score'],
+    ] as const;
+    for (const [drill, win] of cases) {
+      const cfg = arcadeRunCfg(drill, drill === 'clusters' ? CLUSTERS_CAP_MS : 20000, 7, win, 1, 4);
+      const { log, result } = arcadeRun(cfg, win === 'knockout' ? 15000 : null);
+      const kinds = new Set(log.kind);
+      for (const k of win === 'knockout' ? [0, 1, 2, 3, 4] : [0, 1, 2, 3]) if (drill !== 'tracking' || k !== 1) expect(kinds.has(k), `${drill} ${win} kind ${k}`).toBe(true);
+      const bytes = encodeLog(log);
+      expect(bytes, `${drill} ${win}`).not.toBeNull();
+      expect(magicOf(bytes!)).toBe('AVL2');
+      const back = decodeLog(bytes!);
+      expectSameLog(back, log);
+      expect(replay(back)).toStrictEqual(result);
+      if (win === 'knockout') expect(result.standing).toBeTypeOf('number');
+    }
+  });
+
+  it('lays out AVL2 events as dtUs * 8 + kind, then dx and dy after a move or an incoming, dx after a target, nothing after a down or a stop', () => {
+    const [adx, ady] = packIncoming(atk);
+    const log = rawLog(ARC, [[0.5, 0, 300, -20], [1.25, 1, 0, 0], [2, 2, 2, 0], [3, 3, adx, ady], [9, 4, 0, 0]]);
+    const want = blob(
+      JSON.stringify(ARC),
+      [
+        ...varuint(5),
+        ...varuint(500 * 8 + 0), ...varuint(zz(300)), ...varuint(zz(-20)),
+        ...varuint(750 * 8 + 1),
+        ...varuint(750 * 8 + 2), ...varuint(zz(2)),
+        ...varuint(1000 * 8 + 3), ...varuint(zz(adx)), ...varuint(zz(ady)),
+        ...varuint(6000 * 8 + 4),
+      ],
+      'AVL2',
+    );
+    expect(encodeLog(log)).toEqual(want);
+    expectSameLog(decodeLog(want), log);
+  });
+
+  it('a config with arcade writes AVL2 even with moves and clicks alone', () => {
+    const log = logOf([[0.5, 0, 3, 4], [1, 1]], ARC);
+    const bytes = encodeLog(log)!;
+    expect(magicOf(bytes)).toBe('AVL2');
+    expectSameLog(decodeLog(bytes), log);
+  });
+
+  it('decodeLog refuses AVL2 bytes whose cfg has no arcade, and AVL1 bytes whose cfg has one', () => {
+    expect(decodeLog(blob(JSON.stringify(ARC), [0], 'AVL2')).n).toBe(0);
+    expect(decodeLog(blob(JSON.stringify(CFG), [0], 'AVL1')).n).toBe(0);
+    expect(() => decodeLog(blob(JSON.stringify(CFG), [0], 'AVL2'))).toThrow(LogFormatError);
+    expect(() => decodeLog(blob(JSON.stringify(ARC), [0], 'AVL1'))).toThrow(LogFormatError);
+    // arcade: null is no arcade config, and is still a key an AVL1 cfg may not have.
+    expect(() => decodeLog(blob(JSON.stringify({ ...CFG, arcade: null }), [0], 'AVL2'))).toThrow(LogFormatError);
+    expect(() => decodeLog(blob(JSON.stringify({ ...CFG, arcade: null }), [0], 'AVL1'))).toThrow(LogFormatError);
+    expect(() => decodeLog(blob(JSON.stringify({ ...CFG, arcade: [] }), [0], 'AVL2'))).toThrow(LogFormatError);
+    // A version byte that is neither.
+    expect(() => decodeLog(blob(JSON.stringify(ARC), [0], 'AVL3'))).toThrow(LogFormatError);
+    expect(() => decodeLog(blob(JSON.stringify(ARC), [0], 'AVL0'))).toThrow(LogFormatError);
+  });
+
+  it('decodeLog refuses an AVL2 kind above 4', () => {
+    const cfg = JSON.stringify(ARC);
+    for (const k of [0, 1, 4]) expect(decodeLog(blob(cfg, [1, 8 + k, ...(k === 0 ? [0, 0] : [])], 'AVL2')).kind[0]).toBe(k);
+    for (const k of [5, 6, 7]) expect(() => decodeLog(blob(cfg, [1, 8 + k], 'AVL2')), `kind ${k}`).toThrow(LogFormatError);
+  });
+
+  it('encodeLog refuses a kind without its format: 2 to 4 without arcade, 5 or more with it', () => {
+    for (const k of [2, 3, 4]) expect(encodeLog(rawLog(CFG, [[1, k, 0, 0]])), `kind ${k}`).toBeNull();
+    for (const k of [5, 7, 255]) expect(encodeLog(rawLog(ARC, [[1, k, 0, 0]])), `kind ${k}`).toBeNull();
+    for (const k of [0, 1, 2, 3, 4]) expect(encodeLog(rawLog(ARC, [[1, k, 0, 0]])), `kind ${k}`).not.toBeNull();
+  });
+
+  it('encodeLog refuses what would not round-trip: dx or dy on a down or a stop, dy on a target', () => {
+    for (const cfg of [CFG, ARC]) {
+      expect(encodeLog(rawLog(cfg, [[1, 1, 1, 0]]))).toBeNull();
+      expect(encodeLog(rawLog(cfg, [[1, 1, 0, -1]]))).toBeNull();
+    }
+    expect(encodeLog(rawLog(ARC, [[1, 4, 1, 0]]))).toBeNull();
+    expect(encodeLog(rawLog(ARC, [[1, 4, 0, 1]]))).toBeNull();
+    expect(encodeLog(rawLog(ARC, [[1, 2, 1, 1]]))).toBeNull();
+    expect(encodeLog(rawLog(ARC, [[1, 2, -3, 0]]))).not.toBeNull();
+  });
+
+  it('encodeLog refuses an arcade key that is no object', () => {
+    for (const arcade of [null, 1, 'score', []]) expect(encodeLog(rawLog({ ...CFG, arcade } as unknown as RunConfig, [[1, 1, 0, 0]])), JSON.stringify(arcade)).toBeNull();
+  });
+
+  it('refuses a gap of 2^32 µs or more in AVL2', () => {
+    expect(encodeLog(rawLog(ARC, [[(2 ** 32 - 1) / 1000, 1, 0, 0]]))).not.toBeNull();
+    expect(encodeLog(rawLog(ARC, [[2 ** 32 / 1000, 1, 0, 0]]))).toBeNull();
+  });
+
+  it('every proper prefix of an AVL2 blob, and one trailing byte, throw LogFormatError', () => {
+    const [adx, ady] = packIncoming(atk);
+    const small = encodeLog(rawLog(ARC, [[0.5, 0, 300, -20], [1.25, 1, 0, 0], [2, 2, 2, 0], [3, 3, adx, ady], [9, 4, 0, 0]]))!;
+    expect(decodeLog(small).n).toBe(5);
+    for (let len = 0; len < small.length; len++) expect(() => decodeLog(small.subarray(0, len)), `prefix ${len}`).toThrow(LogFormatError);
+    const long = new Uint8Array(small.length + 1);
+    long.set(small);
+    expect(() => decodeLog(long)).toThrow(LogFormatError);
   });
 });
 

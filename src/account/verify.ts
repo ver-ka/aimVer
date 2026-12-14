@@ -1,11 +1,33 @@
 import { CM360_MAX, CM360_MIN, DPI_MAX, DPI_MIN } from '../app/settings/bounds';
 import { degPerCount } from '../sens';
-import { DEFAULT_PARAMS, NO_MODIFIERS, NO_VARIANT, RULES_VERSION, TICK_MS, resolveModifiers, resolveParams, resolveVariant, type ClustersParams, type Modifiers, type RunConfig, type RunLog, type RunResult } from '../sim';
+import {
+  DEFAULT_PARAMS,
+  EV_DOWN,
+  EV_INCOMING,
+  EV_MOVE,
+  EV_STOP,
+  EV_TARGET,
+  NO_MODIFIERS,
+  NO_VARIANT,
+  RULES_VERSION,
+  TICK_MS,
+  resolveModifiers,
+  resolveParams,
+  resolveVariant,
+  unpackIncoming,
+  type ArcadeConfig,
+  type ClustersParams,
+  type Modifiers,
+  type RunConfig,
+  type RunLog,
+  type RunResult,
+} from '../sim';
 import { twistRules, twistsFor, DAILY_TWISTS } from '../daily/twists';
 import type { DailyToday } from '../daily/def';
 import { analyzeRun, type RunAnalysis } from '../stats';
 import type { RunSummary } from '../store';
 import type { RoundConfig } from '../rooms/settings';
+import { ROOM_MAX } from '../rooms/constants';
 import { isBoard } from './boards';
 import { TICKET_EARLY_MS } from './ticket';
 
@@ -25,9 +47,13 @@ export const LATE_EVENT_MS = 1000;
 export const CLICKS_PER_SEC_AVG = 20;
 /** The most clicks in any one second, [t, t + 1000). */
 export const CLICKS_PER_SEC_PEAK = 30;
+/** The most attacks one player may send in a round (room_attack's cap): an arcade log holds at most (roster − 1) × this many incoming. */
+export const ARCADE_SENDS_MAX = 120;
+/** The most target changes an arcade log may hold. */
+export const ARCADE_TARGETS_MAX = 2000;
 
 export type Ineligible = 'drill' | 'length' | 'params' | 'modifiers' | 'rules' | 'playlist' | 'sens' | 'daily' | 'room';
-export type BadShape = 'cfg' | 'arrays' | 'kind' | 'times' | 'late' | 'rate' | 'peak' | 'clicks';
+export type BadShape = 'cfg' | 'arrays' | 'kind' | 'arcade' | 'times' | 'late' | 'rate' | 'peak' | 'clicks';
 export interface Numbers { score: number; hits: number; shots: number; accuracy: number; endedAtMs: number }
 export type VerifyFailure = { kind: 'ineligible'; why: Ineligible } | { kind: 'shape'; why: BadShape } | { kind: 'mismatch'; submitted: Numbers; replayed: Numbers };
 
@@ -67,6 +93,62 @@ const within = (v: number, min: number, max: number): boolean => v >= min && v <
 /** Every key of RunConfig, and nothing else: a key added to RunConfig fails to compile here until it is listed. */
 const CFG_KEY_SET: Record<keyof RunConfig, true> = { drill: true, seed: true, durationMs: true, degPerCount: true, params: true, modifiers: true, variant: true, arcade: true };
 const CFG_KEYS: readonly string[] = Object.keys(CFG_KEY_SET);
+
+/** Every key of ArcadeConfig, and nothing else, as CFG_KEY_SET is RunConfig's. */
+const ARCADE_KEY_SET: Record<keyof ArcadeConfig, true> = { v: true, win: true, slot: true, roster: true };
+const ARCADE_KEYS: readonly string[] = Object.keys(ARCADE_KEY_SET);
+
+/** `a` is an arcade config: exactly its keys, v 1, win score or knockout, roster a whole 2 to ROOM_MAX, slot a whole 0 to roster − 1. */
+function arcadeConfig(a: unknown): a is ArcadeConfig {
+  if (typeof a !== 'object' || a === null || Array.isArray(a)) return false;
+  const o = a as Record<string, unknown>;
+  const keys = Object.keys(o);
+  if (keys.length !== ARCADE_KEYS.length || !keys.every((k) => ARCADE_KEYS.includes(k))) return false;
+  const { v, win, slot, roster } = o;
+  if (v !== 1 || (win !== 'score' && win !== 'knockout')) return false;
+  if (typeof roster !== 'number' || !Number.isInteger(roster) || roster < 2 || roster > ROOM_MAX) return false;
+  return typeof slot === 'number' && Number.isInteger(slot) && slot >= 0 && slot < roster;
+}
+
+/** Whether the log breaks badShape's `arcade` rules; its kinds are all 0 to 4 and, on a plain log, no down moves. */
+function badArcade(log: RunLog): boolean {
+  const { n, dx, dy, kind } = log;
+  const cfg = log.cfg as RunConfig & { arcade?: unknown };
+  if (cfg.arcade === undefined) {
+    for (let i = 0; i < n; i++) if (kind[i] > EV_DOWN) return true;
+    return false;
+  }
+  if (cfg.modifiers !== undefined || cfg.variant !== undefined || !arcadeConfig(cfg.arcade)) return true;
+  const { win, slot, roster } = cfg.arcade;
+  // The latest seq from each slot (unpackIncoming's from is 0..7); seqs start at 1.
+  const lastSeq = new Int32Array(8);
+  let incoming = 0;
+  let targets = 0;
+  for (let i = 0; i < n; i++) {
+    switch (kind[i]) {
+      case EV_MOVE:
+        break;
+      case EV_DOWN:
+        if (dx[i] !== 0 || dy[i] !== 0) return true;
+        break;
+      case EV_TARGET:
+        if (dy[i] !== 0 || dx[i] < 0 || dx[i] >= roster || dx[i] === slot || ++targets > ARCADE_TARGETS_MAX) return true;
+        break;
+      case EV_INCOMING: {
+        const a = unpackIncoming(dx[i], dy[i]);
+        if (a === null || a.from >= roster || a.from === slot || a.seq <= lastSeq[a.from]) return true;
+        if (++incoming > (roster - 1) * ARCADE_SENDS_MAX) return true;
+        lastSeq[a.from] = a.seq;
+        break;
+      }
+      case EV_STOP:
+        // The last event, so there is one at most.
+        if (win !== 'knockout' || dx[i] !== 0 || dy[i] !== 0 || i !== n - 1) return true;
+        break;
+    }
+  }
+  return false;
+}
 
 /** Whether more than `max` of the first `n` times fall in any [t, t + 1000); times non-decreasing. */
 function crowded(t: ArrayLike<number>, n: number, max: number): boolean {
@@ -136,7 +218,17 @@ function houseRules(summary: RunSummary, cfg: RunConfig): Ineligible | null {
  * What is wrong with the log's shape, in this order, or null:
  * - cfg: a cfg key that is not a RunConfig's;
  * - arrays: n not a whole number, or a typed array shorter than n;
- * - kind: a kind other than 0 (move) or 1 (click), or a click with dx or dy not 0;
+ * - kind: a kind above 4 (src/sim/log.ts EV_*), or on a plain log a click with dx or dy not 0;
+ * - arcade: on a plain log, a target, incoming or stop (2 to 4). On an arcade log (cfg.arcade):
+ *   - modifiers or a variant beside it (arcade has no twists), or cfg.arcade not exactly
+ *     { v: 1, win: 'score' | 'knockout', slot, roster } with roster a whole 2 to ROOM_MAX and slot a
+ *     whole 0 to roster − 1;
+ *   - a click or a stop with dx or dy not 0, a target with dy not 0;
+ *   - a target slot outside the roster or the player's own, or more than ARCADE_TARGETS_MAX targets;
+ *   - an incoming that does not unpack (kind, level, seq 1..1023, sentMs a whole 0..2_000_000), from
+ *     outside the roster or the player's own slot, with a seq not above the one before from that
+ *     slot, or more than (roster − 1) × ARCADE_SENDS_MAX of them;
+ *   - a stop in a score race, or one that is not the last event (so two stops);
  * - times: one not finite, negative, or before the one before it;
  * - late: one past the end + LATE_EVENT_MS, or more than one at or after the end;
  * - rate: more than EVENTS_PER_SEC_AVG per second of the run;
@@ -150,11 +242,13 @@ export function badShape(log: RunLog): BadShape | null {
   const end = log.cfg.durationMs;
   if (!Object.keys(log.cfg).every((k) => CFG_KEYS.includes(k))) return 'cfg';
   if (!Number.isInteger(n) || n < 0 || t.length < n || dx.length < n || dy.length < n || kind.length < n) return 'arrays';
+  const plain = log.cfg.arcade === undefined;
   for (let i = 0; i < n; i++) {
     const k = kind[i];
-    if (k !== 0 && k !== 1) return 'kind';
-    if (k === 1 && (dx[i] !== 0 || dy[i] !== 0)) return 'kind';
+    if (k > EV_STOP) return 'kind';
+    if (plain && k === EV_DOWN && (dx[i] !== 0 || dy[i] !== 0)) return 'kind';
   }
+  if (badArcade(log)) return 'arcade';
   let prev = 0;
   for (let i = 0; i < n; i++) {
     const ti = t[i];

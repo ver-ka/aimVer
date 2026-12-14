@@ -5,7 +5,7 @@ import { crc32, deflateSync } from 'node:zlib';
 import { K, countsTo, logOf, microEvs, scriptFor, type Ev } from '../../e2e/scripts';
 import { summaryOf } from '../game/setup';
 import { degPerCount } from '../sens';
-import { LogWriter, mulberry32, resolveParams, Run, type DrillId, type RunConfig, type RunLog, type RunResult } from '../sim';
+import { LogWriter, applyEvent, attacksFor, mulberry32, normCounts, resolveParams, Run, type ArcadeWin, type DrillId, type Incoming, type Level, type RunConfig, type RunLog, type RunResult } from '../sim';
 import { activeMouse, DEFAULT_SETTINGS, type RunSummary } from '../store';
 import { beatsTopTooFar } from './plausibility';
 
@@ -45,6 +45,69 @@ export function perfectRun(cfg: RunConfig, gapMs: number): { log: RunLog; result
   return logOf(cfg, evs);
 }
 
+/** runCfg with `arcade`: roster slot `slot` of `roster`, as a room's arcade round makes it. */
+export function arcadeRunCfg(drill: DrillId, durationMs: number, seed: number, win: ArcadeWin, slot = 0, roster = 3): RunConfig {
+  return { ...runCfg(drill, durationMs, seed), arcade: { v: 1, win, slot, roster } };
+}
+
+/**
+ * A live arcade run of `cfg` (arcadeRunCfg) with every event kind, logged as a session logs it: from
+ * a mirror Run, nothing after its end. Clicking drills shoot the first listed target every 152 ms
+ * (every fifth 3 deg high), tracking follows its target every 8 ms with a 600 ms slip every 3 s. An
+ * attack of the drill's kinds comes in every 1704 ms (sent 400 ms before), from the other slots in
+ * turn; the target changes to the last other slot at 7 s; a knockout stops at `stopAt`, if given.
+ */
+export function arcadeRun(cfg: RunConfig, stopAt: number | null = null): { log: RunLog; result: RunResult } {
+  const arcade = cfg.arcade;
+  if (!arcade) throw new Error('arcadeRun: cfg.arcade must be set');
+  const run = new Run(cfg);
+  const w = new LogWriter(cfg);
+  const others = Array.from({ length: arcade.roster }, (_, i) => i).filter((s) => s !== arcade.slot);
+  const seqs = new Map<number, number>();
+  const kinds = attacksFor(cfg.drill);
+  const tracking = cfg.drill === 'tracking';
+  let sent = 0;
+  let shots = 0;
+  for (let t = 8; t < cfg.durationMs; t += 8) {
+    run.advance(t);
+    if (run.finished) break;
+    if (stopAt !== null && t >= stopAt) {
+      run.stop(t);
+      w.stop(t);
+      break;
+    }
+    if (t % 1704 === 0) {
+      const from = others[sent % others.length];
+      const seq = (seqs.get(from) ?? 0) + 1;
+      seqs.set(from, seq);
+      const a: Incoming = { from, seq, kind: kinds[sent % kinds.length], level: ((sent % 4) + 1) as Level, sentMs: t - 400 };
+      sent++;
+      run.incoming(t, a);
+      w.incoming(t, a);
+      if (run.finished) break;
+    }
+    if (t === 7000) {
+      run.target(t, others[others.length - 1]);
+      w.target(t, others[others.length - 1]);
+      if (run.finished) break;
+    }
+    if (!tracking && t % 152 !== 0) continue;
+    const tg = run.targets()[0];
+    if (!tg) continue;
+    const off = tracking ? (t % 3000 >= 2400 ? 6 : 0) : ++shots % 5 === 0 ? 3 : 0;
+    const [cx, cy] = countsTo(run.aim, tg, cfg.degPerCount);
+    const dx = run.arcade?.mirrored() ? -cx : cx;
+    const dy = cy - Math.round(off / cfg.degPerCount);
+    run.move(t, dx, dy);
+    w.move(t, dx, dy);
+    if (tracking) continue;
+    run.down(t);
+    w.down(t);
+  }
+  run.advance(cfg.durationMs);
+  return { log: w.finish(), result: run.result() };
+}
+
 /**
  * Each move of a script split into 3 to 6 unequal moves over the end of the time since the previous
  * event, landing where the move did; times and counts both unevenly spaced. Clicks and the aim at each
@@ -81,21 +144,32 @@ function splitMoves(evs: readonly Ev[], rand: () => number): Ev[] {
   return out;
 }
 
+/** An Ev that may also be an arcade event: kind 2 target (dx the slot), 3 incoming (dx, dy packIncoming's), 4 stop; as a log holds them. */
+type LogEv = [t: number, kind: 0 | 1 | 2 | 3 | 4, dx: number, dy: number];
+
 /**
  * The events a play session logs of `evs`: a mirror Run is brought up to each event's time before the
  * planned end (src/game/session.ts overAt), and once it has finished, that event and every later one go
- * unlogged. A run that ends early (sudden death, the last clusters kill) logs nothing after its end.
+ * unlogged. A run that ends early (sudden death, the last clusters kill, a knockout) logs nothing after
+ * its end. Each event applies as the replay applies it (applyEvent).
  */
-function untilEnd(cfg: RunConfig, evs: readonly Ev[]): Ev[] {
+function untilEnd<E extends LogEv>(cfg: RunConfig, evs: readonly E[]): E[] {
   const run = new Run(cfg);
-  const out: Ev[] = [];
-  for (const ev of evs) {
-    const [t, kind, dx, dy] = ev;
+  const log: RunLog = {
+    cfg,
+    n: evs.length,
+    t: Float64Array.from(evs, (e) => e[0]),
+    dx: Int32Array.from(evs, (e) => normCounts(e[2])),
+    dy: Int32Array.from(evs, (e) => normCounts(e[3])),
+    kind: Uint8Array.from(evs, (e) => e[1]),
+  };
+  const out: E[] = [];
+  for (let i = 0; i < evs.length; i++) {
+    const t = evs[i][0];
     if (t < cfg.durationMs) run.advance(t);
     if (run.finished) break;
-    if (kind === 0) run.move(t, dx, dy);
-    else run.down(t);
-    out.push(ev);
+    applyEvent(run, log, i);
+    out.push(evs[i]);
   }
   return out;
 }
