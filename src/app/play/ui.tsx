@@ -28,14 +28,14 @@ const title: React.CSSProperties = { margin: '0 0 6px', fontSize: 30, color: 'va
 const overlayDim = 'var(--overlay-dim)';
 const homeLink: React.CSSProperties = { display: 'inline-block', marginTop: 14, color: overlayDim, textDecoration: 'none', fontSize: 12 };
 
+/** `--flash-c` with the mask out of sight: its lit circle is far wider than the view. */
+export const FLASH_HIDDEN = 100;
+
 /**
  * The arena canvas, the crosshair layer, the HUD, and the overlay or result view (`children`) above them.
  * `cue` is the start cue over the arena (see StartCue). `rKey` names what R does in the keys line,
  * `escKey` what Esc does (default: exit while playing, else home); null leaves the key out.
  */
-/** `--flash-c` with the mask out of sight: its lit circle is far wider than the view. */
-export const FLASH_HIDDEN = 100;
-
 export function Stage({
   stage,
   canvas,

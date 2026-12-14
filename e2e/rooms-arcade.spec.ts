@@ -312,7 +312,8 @@ test('keys 1–4 send reactions in the lobby and pick modes during a 3-player ar
   await streak(arcadeScript(b, round, BOB.id), { hits: 4 });
   await expect(a.getByTestId('arcade-opponents').locator('span')).toHaveText([/^▸?bob [1-9]\d*$/, /^▸?carol 0$/]);
   const modes = a.getByTestId('arcade-modes');
-  const pressed = modes.locator('[aria-pressed="true"]');
+  // the four key labels: the current mode is marked aria-current, none is a button
+  const pressed = modes.locator('[aria-current="true"]');
   await expect(pressed).toHaveText('1 rnd');
   await a.keyboard.press('2');
   await expect(pressed).toHaveText('2 lead');
@@ -324,7 +325,9 @@ test('keys 1–4 send reactions in the lobby and pick modes during a 3-player ar
   await expect(pressed).toHaveText('3 atk');
   await a.keyboard.press('1');
   await expect(pressed).toHaveText('1 rnd');
-  await expect(modes.locator('[aria-pressed]')).toHaveCount(4);
+  await expect(modes.locator('span')).toHaveCount(4);
+  await expect(modes.locator('[aria-current]')).toHaveCount(1);
+  await expect(modes.getByRole('button')).toHaveCount(0);
 });
 
 test('the host switches classic → arcade → knockout → classic: the room takes each, and the rules card shows only for arcade', async ({ context }) => {

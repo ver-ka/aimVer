@@ -705,7 +705,7 @@ export async function readyRoomArcade(page: Page): Promise<void> {
   await lockIn(bob);
   await expect(bob.getByTestId('arcade-modes')).toBeVisible();
   await bob.keyboard.press('4');
-  await expect(bob.getByTestId('arcade-modes').getByRole('button', { name: '4 weak' })).toHaveAttribute('aria-pressed', 'true');
+  await expect(bob.getByTestId('arcade-modes').locator('[aria-current="true"]')).toHaveText('4 weak');
   await runReaches(bob, 200);
   const sb = arcadeScript(bob, round, BOB.id);
   const incoming = page.getByTestId('arcade-incoming').locator('span');

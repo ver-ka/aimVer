@@ -1490,8 +1490,8 @@ td.lb-date { color: var(--fg); }
 .ah-bottom { bottom: 16px; left: 220px; right: 220px; height: 44px; display: grid; grid-template-columns: 1fr auto 1fr; align-items: center; gap: 22px; }
 .ah-left { justify-self: start; color: var(--hud-label); }
 .ah-modes, .ah-opps { display: flex; gap: 12px; white-space: nowrap; }
-.ah-modes [aria-pressed='true'] { color: var(--hud-value); text-decoration: underline; text-underline-offset: 3px; }
-.ah-modes [aria-pressed='false'] { color: var(--hud-label); }
+.ah-modes > span { color: var(--hud-label); }
+.ah-modes > [aria-current='true'] { color: var(--hud-value); text-decoration: underline; text-underline-offset: 3px; }
 .ah-opps { justify-self: end; color: var(--hud-value); }
 .ah-opps .out { color: var(--hud-label); opacity: 0.6; }
 .ah-centre { display: flex; align-items: center; gap: 18px; white-space: nowrap; }

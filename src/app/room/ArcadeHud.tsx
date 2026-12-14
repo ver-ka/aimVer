@@ -15,7 +15,7 @@ import type { LiveRow } from './logic';
 // - top, right-aligned: the knockout feed, the incoming attacks, your active attacks;
 // - bottom: the targeting modes (not in 1v1), combo, meter and hp (knockout), and the opponents.
 // Text lists are written at most every LIVE_DOM_MS and only when they change (LiveBatch). The meter, hp
-// and combo number are written by ref from `frame`, which RoomArena calls from the session's own frame
+// and combo number are written by ref from `frameRef`, which RoomArena calls from the session's own frame
 // loop: this component starts no loop of its own. Once the run has ended the centre is the recap, until
 // unmount. All copy is lowercase.
 
@@ -47,8 +47,8 @@ export interface ArcadeHudProps {
   out: () => ReadonlySet<string>;
   /** The session has ended (finished, stopped or forfeited). */
   ended: boolean;
-  /** RoomArena points this at the HUD's per-frame writer; the session's frame hook calls it. */
-  frame: MutableRefObject<(() => void) | null>;
+  /** The HUD points this at its per-frame writer (null once unmounted); the session's frame hook calls it. */
+  frameRef: MutableRefObject<(() => void) | null>;
   /** Told once when this player is knocked out (the arena greys its canvas). */
   onKo: () => void;
 }
@@ -56,7 +56,7 @@ export interface ArcadeHudProps {
 const same = (a: string, b: string) => a === b;
 
 export function ArcadeHud(p: ArcadeHudProps): ReactElement {
-  const { control, roster, win, mode, frame } = p;
+  const { control, roster, win, mode, frameRef } = p;
   const cur = useRef(p);
   useEffect(() => {
     cur.current = p;
@@ -141,7 +141,7 @@ export function ArcadeHud(p: ArcadeHudProps): ReactElement {
       }, ms);
       timers.add(t);
     };
-    frame.current = () => {
+    frameRef.current = () => {
       if (s.combo !== shownCombo) {
         shownCombo = s.combo;
         if (combo.current) combo.current.textContent = String(s.combo);
@@ -184,10 +184,10 @@ export function ArcadeHud(p: ArcadeHudProps): ReactElement {
       }
     };
     return () => {
-      frame.current = null;
+      frameRef.current = null;
       timers.forEach(clearTimeout);
     };
-  }, [control, win, frame]);
+  }, [control, win, frameRef]);
 
   const opponents = snap?.opponents ?? [];
   return (
@@ -216,8 +216,9 @@ export function ArcadeHud(p: ArcadeHudProps): ReactElement {
           ) : (
             modesShown(roster.length) && (
               <div className="ah-modes" data-testid="arcade-modes">
+                {/* Labels for keys 1 to 4, not controls: the current one is marked, never pressed. */}
                 {TARGET_MODES.map((m, i) => (
-                  <span key={m} role="button" aria-pressed={m === mode}>
+                  <span key={m} aria-current={m === mode ? 'true' : undefined}>
                     {i + 1} {MODE_LABEL[i]}
                   </span>
                 ))}

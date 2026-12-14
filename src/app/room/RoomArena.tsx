@@ -260,13 +260,14 @@ function RoomArena(props: RoomArenaProps): ReactElement {
       ended.current = true;
       setRunEnded(true);
       const r = end.result;
+      // An arcade run's last attacks go up before the submit (at most ATTACK_SETTLE_MS): once this player
+      // has a result room_attack refuses them. Then the link goes, whatever happens below, even a throw
+      // from the room's callbacks next (with `ended` set, the unmount no longer drops it). On a
+      // last-standing stop this runs inside the link's own call.
+      const settled = (link.current?.settle() ?? Promise.resolve()).then(dropLink);
       const p = cb.current;
       p.roundDone(round.round);
       p.onEnd('submitted');
-      // An arcade run's last attacks go up before the submit (at most ATTACK_SETTLE_MS): once this player
-      // has a result room_attack refuses them. Then the link goes, whatever happens below. On a
-      // last-standing stop this runs inside the link's own call.
-      const settled = (link.current?.settle() ?? Promise.resolve()).then(dropLink);
       // The round's config carries any twist; the label is the room alone.
       const summary = summaryOf(r, cfg.seed, settings, end.raw, crypto.randomUUID(), new Date().toISOString(), end.log.cfg.params, { room: { id: roomId, round: round.round } });
       void saveRun(summary, end.log).catch(() => false);
@@ -438,7 +439,7 @@ function RoomArena(props: RoomArenaProps): ReactElement {
             arcadeLive={() => cb.current.arcadeLive()}
             out={() => outRef.current}
             ended={runEnded}
-            frame={hudFrame}
+            frameRef={hudFrame}
             onKo={() => setKnockedOut(true)}
           />
         )}
