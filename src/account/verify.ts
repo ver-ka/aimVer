@@ -46,6 +46,7 @@ function defaultParams(cfg: RunConfig): boolean {
 
 /** No modifier and no variant resolves to anything but off. */
 function noModifiers(cfg: RunConfig): boolean {
+  if (cfg.arcade !== undefined) return false;
   const m = resolveModifiers(cfg.drill, cfg.modifiers);
   const v = resolveVariant(cfg.variant);
   return (Object.keys(NO_MODIFIERS) as (keyof Modifiers)[]).every((k) => m[k] === NO_MODIFIERS[k]) && v.sizeMul === NO_VARIANT.sizeMul && v.mirror === NO_VARIANT.mirror;
@@ -64,7 +65,7 @@ function twistOnly(cfg: RunConfig, d: DailyToday): boolean {
 const within = (v: number, min: number, max: number): boolean => v >= min && v <= max;
 
 /** Every key of RunConfig, and nothing else: a key added to RunConfig fails to compile here until it is listed. */
-const CFG_KEY_SET: Record<keyof RunConfig, true> = { drill: true, seed: true, durationMs: true, degPerCount: true, params: true, modifiers: true, variant: true };
+const CFG_KEY_SET: Record<keyof RunConfig, true> = { drill: true, seed: true, durationMs: true, degPerCount: true, params: true, modifiers: true, variant: true, arcade: true };
 const CFG_KEYS: readonly string[] = Object.keys(CFG_KEY_SET);
 
 /** Whether more than `max` of the first `n` times fall in any [t, t + 1000); times non-decreasing. */
@@ -116,7 +117,7 @@ function boardRun(summary: RunSummary, cfg: RunConfig): Ineligible | null {
 function notTheDaily(summary: RunSummary, cfg: RunConfig, d: DailyToday): boolean {
   if (!DAILY_TWISTS.includes(d.twist) || !twistsFor(d.drill).includes(d.twist)) return true;
   if (cfg.drill !== d.drill || cfg.durationMs !== d.durationMs || cfg.seed !== d.seed || !isBoard(cfg)) return true;
-  if (!defaultParams(cfg) || !twistOnly(cfg, d)) return true;
+  if (cfg.arcade !== undefined || !defaultParams(cfg) || !twistOnly(cfg, d)) return true;
   return summary.daily !== d.number || summary.twist !== d.twist;
 }
 

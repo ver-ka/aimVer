@@ -1,4 +1,5 @@
 export * from './types';
+export * from './arcade/types';
 export { mulberry32 } from './rng';
 export { aimDir, rayHitsSphere, anglesTo, normCounts, turnAim } from './math';
 export { Run, type DrillFactory } from './run';

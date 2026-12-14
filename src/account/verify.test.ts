@@ -245,6 +245,28 @@ describe('ineligible', () => {
   });
 });
 
+describe('arcade configs are never boards or dailies', { timeout: 30000 }, () => {
+  const arcade = { v: 1, win: 'score', slot: 0, roster: 2 } as const;
+
+  it('noModifiers is false for a config with arcade', () => {
+    const c = runCfg('flicks', 15000, 4);
+    const s = summaryFor(humanRun(c));
+    expect(ineligible(s, c)).toBeNull();
+    expect(ineligible(s, { ...c, arcade })).toBe('modifiers');
+  });
+
+  it('notTheDaily is true for one', () => {
+    const run = dailyRun(SHRINKING);
+    const log = { ...run.log, cfg: { ...run.log.cfg, arcade } };
+    expect(failure(verifyDailyRun(dailySummary(SHRINKING), run.log, SHRINKING))).toBeNull();
+    expect(failure(verifyDailyRun(dailySummary(SHRINKING), log, SHRINKING))).toEqual({ kind: 'ineligible', why: 'daily' });
+  });
+
+  it('badShape does not flag arcade as an unknown key', () => {
+    expect(badShape(logAt({ ...runCfg('gridshot', 60000, 1), arcade }, [1]))).toBeNull();
+  });
+});
+
 describe('badShape', { timeout: 30000 }, () => {
   const cfg60 = runCfg('gridshot', 60000, 1);
 

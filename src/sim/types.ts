@@ -1,3 +1,4 @@
+import type { ArcadeConfig } from './arcade/types';
 import type { DrillParamsOf } from './params';
 
 export type DrillId = 'gridshot' | 'flicks' | 'precision' | 'tracking' | 'clusters';
@@ -42,6 +43,8 @@ export interface RunConfig {
   params?: Partial<DrillParamsOf[DrillId]>;
   modifiers?: Partial<Modifiers>;
   variant?: Partial<Variant>;
+  /** Set only on a room's arcade rounds; a run with it is never a board or a daily. */
+  arcade?: ArcadeConfig;
 }
 
 /** Degrees; pitch is clamped to [-89, 89]. */

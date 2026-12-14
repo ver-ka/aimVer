@@ -2,6 +2,7 @@ import { describe, expect, it } from 'vitest';
 import { anglesTo, normCounts } from './math';
 import { LogPool, LogWriter, replay } from './log';
 import { MODIFIER_BOUNDS, PARAM_BOUNDS, resolveModifiers, resolveParams, type DrillParamsOf } from './params';
+import type { ArcadeConfig } from './arcade/types';
 import { Run } from './run';
 import { DRILL_IDS, NO_MODIFIERS, TICK_MS, type DrillId, type Modifiers, type RunConfig } from './types';
 import { trackingAim } from './drills/tracking';
@@ -234,6 +235,16 @@ const NON_DEFAULT: { [D in DrillId]: Partial<DrillParamsOf[D]> } = {
   tracking: { radius: 0.4, distance: 15, speedDegPerSec: 45, rangeYawDeg: 15, rangePitchDeg: 6, minHoldMs: 200, maxHoldMs: 900 },
   clusters: { total: 240, radius1: 0.2, radius2: 0.3, radius3: 0.08, distance: 12, spreadYawDeg: 20, spreadPitchDeg: 9 },
 };
+
+describe('LogWriter copies the arcade config', () => {
+  it('mutating the caller object after construction leaves the log config unchanged', () => {
+    const arcade: ArcadeConfig = { v: 1, win: 'score', slot: 1, roster: 4 };
+    const w = new LogWriter({ drill: 'gridshot', seed: 3, durationMs: 1000, degPerCount: 0.01, arcade });
+    arcade.slot = 7;
+    arcade.win = 'knockout';
+    expect(w.finish().cfg.arcade).toEqual({ v: 1, win: 'score', slot: 1, roster: 4 });
+  });
+});
 
 describe('replay for every drill', () => {
   const cases = DRILL_IDS.flatMap((drill) => [[drill, 'default'], [drill, 'custom']] as const);
