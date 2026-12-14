@@ -2,7 +2,7 @@ import { describe, expect, it } from 'vitest';
 import { ATTACK_KINDS, EV_INCOMING, EV_STOP, LogWriter, replay, replayRun, unpackIncoming, type ArcadeWin, type Incoming, type Level, type RunLog, type RunResult } from '../sim';
 import { STANDING_ALIVE } from '../sim/arcade/tuning';
 import type { RoomAttackOf } from '../server/store';
-import { STOP_SKEW_MS, VICTIM_WINDOW_MS, arcadeVerdict, type ArcadeRows } from './arcadeVerdict';
+import { STOP_SKEW_MS, VICTIM_EARLY_MS, VICTIM_WINDOW_MS, arcadeVerdict, type ArcadeRows } from './arcadeVerdict';
 import { arcadeRunCfg, scriptedArcadeRun, type Arrival } from './testing';
 
 const A = '00000000-0000-4000-8000-00000000000a';
@@ -147,6 +147,36 @@ describe('arcadeVerdict', { timeout: 60000 }, () => {
     expect(judge(honest, at(t - 5100))).toBe('attacks');
   });
 
+  it("an incoming logged more than VICTIM_EARLY_MS before its row was inserted voids 'attacks': 1001 ms voids, 1000 ms passes", () => {
+    expect(VICTIM_EARLY_MS).toBe(1000);
+    const row = received[2];
+    const t = A_ARRIVALS[2].t;
+    const at = (atMs: number) => edited((r) => r === row, (r) => ({ ...r, atMs }));
+    expect(judge(honest, at(t + 1001))).toBe('attacks');
+    expect(judge(honest, at(t + VICTIM_EARLY_MS))).toBeNull();
+    expect(judge(honest, at(t + 999))).toBeNull();
+    // The late arrival, whose row is not required, is held to the same lower bound.
+    const late = received[received.length - 1];
+    const lateT = A_ARRIVALS[A_ARRIVALS.length - 1].t;
+    expect(judge(honest, edited((r) => r === late, (r) => ({ ...r, atMs: lateT + 1001 })))).toBe('attacks');
+    expect(judge(honest, edited((r) => r === late, (r) => ({ ...r, atMs: lateT + 1000 })))).toBeNull();
+  });
+
+  it("a victim who logs every row aimed at them at the first tick, before the rows existed, voids 'attacks' (the cheat picked which six to queue)", () => {
+    // The review's proof of concept: 12 rows aimed at A, sent 5 s to 49 s every 4 s, from B and C in turn.
+    const cfg = arcadeRunCfg('gridshot', 60000, 7, 'knockout', 0, ROSTER.length);
+    const rows: RoomAttackOf[] = Array.from({ length: 12 }, (_, i) => {
+      const sentMs = 5000 + i * 4000;
+      return { from: ROSTER[1 + (i % 2)], to: A, seq: Math.floor(i / 2) + 1, kind: 'fog', level: 4, sentMs, atMs: sentMs + INSERT_MS };
+    });
+    const incomingOf = (r: RoomAttackOf): Incoming => ({ from: ROSTER.indexOf(r.from as (typeof ROSTER)[number]), seq: r.seq, kind: r.kind, level: r.level, sentMs: r.sentMs });
+    const honestRun = scriptedArcadeRun(cfg, { arrivals: rows.map((r) => ({ t: Math.ceil((r.atMs + FETCH_MS) / 8) * 8, a: incomingOf(r) })) });
+    const early = scriptedArcadeRun(cfg, { arrivals: rows.map((r) => ({ t: 8, a: incomingOf(r) })) });
+    const data = { attacks: rows, results: [] };
+    expect(arcadeVerdict(honestRun.log, A, ROSTER, data, honestRun.result.endedAtMs)).toBeNull();
+    expect(arcadeVerdict(early.log, A, ROSTER, data, early.result.endedAtMs)).toBe('attacks');
+  });
+
   describe('stop', () => {
     const STOP_AT = 20000;
     const stopped = play({ win: 'knockout', arrivals: A_ARRIVALS.slice(0, 3), stopAt: STOP_AT });
@@ -234,14 +264,14 @@ describe('arcadeVerdict: a late lock-in', () => {
   const ROW: RoomAttackOf = { from: B, to: A, seq: 1, kind: 'tiny', level: 1, sentMs: 2900, atMs: 3000 };
   /**
    * A's score race run (slot 0) as a session logs a late lock-in: a waiting move at 0, the first event
-   * after 0 at `startT` (none when null), and ROW's incoming at `loggedAt` (never when null).
+   * after 0 at `startT` (none when null), and the incoming of `logged` (ROW unless given) at `loggedAt` (never when null).
    */
-  const judgeLate = (startT: number | null, loggedAt: number | null, rows: readonly RoomAttackOf[] = [ROW]) => {
+  const judgeLate = (startT: number | null, loggedAt: number | null, rows: readonly RoomAttackOf[] = [ROW], logged: RoomAttackOf = ROW) => {
     const w = new LogWriter(arcadeRunCfg('gridshot', LEN, 7, 'score', 0, ROSTER.length));
     w.move(0, 3, 1);
     const evs: [number, () => void][] = [];
     if (startT !== null) evs.push([startT, () => w.move(startT, 4, -2)]);
-    if (loggedAt !== null) evs.push([loggedAt, () => w.incoming(loggedAt, { from: 1, seq: ROW.seq, kind: ROW.kind, level: ROW.level, sentMs: ROW.sentMs })]);
+    if (loggedAt !== null) evs.push([loggedAt, () => w.incoming(loggedAt, { from: 1, seq: logged.seq, kind: logged.kind, level: logged.level, sentMs: logged.sentMs })]);
     for (const [, f] of evs.sort((x, y) => x[0] - y[0])) f();
     const log = w.finish();
     return arcadeVerdict(log, A, ROSTER, { attacks: [...rows], results: [] }, replay(log).endedAtMs);
@@ -259,6 +289,14 @@ describe('arcadeVerdict: a late lock-in', () => {
     expect(judgeLate(1000, 8001)).toBe('attacks');
     expect(judgeLate(3000, 8001)).toBe('attacks');
     expect(judgeLate(1000, 8000)).toBeNull();
+  });
+
+  it('a late start never moves the lower bound: a row inserted at 12000 logged at 10999 voids, at 11000 passes', () => {
+    const later: RoomAttackOf = { ...ROW, sentMs: 11900, atMs: 12000 };
+    expect(judgeLate(9000, 10999, [later], later)).toBe('attacks');
+    expect(judgeLate(9000, 11000, [later], later)).toBeNull();
+    // ROW itself, logged right at the late start, is far above its bound.
+    expect(judgeLate(9000, 9000)).toBeNull();
   });
 
   it('a required row never logged still voids, however late the start', () => {

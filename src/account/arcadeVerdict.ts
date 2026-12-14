@@ -17,6 +17,16 @@ import type { ServerStore } from '../server/store';
 export const VICTIM_WINDOW_MS = 5000;
 
 /**
+ * How long before a row aimed at a player was inserted (`atMs`) their log may hold it. An honest
+ * client logs a row only after fetching it, so at t >= atMs - its clock offset's error, and ClockSync
+ * keeps that error under half the lowest round trip it saw (created_at is set before the insert
+ * commits, so the row is never fetched before atMs on the server's clock). Without this bound a
+ * rewritten log could take every row aimed at it at t = 0, before any existed, and pick which
+ * MAX_QUEUED of them to queue.
+ */
+export const VICTIM_EARLY_MS = 1000;
+
+/**
  * How far past a stop another player's knockout time may read and still count as out before it: the
  * clients' clocks of go differ, and a player may submit up to TICKET_EARLY_MS before go + their end on
  * the server's clock, so a survivor can see a result while their own run time still reads below it.
@@ -41,9 +51,10 @@ const keyOf = (from: string, seq: number): string => `${from} ${seq}`;
  *   same kind, level and sentMs; else `attacks`. A send with no row is allowed (its insert failed, or
  *   was refused for a target already out: the sender loses it);
  * - victim: each incoming event is exactly one row aimed at `me`, matched by sender and seq, with the
- *   same kind, level and sentMs, and no row matches two events; each row aimed at `me` with
- *   atMs + VICTIM_WINDOW_MS <= endedAtMs is logged at t <= max(atMs, startT) + VICTIM_WINDOW_MS, where
- *   startT is the t of the log's first event after 0 (endedAtMs when there is none); else `attacks`;
+ *   same kind, level and sentMs, logged at t >= atMs - VICTIM_EARLY_MS, and no row matches two
+ *   events; each row aimed at `me` with atMs + VICTIM_WINDOW_MS <= endedAtMs is logged at
+ *   t <= max(atMs, startT) + VICTIM_WINDOW_MS, where startT is the t of the log's first event after 0
+ *   (endedAtMs when there is none); else `attacks`;
  * - stop (a log whose last event is a stop, at t): every other roster player has a result, and each
  *   `ok` one was knocked out (a finite standing below STANDING_ALIVE, their knockout time) at or before
  *   t + STOP_SKEW_MS; void and dnf count as out; else `stop`. A null standing (a survivor's, a score
@@ -82,12 +93,16 @@ export function arcadeVerdict(log: RunLog, me: string, roster: readonly string[]
     const key = keyOf(from, a.seq);
     const r = aimed.get(key);
     if (r === undefined || logged.has(key) || r.kind !== a.kind || r.level !== a.level || r.sentMs !== a.sentMs) return 'attacks';
+    // Logged before the row existed. startT never loosens this: a late start only delays the deadline.
+    if (log.t[i] < r.atMs - VICTIM_EARLY_MS) return 'attacks';
     logged.set(key, log.t[i]);
   }
   // A player who locks in late opens their run after go, so rows aimed at them before then can only be
-  // logged once it opens: their deadline runs from startT, the run's first event after 0. This is safe:
-  // the player cannot play before startT (any move, down, target or incoming sets it), so delaying it
-  // only delays their own play, and no row stops being required (which rows are is unchanged).
+  // logged once it opens: their deadline runs from startT, the run's first event after 0 (any move,
+  // down, target or incoming sets it). No row stops being required (which rows are is unchanged), but
+  // the slack is not free: a client that delays startT can hold every row that arrived before it until
+  // startT + VICTIM_WINDOW_MS, 5 s into its own play; and events at t = 0 (which never set startT) still
+  // play, bounded only by badShape's peak caps. Accepted, and documented in the spec's fairness section.
   let startT = endedAtMs;
   for (let i = 0; i < log.n; i++) {
     if (log.t[i] > 0) {
