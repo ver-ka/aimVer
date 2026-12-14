@@ -3,7 +3,7 @@
 // Supabase keys (env.ts); the fake backend builds it over its own state (src/account/fake/server.ts),
 // so one core answers both. Nothing here holds a secret, so the fake may import it.
 
-import type { RunRow, SubmitResult } from '../account/backend';
+import type { AttackRow, RunRow, SubmitResult } from '../account/backend';
 import type { Board } from '../account/boards';
 import type { BannerExt } from '../account/bannerUpload';
 import type { RoomStatus } from '../rooms/score';
@@ -201,7 +201,12 @@ export interface ServerStore {
    * Stores the player's result of round `round` of room `roomId` once (room_submit): `fresh` false gives
    * the result already stored; 'no_round' for no such round or a player not on its roster.
    */
-  roomSubmit(userId: string, roomId: string, round: number, result: RoomResultRow): Promise<{ fresh: boolean; result: RoomResultRow } | { error: 'no_round' }>;
+  roomSubmit(userId: string, roomId: string, round: number, result: RoomResultRow): Promise<{ fresh: boolean; result: RoomResultStored } | { error: 'no_round' }>;
+  /**
+   * Every attack and result of round `round` of room `roomId` (room_arcade_of), for the judge: the rows
+   * in the order they landed, the results by user id; empty for no such round.
+   */
+  roomArcade(roomId: string, round: number): Promise<{ attacks: RoomAttackOf[]; results: { userId: string; status: RoomStatus; standing: number | null }[] }>;
   /** The cron's room cleanup (rooms_cleanup): rooms idle 6 h closed, rooms closed 24 h deleted, old limit rows pruned. */
   roomsCleanup(): Promise<{ closed: number; deleted: number }>;
 }
@@ -241,7 +246,22 @@ export interface RoomRoundRow {
 }
 
 /** A roster player's result of a round, as room_submit takes and stores it. */
-export interface RoomResultRow { status: RoomStatus; reason: string | null; score: number; hits: number; shots: number; accuracy: number }
+export interface RoomResultRow {
+  status: RoomStatus;
+  reason: string | null;
+  score: number;
+  hits: number;
+  shots: number;
+  accuracy: number;
+  /** A knockout round's standing (room_results.standing), null for none: a classic round's, a score race's, and every void or dnf. */
+  standing: number | null;
+}
+
+/** A stored result as room_submit answers it: the row's numbers, not its standing (roomArcade reads that). */
+export type RoomResultStored = Omit<RoomResultRow, 'standing'>;
+
+/** An attack as room_arcade_of gives it: the target's `to` with the row. */
+export type RoomAttackOf = AttackRow & { to: string };
 
 /** What the daily needs on the server: the key of its seeds (dailyKey of the daily secret) and day 1's date. */
 export interface DailyDeps {

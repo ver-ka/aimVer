@@ -2,7 +2,7 @@
 // the Supabase adapter against the real project (Task 24). Each case gets a fresh rig, starts signed
 // out and uses fresh handles, so the suite can run against a shared database.
 
-import { describe, expect, it, type TestContext } from 'vitest';
+import { describe, expect, it, vi, type TestContext } from 'vitest';
 import { RULES_VERSION, replay } from '../sim';
 import type { RunSummary } from '../store';
 import { overlapCursor, type Backend, type Doc, type Page, type Res } from './backend';
@@ -16,6 +16,7 @@ import { HOLD_OVER_TOP } from './plausibility';
 import { humanRun, humanRunUnder, jpegOf, pngOf, runCfg, summaryFor, underTop, webpOf, webpXOf } from './testing';
 import { MAX_LOG_BYTES, decodeLog, encodeLog } from './wire';
 import { dailyConfig, dailyFor, epochOf, utcDate, type DailyToday } from '../daily/def';
+import { ROUND_LEAD_MS } from '../rooms/constants';
 import type { RoomSettingsInput } from '../rooms/settings';
 import type { RoomState } from '../rooms/state';
 
@@ -67,6 +68,7 @@ function runOf(i: number, over: Partial<RunSummary> = {}): RunSummary {
 }
 
 const ROOM_GRID: RoomSettingsInput = { drill: 'gridshot', durationMs: 30000, twist: null, match: 'one' };
+const ROOM_ARCADE: RoomSettingsInput = { ...ROOM_GRID, arcade: { win: 'score' } };
 
 const GRID30: Board = { drill: 'gridshot', durationMs: 30000 };
 const GRID15: Board = { drill: 'gridshot', durationMs: 15000 };
@@ -935,12 +937,12 @@ export function backendContract(name: string, rig: () => Promise<ContractRig>, s
       return read.state;
     };
     /** Player 1 makes a room of ROOM_GRID, then (with `second`) player 2 joins it; signed in as player 1 after. */
-    const makeRoom = async (r: ContractRig, second: boolean): Promise<{ code: string; host: string; other: string | null }> => {
+    const makeRoom = async (r: ContractRig, second: boolean, settings: RoomSettingsInput = ROOM_GRID): Promise<{ code: string; host: string; other: string | null }> => {
       await ready(r, 2);
       const other = (await r.backend.session())!.id;
       await ready(r, 1);
       const host = (await r.backend.session())!.id;
-      const { code } = data(await r.backend.roomCreate(ROOM_GRID));
+      const { code } = data(await r.backend.roomCreate(settings));
       if (!second) return { code, host, other: null };
       await r.signInAs(2);
       data(await r.backend.roomJoin(code));
@@ -1069,6 +1071,74 @@ export function backendContract(name: string, rig: () => Promise<ContractRig>, s
       expect(state.results.some((x) => x.userId === other)).toBe(true);
       expect(await b.roomSubmit('0000', round, 'forfeit')).toEqual({ ok: false, error: 'no_round' });
     });
+
+    /** An arcade room of both players with its round started and `RUN_MS` of it run; signed in as player 1. Gives the room's id, the round and both players. */
+    const arcadeRound = async (r: ContractRig) => {
+      const b = r.backend;
+      const { code, host, other } = await makeRoom(r, true, ROOM_ARCADE);
+      data(await b.roomAct(code, { kind: 'ready', on: true }));
+      await r.signInAs(2);
+      data(await b.roomAct(code, { kind: 'ready', on: true }));
+      await r.signInAs(1);
+      const { round } = data(await b.roomStart(code, false));
+      const { id } = (await roomIn(r, 1, code));
+      await r.elapse(ROUND_LEAD_MS + 1000);
+      return { code, id, round, host, other: other! };
+    };
+
+    check('roomAttack then roomArcade as the target sees the row', async () => {
+      const r = await rig();
+      const b = r.backend;
+      const { id, round, host, other } = await arcadeRound(r);
+      expect(await b.roomAttack(id, round, { to: host, seq: 1, kind: 'fog', level: 3, sentMs: 1000 })).toEqual({ ok: false, error: 'bad_target' });
+      expect(await b.roomAttack(id, round, { to: other, seq: 1, kind: 'fog', level: 3, sentMs: 1000 })).toEqual({ ok: true, data: null });
+      expect(await b.roomAttack(id, round, { to: other, seq: 1, kind: 'fog', level: 3, sentMs: 1000 })).toEqual({ ok: false, error: 'bad_seq' });
+      expect(await b.roomAttack(id, round + 1, { to: other, seq: 2, kind: 'fog', level: 3, sentMs: 1000 })).toEqual({ ok: false, error: 'not_found' });
+      // the sender's own rows are no one's but the target's
+      expect(data(await b.roomArcade(id, round))).toEqual({ attacks: [], out: [] });
+      await r.signInAs(2);
+      const got = data(await b.roomArcade(id, round));
+      expect(got.out).toEqual([]);
+      expect(got.attacks).toEqual([{ from: host, seq: 1, kind: 'fog', level: 3, sentMs: 1000, atMs: expect.any(Number) }]);
+      expect(await b.roomArcade(id, round + 1)).toEqual({ ok: false, error: 'not_found' });
+      await r.signOut();
+      expect(await b.roomAttack(id, round, { to: other, seq: 2, kind: 'fog', level: 3, sentMs: 1000 })).toEqual({ ok: false, error: 'failed' });
+      expect(await b.roomArcade(id, round)).toEqual({ ok: false, error: 'failed' });
+    });
+
+    check('roomArcade.out lists a submitted player', async () => {
+      const r = await rig();
+      const b = r.backend;
+      const { code, id, round, host, other } = await arcadeRound(r);
+      expect(data(await b.roomArcade(id, round)).out).toEqual([]);
+      await r.signInAs(2);
+      expect(data(await b.roomSubmit(code, round, 'forfeit'))).toEqual({ status: 'dnf' });
+      expect(data(await b.roomArcade(id, round)).out).toEqual([other]);
+      await r.signInAs(1);
+      expect(data(await b.roomArcade(id, round)).out).toEqual([other]);
+      // a player who is out takes no attack
+      expect(await b.roomAttack(id, round, { to: other, seq: 1, kind: 'tiny', level: 1, sentMs: 1000 })).toEqual({ ok: false, error: 'bad_target' });
+      expect(host).not.toBe(other);
+    });
+
+    check('a bus subscriber hears attack with to/from/seq', async () => {
+      const r = await rig();
+      const b = r.backend;
+      const { id, round, host, other } = await arcadeRound(r);
+      await r.signInAs(2);
+      const heard: unknown[] = [];
+      const up: boolean[] = [];
+      const bus = b.roomBus();
+      bus.subscribe(id, other, { nudge: () => {}, live: () => {}, react: () => {}, attack: (p) => void heard.push(p), presence: () => {}, status: (s) => void up.push(s) });
+      try {
+        await vi.waitFor(() => expect(up).toContain(true), { timeout: 10_000 });
+        await r.signInAs(1);
+        data(await b.roomAttack(id, round, { to: other, seq: 1, kind: 'rush', level: 2, sentMs: 1000 }));
+        await vi.waitFor(() => expect(heard).toEqual([{ to: other, from: host, seq: 1 }]), { timeout: 10_000 });
+      } finally {
+        bus.close();
+      }
+    }, 30_000);
 
     check('signed out: roomState is `failed`', async () => {
       const r = await rig();

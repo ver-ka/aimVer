@@ -6,9 +6,8 @@
 import { afterAll, beforeAll, beforeEach, describe, expect, it } from 'vitest';
 import { fakeCloseRound } from '../../src/account/fake/rooms';
 import { emptyState, type FakeRoomResult } from '../../src/account/fake/state';
-import { ARCADE_SENDS_MAX } from '../../src/account/verify';
 import { ROOM_CODE_ALPHABET } from '../../src/rooms/code';
-import { ROOM_REPLAY_CLAIM_MS } from '../../src/rooms/constants';
+import { ATTACK_CASES, ATTACK_ROUND_MS, ATTACK_RUN_MS, STRANGER } from '../../src/rooms/attackCases';
 import { PLACE_STANDING_CASES, placeRound, type Placed } from '../../src/rooms/score';
 import { resolveRoomSettings, type RoomSettingsInput, type StoredRoomSettings } from '../../src/rooms/settings';
 import { ATTACK_KINDS } from '../../src/sim';
@@ -33,10 +32,7 @@ const KNOCKOUT = stored({ drill: 'gridshot', durationMs: 90000, twist: null, mat
 /** A classic room's settings: its rounds' config has no arcade key. */
 const CLASSIC = stored({ drill: 'gridshot', durationMs: 30000, twist: null, match: 'one' });
 /** How long a round has run when an attack is sent, unless a test says otherwise. */
-const RUN_MS = 10_000;
-/** Per second: a sender's attacks, and a target's received (room_attack's limits). */
-const SENDS_PER_SEC = 3;
-const RECEIVED_PER_SEC = 2;
+const RUN_MS = ATTACK_RUN_MS;
 
 describe('arcade', () => {
   let db: Db;
@@ -223,72 +219,11 @@ describe('arcade', () => {
         expect(await attack(arcade.members[0], arcade.id, { to: arcade.members[1], seq: 1 })).toBe('not_found');
       });
 
-      it("refuses a round not yet open, past its length, or closed: 'closed'", async () => {
+      it("refuses a target whose account is gone: 'bad_target'", async () => {
         const { id, members: [a, b, c] } = await playing(3);
-        const dur = durationOf(SCORE_RACE);
-        expect(await attack(a, id, { to: b, seq: 1, runMs: -1, sentMs: 0 })).toBe('closed');
-        expect(await attack(a, id, { to: b, seq: 1, runMs: 0 })).toBe('ok');
-        expect(await attack(b, id, { to: c, seq: 1, runMs: dur })).toBe('ok');
-        expect(await attack(c, id, { to: a, seq: 1, runMs: dur + 1, sentMs: dur })).toBe('closed');
-        await db.sql(`update public.room_rounds set closed_at = now() where room_id = $1`, [id]);
-        expect(await attack(c, id, { to: a, seq: 1 })).toBe('closed');
-      });
-
-      it("refuses a caller with a result: 'done'", async () => {
-        const { id, members: [a, b] } = await playing(3);
-        expect(await submit(a, id, { status: 'ok', score: 10 })).toMatchObject({ fresh: true });
-        expect(await attack(a, id, { to: b, seq: 1 })).toBe('done');
-      });
-
-      it(`refuses a caller holding a replay claim younger than ${ROOM_REPLAY_CLAIM_MS / 1000} s: 'judging'`, async () => {
-        const { id, code, members: [a, b] } = await playing(3);
-        expect(await svc(`public.room_round($1, $2, $3)`, [a, code, 1])).toMatchObject({ claim: 'ok' });
-        expect(await attack(a, id, { to: b, seq: 1 })).toBe('judging');
-        // another player's claim holds nobody else
-        expect(await attack(b, id, { to: a, seq: 1 })).toBe('ok');
-        const claimAt = (ms: number) => (q: Q) =>
-          q(`update public.room_limits set at = now() - $2::integer * interval '1 millisecond' where user_id = $1 and kind = 'replay'`, [a, ms]);
-        expect(await attack(a, id, { to: b, seq: 1, prep: claimAt(ROOM_REPLAY_CLAIM_MS - 1) })).toBe('judging');
-        expect(await attack(a, id, { to: b, seq: 1, prep: claimAt(ROOM_REPLAY_CLAIM_MS) })).toBe('ok');
-      });
-
-      it("refuses a target off the roster, the caller, a target with a result, or one whose account is gone: 'bad_target'", async () => {
-        const { id, members: [a, b, c, d] } = await playing(4);
-        const stranger = await player();
-        expect(await attack(a, id, { to: stranger, seq: 1 })).toBe('bad_target');
-        expect(await attack(a, id, { to: a, seq: 1 })).toBe('bad_target');
-        await result(id, b, 'dnf');
-        expect(await attack(a, id, { to: b, seq: 1 })).toBe('bad_target');
         await db.sql(`delete from auth.users where id = $1`, [c]);
         expect(await attack(a, id, { to: c, seq: 1 })).toBe('bad_target');
-        expect(await attack(a, id, { to: d, seq: 1 })).toBe('ok');
-      });
-
-      it("refuses a seq that does not rise, or is out of 1..1023: 'bad_seq'", async () => {
-        const { id, members: [a, b] } = await playing(2);
-        expect(await attack(a, id, { to: b, seq: 0 })).toBe('bad_seq');
-        expect(await attack(a, id, { to: b, seq: -1 })).toBe('bad_seq');
-        expect(await attack(a, id, { to: b, seq: 1024 })).toBe('bad_seq');
-        expect(await attack(a, id, { to: b, seq: 3 })).toBe('ok');
-        expect(await attack(a, id, { to: b, seq: 3, prep: age(id, 2000) })).toBe('bad_seq');
-        expect(await attack(a, id, { to: b, seq: 2, prep: age(id, 2000) })).toBe('bad_seq');
-        // seq rises per sender: b's own count starts over
-        expect(await attack(b, id, { to: a, seq: 1, prep: age(id, 2000) })).toBe('ok');
-        expect(await attack(a, id, { to: b, seq: 1023, prep: age(id, 2000) })).toBe('ok');
-        expect(await attack(a, id, { to: b, seq: 1024, prep: age(id, 2000) })).toBe('bad_seq');
-      });
-
-      it("refuses sent_ms 3001 off the server's run time, out of 0..2000000, or a bad kind or level: 'bad_time'", async () => {
-        const { id, members: [a, b] } = await playing(2);
-        expect(await attack(a, id, { to: b, seq: 1, sentMs: RUN_MS + 3001 })).toBe('bad_time');
-        expect(await attack(a, id, { to: b, seq: 1, sentMs: RUN_MS - 3001 })).toBe('bad_time');
-        // within 3000 of the run time, but under the table's bound
-        expect(await attack(a, id, { to: b, seq: 1, runMs: 0, sentMs: -1 })).toBe('bad_time');
-        expect(await attack(a, id, { to: b, seq: 1, kind: 'nuke' })).toBe('bad_time');
-        expect(await attack(a, id, { to: b, seq: 1, kind: 'TINY' })).toBe('bad_time');
-        expect(await attack(a, id, { to: b, seq: 1, level: 0 })).toBe('bad_time');
-        expect(await attack(a, id, { to: b, seq: 1, level: 5 })).toBe('bad_time');
-        expect(await rows(id)).toEqual([]);
+        expect(await attack(a, id, { to: b, seq: 1 })).toBe('ok');
       });
 
       it("sent_ms over 2000000 is 'bad_time' even within 3000 of a run that long", async () => {
@@ -296,12 +231,6 @@ describe('arcade', () => {
         await db.sql(`update public.room_rounds set config = jsonb_set(config, '{durationMs}', '2100000') where room_id = $1`, [id]);
         expect(await attack(a, id, { to: b, seq: 1, runMs: 1_999_000, sentMs: 2_000_001 })).toBe('bad_time');
         expect(await attack(a, id, { to: b, seq: 1, runMs: 1_999_000, sentMs: 2_000_000 })).toBe('ok');
-      });
-
-      it("refuses past the send limits: 'too_fast' (the limits' own test is below)", async () => {
-        const { id, members: [a, b, c] } = await playing(3);
-        await seed(id, a, c, [1, 2, 3], 0);
-        expect(await attack(a, id, { to: b, seq: 4 })).toBe('too_fast');
       });
 
       it('null arguments answer the first refusal that applies, never an error', async () => {
@@ -316,79 +245,58 @@ describe('arcade', () => {
         expect(await rows(id)).toEqual([]);
       });
 
-      it('answers the first refusal in order: not_found, closed, done, judging, bad_target, bad_seq, bad_time, too_fast', async () => {
-        const { id, code, members: [a, b, c] } = await playing(3);
-        const stranger = await player();
-        const dur = durationOf(SCORE_RACE);
-        // a: three rows to c in the last second (seq 1..3), a replay claim and a result
-        await seed(id, a, c, [1, 2, 3], 0);
-        expect(await svc(`public.room_round($1, $2, $3)`, [a, code, 1])).toMatchObject({ claim: 'ok' });
-        await result(id, a);
-        const worst: Attack = { to: a, seq: 2, sentMs: RUN_MS + 5000, runMs: dur + 1 };
-        expect(await attack(stranger, id, worst)).toBe('not_found');
-        expect(await attack(a, id, worst)).toBe('closed');
-        expect(await attack(a, id, { ...worst, runMs: RUN_MS })).toBe('done');
-        await db.sql(`delete from public.room_results where room_id = $1`, [id]);
-        expect(await attack(a, id, { ...worst, runMs: RUN_MS })).toBe('judging');
-        await db.sql(`delete from public.room_limits where user_id = $1`, [a]);
-        expect(await attack(a, id, { ...worst, runMs: RUN_MS })).toBe('bad_target');
-        expect(await attack(a, id, { ...worst, runMs: RUN_MS, to: b })).toBe('bad_seq');
-        expect(await attack(a, id, { ...worst, runMs: RUN_MS, to: b, seq: 4 })).toBe('bad_time');
-        expect(await attack(a, id, { to: b, seq: 4, prep: ago(id, 0) })).toBe('too_fast');
-        expect(await attack(a, id, { to: b, seq: 4, prep: ago(id, 1000) })).toBe('ok');
+    });
+
+    describe('ATTACK_CASES (the same table runs on the fake)', () => {
+      it('the table plays the score race of ATTACK_ROUND_MS', () => {
+        expect(durationOf(SCORE_RACE)).toBe(ATTACK_ROUND_MS);
       });
+
+      for (const c of ATTACK_CASES) {
+        it(c.name, async () => {
+          const { setup: u, input: i } = c;
+          const { id, members } = await playing(u.players, u.classic ? CLASSIC : SCORE_RACE);
+          const stranger = await player();
+          const who = (n: number | null): string | null => (n === null ? null : n === STRANGER ? stranger : members[n]);
+          const runMs = u.runMs ?? ATTACK_RUN_MS;
+          for (const x of u.results ?? []) await result(id, members[x]);
+          // Everything dated from the call's own now(), so the windows' edges are exact.
+          const prep = async (q: Q) => {
+            if (u.closed) await q(`update public.room_rounds set closed_at = now() where room_id = $1`, [id]);
+            if (u.claim) {
+              await q(`insert into public.room_limits (user_id, kind, room_id, round, at) values ($1, 'replay', $2, 1, now() - $3::integer * interval '1 millisecond')`, [
+                members[u.claim.player],
+                id,
+                u.claim.agoMs,
+              ]);
+            }
+            for (const x of u.rows ?? []) {
+              await q(
+                `insert into public.room_attacks (room_id, round, from_id, to_id, seq, kind, level, sent_ms, created_at)
+                 select $1, 1, $2, $3, s, 'tiny', 1, 0, now() - $5::integer * interval '1 millisecond' from unnest($4::integer[]) s`,
+                [id, members[x.from], members[x.to], x.seqs, x.agoMs],
+              );
+            }
+          };
+          const got = await attack(who(i.as)!, id, {
+            to: who(i.to),
+            seq: i.seq,
+            kind: i.kind,
+            level: i.level,
+            sentMs: i.sentMs === undefined ? runMs + (i.sentOff ?? 0) : i.sentMs,
+            round: i.round,
+            runMs,
+            prep,
+          });
+          expect(got).toBe(c.want);
+          // the call's transaction commits: its seeded rows stay, and only an ok adds one
+          const seeded = (u.rows ?? []).reduce((n, x) => n + x.seqs.length, 0);
+          expect((await rows(id)).length).toBe(seeded + (c.want === 'ok' ? 1 : 0));
+        });
+      }
     });
 
     describe('limits', () => {
-      it("sent_ms within 3000 of the server's run time, either side, is accepted", async () => {
-        const { id, members: [a, b] } = await playing(2);
-        expect(await attack(a, id, { to: b, seq: 1, sentMs: RUN_MS - 3000 })).toBe('ok');
-        expect(await attack(a, id, { to: b, seq: 2, sentMs: RUN_MS + 3000, prep: age(id, 2000) })).toBe('ok');
-        expect(await attack(a, id, { to: b, seq: 3, sentMs: RUN_MS + 3001, prep: age(id, 2000) })).toBe('bad_time');
-        expect(await attack(a, id, { to: b, seq: 3, sentMs: RUN_MS - 3001, prep: age(id, 2000) })).toBe('bad_time');
-      });
-
-      it('a gap in seq is accepted (1 then 5)', async () => {
-        const { id, members: [a, b] } = await playing(2);
-        expect(await attack(a, id, { to: b, seq: 1 })).toBe('ok');
-        expect(await attack(a, id, { to: b, seq: 5, prep: age(id, 2000) })).toBe('ok');
-        expect(await attack(a, id, { to: b, seq: 4, prep: age(id, 2000) })).toBe('bad_seq');
-        expect(await attack(a, id, { to: b, seq: 6, prep: age(id, 2000) })).toBe('ok');
-        expect((await rows(id)).map((r) => r.seq)).toEqual([1, 5, 6]);
-      });
-
-      it(`${SENDS_PER_SEC} per second per sender, ${ARCADE_SENDS_MAX} per round, ${RECEIVED_PER_SEC} per second per target`, async () => {
-        const { id, members: [a, b, c, d] } = await playing(4);
-        // per sender: three to three targets (one each), then the fourth waits out the second
-        expect(await attack(a, id, { to: b, seq: 1 })).toBe('ok');
-        expect(await attack(a, id, { to: c, seq: 2 })).toBe('ok');
-        expect(await attack(a, id, { to: d, seq: 3 })).toBe('ok');
-        expect(await attack(a, id, { to: b, seq: 4 })).toBe('too_fast');
-        expect(await attack(a, id, { to: b, seq: 4, prep: ago(id, 999) })).toBe('too_fast');
-        expect(await attack(a, id, { to: b, seq: 4, prep: ago(id, 1000) })).toBe('ok');
-        await db.sql(`delete from public.room_attacks where room_id = $1`, [id]);
-
-        // per target: two from anyone in the last second
-        expect(await attack(b, id, { to: a, seq: 1 })).toBe('ok');
-        expect(await attack(c, id, { to: a, seq: 1 })).toBe('ok');
-        expect(await attack(d, id, { to: a, seq: 1 })).toBe('too_fast');
-        expect(await attack(d, id, { to: a, seq: 1, prep: ago(id, 999) })).toBe('too_fast');
-        expect(await attack(d, id, { to: b, seq: 1 })).toBe('ok');
-        expect(await attack(d, id, { to: a, seq: 2, prep: ago(id, 1000) })).toBe('ok');
-        await db.sql(`delete from public.room_attacks where room_id = $1`, [id]);
-
-        // per round: ARCADE_SENDS_MAX in all, whenever sent; others' rows do not count
-        await seed(id, a, b, Array.from({ length: ARCADE_SENDS_MAX - 1 }, (_, i) => i + 1), 10_000);
-        await seed(id, b, a, Array.from({ length: ARCADE_SENDS_MAX }, (_, i) => i + 1), 10_000);
-        expect(await attack(a, id, { to: c, seq: ARCADE_SENDS_MAX })).toBe('ok');
-        expect(await attack(a, id, { to: c, seq: ARCADE_SENDS_MAX + 1, prep: age(id, 10_000) })).toBe('too_fast');
-        expect(await attack(b, id, { to: c, seq: ARCADE_SENDS_MAX + 1 })).toBe('too_fast');
-        expect(await attack(c, id, { to: d, seq: 1 })).toBe('ok');
-        expect((await db.sql<{ n: number }>(`select count(*)::int as n from public.room_attacks where room_id = $1 and from_id = $2`, [id, a]))[0].n).toBe(
-          ARCADE_SENDS_MAX,
-        );
-      });
-
       it('two calls with one seq: one is ok and the other bad_seq', async () => {
         const { id, members: [a, b] } = await playing(2);
         const both = await Promise.all([attack(a, id, { to: b, seq: 1 }), attack(a, id, { to: b, seq: 1 })]);

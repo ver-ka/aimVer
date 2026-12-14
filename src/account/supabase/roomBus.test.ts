@@ -101,6 +101,7 @@ function rig() {
     nudge: () => seen.push(['nudge']),
     live: (p) => seen.push(['live', p]),
     react: (p) => seen.push(['react', p]),
+    attack: (p) => seen.push(['attack', p]),
     presence: (uids) => seen.push(['presence', uids]),
     status: (up) => seen.push(['status', up]),
   };
@@ -112,6 +113,7 @@ function rig() {
       nudge: () => heard.push(['nudge']),
       live: (p) => heard.push(['live', p]),
       react: (p) => heard.push(['react', p]),
+      attack: (p) => heard.push(['attack', p]),
       presence: (uids) => heard.push(['presence', uids]),
       status: (up) => heard.push(['status', up]),
     };
@@ -141,6 +143,7 @@ describe('SupabaseRoomBus', () => {
       ['broadcast', { event: 'nudge' }],
       ['broadcast', { event: 'live' }],
       ['broadcast', { event: 'react' }],
+      ['broadcast', { event: 'attack' }],
       ['presence', { event: 'sync' }],
     ]);
     ch.fire('SUBSCRIBED');
@@ -157,6 +160,26 @@ describe('SupabaseRoomBus', () => {
       ['live', { uid: OTHER, round: 1, score: 5 }],
       ['react', { uid: OTHER, r: 'gg' }],
       ['presence', [ME, OTHER]],
+    ]);
+  });
+
+  it('attack is delivered for a well-formed { to, from, seq } only, as { to, from, seq }', async () => {
+    const { bus, channels, seen, h } = rig();
+    bus.subscribe(ROOM, ME, h);
+    await settle();
+    const ch = channels[0];
+    ch.fire('SUBSCRIBED');
+    seen.length = 0;
+    ch.emit('broadcast', 'attack', { to: ME, from: OTHER, seq: 7, extra: true });
+    ch.emit('broadcast', 'attack', { to: ME, from: OTHER, seq: 1 });
+    ch.emit('broadcast', 'attack', { to: ME, from: OTHER, seq: 1023 });
+    for (const bad of [undefined, null, 'x', [], {}, { to: ME, from: OTHER, seq: 0 }, { to: ME, from: OTHER, seq: 1024 }, { to: ME, from: OTHER, seq: 2.5 }, { to: ME, from: OTHER, seq: '2' }, { to: 5, from: OTHER, seq: 2 }, { to: ME, from: null, seq: 2 }, { from: OTHER, seq: 2 }]) {
+      ch.emit('broadcast', 'attack', bad);
+    }
+    expect(seen).toEqual([
+      ['attack', { to: ME, from: OTHER, seq: 7 }],
+      ['attack', { to: ME, from: OTHER, seq: 1 }],
+      ['attack', { to: ME, from: OTHER, seq: 1023 }],
     ]);
   });
 

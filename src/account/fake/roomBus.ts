@@ -20,7 +20,7 @@
 // clears. Going down leaves the last presence list where it was (as Realtime does); `close()` reports
 // nothing, so a Realtime bus must not pass on the CLOSED its own close causes.
 
-import type { RoomBus, RoomBusHandlers } from '../../rooms/bus';
+import { attackPing, type RoomBus, type RoomBusHandlers } from '../../rooms/bus';
 import { FAKE_ROOMS_CHANNEL } from './nudge';
 
 /** How often a bus asks who is there. */
@@ -140,6 +140,11 @@ export class FakeRoomBus implements RoomBus {
       case 'react':
         h.react(msg.payload);
         return;
+      case 'attack': {
+        const a = attackPing(msg.payload);
+        if (a !== null) h.attack(a);
+        return;
+      }
       case 'presence':
         this.presence(msg.payload);
     }

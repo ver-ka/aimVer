@@ -7,9 +7,10 @@
 import { StorageApiError, createClient, isAuthRetryableFetchError, type Session, type SupabaseClient } from '@supabase/supabase-js';
 import type { RunSummary } from '../../store';
 import type { AccountExport, Backend, UnreadRow, BestRow, BoardRow, DailyDay, DailyMe, Doc, DocKind, Page, ProfilePage, Provider, PublicRun, RecentRow, Res, RunRow, SeasonPodium, SeriesPoint, SessionUser, SubmitError, SubmitResult, Ticket } from '../backend';
-import { ROOM_JOIN_ERRORS, ROOM_SETTINGS_ERRORS, ROOM_START_ERRORS, roomCreateResOf, roomResOf, roomSubmitResOf, submitResOf } from '../backend';
-import type { RoomCreateRes, RoomJoinError, RoomRun, RoomSettingsError, RoomStartError, RoomStateRes, RoomSubmitError } from '../backend';
+import { ROOM_ATTACK_ERRORS, ROOM_JOIN_ERRORS, ROOM_SETTINGS_ERRORS, ROOM_START_ERRORS, roomCreateResOf, roomResOf, roomSubmitResOf, submitResOf } from '../backend';
+import type { AttackRow, AttackSend, RoomAttackError, RoomCreateRes, RoomJoinError, RoomRun, RoomSettingsError, RoomStartError, RoomStateRes, RoomSubmitError } from '../backend';
 import type { RoomBus } from '../../rooms/bus';
+import { ATTACK_KINDS, type AttackKind } from '../../sim';
 import type { RoomStatus } from '../../rooms/score';
 import type { RoomSettingsInput } from '../../rooms/settings';
 import type { RoomAction, RoomActError, RoomPeek } from '../../rooms/state';
@@ -827,6 +828,43 @@ export class SupabaseBackend implements Backend {
     });
   }
 
+  /**
+   * room_attack by rpc as the player. Its text answer is a RoomAttackError as it is, or 'ok'; any
+   * other answer, a PostgREST error and a call that never arrived are `network` (a refusal the page
+   * cannot act on, and which a retry may clear). Signed out is `failed`, offline (unasked) `offline`.
+   */
+  roomAttack(roomId: string, round: number, a: AttackSend): Promise<Res<null, RoomAttackError>> {
+    return this.signedIn(async (): Promise<Res<null, RoomAttackError>> => {
+      try {
+        const { data } = await this.db
+          .rpc('room_attack', { p_room: roomId, p_round: round, p_to: a.to, p_seq: a.seq, p_kind: a.kind, p_level: a.level, p_sent_ms: a.sentMs })
+          .throwOnError();
+        if (data === 'ok') return ok(null);
+        return typeof data === 'string' && (ROOM_ATTACK_ERRORS as readonly string[]).includes(data) ? { ok: false, error: data as RoomAttackError } : NETWORK;
+      } catch {
+        return NETWORK;
+      }
+    });
+  }
+
+  /**
+   * room_arcade by rpc as the player: the attacks aimed at them and who is out. `not_found` as the
+   * database answers it; an answer this app cannot read, a PostgREST error or a call that never
+   * arrived is `network`.
+   */
+  roomArcade(roomId: string, round: number): Promise<Res<{ attacks: AttackRow[]; out: string[] }, 'not_found' | 'network'>> {
+    return this.signedIn(async (): Promise<Res<{ attacks: AttackRow[]; out: string[] }, 'not_found' | 'network'>> => {
+      try {
+        const { data } = await this.db.rpc('room_arcade', { p_room: roomId, p_round: round }).throwOnError();
+        if (errorField(data) === 'not_found') return { ok: false, error: 'not_found' };
+        const read = arcadeOf(data);
+        return read === null ? NETWORK : ok(read);
+      } catch {
+        return NETWORK;
+      }
+    });
+  }
+
   /** room_peek (signed in only; POST, never a read-only GET: it records the peek for its limit). */
   roomPeek(code: string): Promise<Res<RoomPeek | null, 'too_fast'>> {
     return this.signedIn(async (): Promise<Res<RoomPeek | null, 'too_fast'>> => {
@@ -864,6 +902,31 @@ export class SupabaseBackend implements Backend {
   roomBus(): RoomBus {
     return new SupabaseRoomBus(this.db);
   }
+}
+
+const NETWORK = { ok: false, error: 'network' } as const;
+
+/** room_arcade's answer `{ attacks, out }` as the app reads it, or null for anything else. */
+function arcadeOf(v: unknown): { attacks: AttackRow[]; out: string[] } | null {
+  const a = typeof v === 'object' && v !== null && !Array.isArray(v) ? (v as Record<string, unknown>) : null;
+  if (a === null || !Array.isArray(a.attacks) || !Array.isArray(a.out) || !a.out.every((u) => typeof u === 'string')) return null;
+  const attacks: AttackRow[] = [];
+  for (const x of a.attacks) {
+    const k = typeof x === 'object' && x !== null && !Array.isArray(x) ? (x as Record<string, unknown>) : null;
+    if (
+      k === null ||
+      typeof k.from !== 'string' ||
+      !Number.isSafeInteger(k.seq) ||
+      !(ATTACK_KINDS as readonly unknown[]).includes(k.kind) ||
+      !(k.level === 1 || k.level === 2 || k.level === 3 || k.level === 4) ||
+      !Number.isSafeInteger(k.sentMs) ||
+      !Number.isSafeInteger(k.atMs)
+    ) {
+      return null;
+    }
+    attacks.push({ from: k.from, seq: k.seq as number, kind: k.kind as AttackKind, level: k.level, sentMs: k.sentMs as number, atMs: k.atMs as number });
+  }
+  return { attacks, out: [...(a.out as string[])] };
 }
 
 /** rooms_public's limit: the most it gives. */

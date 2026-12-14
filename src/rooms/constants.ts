@@ -21,6 +21,15 @@ export const ROOM_REPLAY_CLAIM_MS = 10000;
 /** Member writes one member may make per ROOM_ACTS_WINDOW_MS (past it `busy`). */
 export const ROOM_ACTS_MAX = 60;
 export const ROOM_ACTS_WINDOW_MS = 60000;
+/** The most attacks one player may send in a round (room_attack's cap): an arcade log holds at most (roster − 1) × this many incoming. */
+export const ARCADE_SENDS_MAX = 120;
+/** room_attack's per-second limits: a sender's attacks, and a target's received. */
+export const ARCADE_SENDS_PER_SEC = 3;
+export const ARCADE_RECEIVED_PER_SEC = 2;
+/** room_attack's bounds: seq in 1..ARCADE_SEQ_MAX, sent_ms in 0..ARCADE_SENT_MS_MAX and within ARCADE_SENT_SKEW_MS of the server's run time. */
+export const ARCADE_SEQ_MAX = 1023;
+export const ARCADE_SENT_MS_MAX = 2000000;
+export const ARCADE_SENT_SKEW_MS = 3000;
 /** From start to go. */
 export const ROUND_LEAD_MS = 5000;
 /** After a round's length, the time left to submit before its deadline. */

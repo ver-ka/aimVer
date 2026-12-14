@@ -427,6 +427,8 @@ export class RoomController {
       nudge: () => {
         if (n === this.sub) this.nudged();
       },
+      // An attack's wake-up is the arcade game's (the room page has no use for it yet).
+      attack: () => {},
       live: (p) => {
         if (n !== this.sub) return;
         const m = liveAccepted(p, this.openRound());

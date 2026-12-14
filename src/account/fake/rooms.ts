@@ -21,6 +21,12 @@
 // when the user is deleted (fakeRoomsUserDeleted, from the server store's deleteUser).
 
 import {
+  ARCADE_RECEIVED_PER_SEC,
+  ARCADE_SENDS_MAX,
+  ARCADE_SENDS_PER_SEC,
+  ARCADE_SENT_MS_MAX,
+  ARCADE_SENT_SKEW_MS,
+  ARCADE_SEQ_MAX,
   HOST_AWAY_MS,
   MEMBER_STALE_MS,
   PRESENT_MS,
@@ -44,7 +50,9 @@ import {
 import { placeRound, standingsOf } from '../../rooms/score';
 import type { StoredRoomSettings } from '../../rooms/settings';
 import { phaseOf, type RoomAction, type RoomActError, type RoomMember, type RoomPeek, type RoomPhase, type RoomRead, type RoomResult, type RoomState } from '../../rooms/state';
-import type { RoomResultRow, RoomRoundRow } from '../../server/store';
+import type { RoomResultRow, RoomResultStored, RoomRoundRow } from '../../server/store';
+import { ATTACK_KINDS, type AttackKind, type Level } from '../../sim';
+import type { AttackRow, AttackSend, RoomAttackError } from '../backend';
 import { publicAvatarShown, supporterActive, type FakeRoom, type FakeRoomMember, type FakeRound, type FakeState } from './state';
 
 type Nudge = (roomId: string) => void;
@@ -81,6 +89,7 @@ export function fakeRoomsUserDeleted(s: FakeState, userId: string): void {
   for (const r of s.rooms ?? []) {
     r.members = r.members.filter((m) => m.userId !== userId);
     r.results = r.results.filter((x) => x.userId !== userId);
+    if (r.attacks) r.attacks = r.attacks.filter((a) => a.from !== userId && a.to !== userId);
     if (r.host === userId) r.host = null;
   }
   if (s.roomLimits) s.roomLimits = s.roomLimits.filter((l) => l.userId !== userId);
@@ -418,15 +427,17 @@ export function fakeRoomSubmit(
   result: RoomResultRow,
   now: number,
   nudge: Nudge,
-): { fresh: boolean; result: RoomResultRow } | { error: 'no_round' } {
+): { fresh: boolean; result: RoomResultStored } | { error: 'no_round' } {
   const room = rooms(s).find((r) => r.id === roomId);
   if (room === undefined) return { error: 'no_round' };
   const rr = room.rounds.find((r) => r.round === round);
   if (rr === undefined || !rr.roster.includes(userId)) return { error: 'no_round' };
   let wrote = false;
   if (rr.closedAt === null && !room.results.some((x) => x.round === round && x.userId === userId)) {
-    const { status, reason, score, hits, shots, accuracy } = result;
-    room.results.push({ round, userId, status, reason: reason ?? null, score: score ?? 0, hits: hits ?? 0, shots: shots ?? 0, accuracy: accuracy ?? 0, place: null, points: null, at: now });
+    const { status, reason, score, hits, shots, accuracy, standing } = result;
+    // room_submit's: a number a double holds, else null
+    const stand = typeof standing === 'number' && Number.isFinite(standing) ? standing : null;
+    room.results.push({ round, userId, status, reason: reason ?? null, score: score ?? 0, hits: hits ?? 0, shots: shots ?? 0, accuracy: accuracy ?? 0, place: null, points: null, at: now, standing: stand });
     wrote = true;
   }
   const y = room.results.find((x) => x.round === round && x.userId === userId);
@@ -657,4 +668,103 @@ export function fakeTopicMember(s: FakeState, userId: string, topic: string): bo
   if (!TOPIC.test(topic)) return false;
   const id = topic.slice('room:'.length).toLowerCase();
   return rooms(s).some((r) => r.id.toLowerCase() === id && r.closedAt === null && r.members.some((m) => m.userId === userId && current(m)));
+}
+
+// Arcade (20261204000025_arcade.sql) ------------------------------------------------------------------
+
+/** The round `n` of room `roomId` when it is an arcade round (its config has an arcade object), with its room. */
+function arcadeRound(s: FakeState, roomId: string, n: number): { room: FakeRoom; rr: FakeRound } | undefined {
+  const room = rooms(s).find((r) => r.id === roomId);
+  const rr = room?.rounds.find((r) => r.round === n);
+  return room === undefined || rr === undefined || typeof rr.config.arcade !== 'object' || rr.config.arcade === null ? undefined : { room, rr };
+}
+
+const KIND = ATTACK_KINDS as readonly unknown[];
+const has = (room: FakeRoom, n: number, u: string): boolean => room.results.some((x) => x.round === n && x.userId === u);
+
+/**
+ * room_attack: an attack from `userId` to `a.to` in round `round` of room `roomId`: 'ok' (a row
+ * written; the caller broadcasts the ping) or the first refusal, in the SQL's order, on the fake's
+ * clock `now` (for created_at, go_at and every window):
+ *  1. not_found: no such round, not an arcade round, the caller off the roster or with no account;
+ *  2. closed: closed, or `now` before go_at or past go_at + the config's durationMs;
+ *  3. done: the caller has a result;
+ *  4. judging: the caller holds a replay claim younger than ROOM_REPLAY_CLAIM_MS;
+ *  5. bad_target: the target off the roster, the caller, with a result, or with no account;
+ *  6. bad_seq: a seq not above the caller's highest this round, or over ARCADE_SEQ_MAX (or not a whole 1+);
+ *  7. bad_time: sent_ms outside 0..ARCADE_SENT_MS_MAX or more than ARCADE_SENT_SKEW_MS from the run time
+ *     (now - go_at), or a kind or level not the table's;
+ *  8. too_fast: ARCADE_SENDS_PER_SEC from the caller in the last second or ARCADE_SENDS_MAX this round,
+ *     or ARCADE_RECEIVED_PER_SEC to the target in the last second.
+ * No member write: nothing is counted, marked seen or nudged.
+ */
+export function fakeRoomAttack(s: FakeState, userId: string, roomId: string, round: number, a: AttackSend, now: number): Exclude<RoomAttackError, 'network'> | 'ok' {
+  const found = arcadeRound(s, roomId, round);
+  if (found === undefined || !found.rr.roster.includes(userId) || !hasUser(s, userId)) return 'not_found';
+  const { room, rr } = found;
+  const dur = rr.config.durationMs;
+  if (rr.closedAt !== null || !Number.isInteger(dur) || now < rr.goAt || now > rr.goAt + dur) return 'closed';
+  if (has(room, round, userId)) return 'done';
+  if ((s.roomLimits ?? []).some((l) => l.userId === userId && l.kind === 'replay' && l.roomId === roomId && l.round === round && l.at > now - ROOM_REPLAY_CLAIM_MS)) return 'judging';
+  if (typeof a.to !== 'string' || a.to === userId || !rr.roster.includes(a.to) || !hasUser(s, a.to) || has(room, round, a.to)) return 'bad_target';
+  const rows = (room.attacks ?? []).filter((k) => k.round === round);
+  const mine = rows.filter((k) => k.from === userId);
+  if (!Number.isInteger(a.seq) || a.seq > ARCADE_SEQ_MAX || a.seq <= mine.reduce((m, k) => Math.max(m, k.seq), 0)) return 'bad_seq';
+  if (
+    !Number.isInteger(a.sentMs) ||
+    a.sentMs < 0 ||
+    a.sentMs > ARCADE_SENT_MS_MAX ||
+    Math.abs(a.sentMs - (now - rr.goAt)) > ARCADE_SENT_SKEW_MS ||
+    !KIND.includes(a.kind) ||
+    !Number.isInteger(a.level) ||
+    a.level < 1 ||
+    a.level > 4
+  ) {
+    return 'bad_time';
+  }
+  const last = (k: { at: number }) => k.at > now - 1000;
+  if (mine.filter(last).length >= ARCADE_SENDS_PER_SEC || mine.length >= ARCADE_SENDS_MAX || rows.filter((k) => k.to === a.to).filter(last).length >= ARCADE_RECEIVED_PER_SEC) return 'too_fast';
+  (room.attacks ??= []).push({ round, from: userId, to: a.to, seq: a.seq, kind: a.kind as AttackKind, level: a.level as Level, sentMs: a.sentMs, at: now });
+  return 'ok';
+}
+
+const landed = (a: { at: number; from: string; seq: number }, b: { at: number; from: string; seq: number }): number => a.at - b.at || byId(a.from, b.from) || a.seq - b.seq;
+
+/**
+ * room_arcade: the attacks aimed at `userId` in round `round` (created order, `atMs` from go_at) and
+ * the roster players with a result for it (any status), in roster order; `not_found` for a round that
+ * is no arcade round, or a caller off its roster.
+ */
+export function fakeRoomArcade(s: FakeState, userId: string, roomId: string, round: number): { attacks: AttackRow[]; out: string[] } | { error: 'not_found' } {
+  const found = arcadeRound(s, roomId, round);
+  if (found === undefined || !found.rr.roster.includes(userId)) return { error: 'not_found' };
+  const { room, rr } = found;
+  return {
+    attacks: (room.attacks ?? [])
+      .filter((k) => k.round === round && k.to === userId)
+      .sort(landed)
+      .map((k) => ({ from: k.from, seq: k.seq, kind: k.kind, level: k.level, sentMs: k.sentMs, atMs: k.at - rr.goAt })),
+    out: rr.roster.filter((u) => has(room, round, u)),
+  };
+}
+
+/** room_arcade_of (service role): every attack and result of the round, the results by user id; empty for no such round. */
+export function fakeRoomArcadeOf(
+  s: FakeState,
+  roomId: string,
+  round: number,
+): { attacks: (AttackRow & { to: string })[]; results: { userId: string; status: RoomResultRow['status']; standing: number | null }[] } {
+  const room = rooms(s).find((r) => r.id === roomId);
+  const rr = room?.rounds.find((r) => r.round === round);
+  if (room === undefined || rr === undefined) return { attacks: [], results: [] };
+  return {
+    attacks: (room.attacks ?? [])
+      .filter((k) => k.round === round)
+      .sort(landed)
+      .map((k) => ({ from: k.from, to: k.to, seq: k.seq, kind: k.kind, level: k.level, sentMs: k.sentMs, atMs: k.at - rr.goAt })),
+    results: room.results
+      .filter((x) => x.round === round)
+      .sort((a, b) => byId(a.userId, b.userId))
+      .map((x) => ({ userId: x.userId, status: x.status, standing: x.standing ?? null })),
+  };
 }

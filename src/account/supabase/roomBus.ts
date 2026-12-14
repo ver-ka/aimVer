@@ -16,14 +16,15 @@
 //   same client (any bus: the app takes a fresh one each time) waits for every earlier removal, and a
 //   channel handed back still in use is never bound to; a bus removes only channels it made.
 // - broadcast.self is off: a player never hears their own send. Payloads are passed on as they came:
-//   a broadcast does not prove its sender (src/rooms/live.ts filters what is shown).
+//   a broadcast does not prove its sender (src/rooms/live.ts filters what is shown). 'attack' is the
+//   exception: only a well-formed { to, from, seq } is delivered (attackPing), anything else dropped.
 // The token: realtime.setAuth() (no argument) takes the session's access token through the client's
 // accessToken callback before the private join; supabase-js passes a refreshed token to Realtime itself
 // (TOKEN_REFRESHED → realtime.setAuth(token), sent to joined channels as access_token), so a channel
 // outlives its first token.
 
 import type { RealtimeChannel, SupabaseClient } from '@supabase/supabase-js';
-import type { RoomBus, RoomBusHandlers } from '../../rooms/bus';
+import { attackPing, type RoomBus, type RoomBusHandlers } from '../../rooms/bus';
 
 type Client = Pick<SupabaseClient, 'channel' | 'removeChannel' | 'realtime'>;
 
@@ -95,6 +96,10 @@ export class SupabaseRoomBus implements RoomBus {
           })
           .on('broadcast', { event: 'react' }, (m: { payload?: unknown }) => {
             if (live()) h.react(m.payload);
+          })
+          .on('broadcast', { event: 'attack' }, (m: { payload?: unknown }) => {
+            const a = attackPing(m.payload);
+            if (live() && a !== null) h.attack(a);
           })
           .on('presence', { event: 'sync' }, () => {
             if (live()) h.presence([uid, ...Object.keys(own.presenceState()).filter((k) => k !== uid)]);

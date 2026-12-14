@@ -14,6 +14,7 @@ import type { DailyRow } from '../../server/store';
 import type { TwistId } from '../../daily/twists';
 import type { RoomStatus } from '../../rooms/score';
 import type { RoundConfig, StoredRoomSettings } from '../../rooms/settings';
+import type { AttackKind, Level } from '../../sim';
 
 /** The user each provider signs in as, so signing in again with a provider returns to the same player. */
 export const PROVIDER_USERS: Readonly<Record<Provider, string>> = {
@@ -128,7 +129,12 @@ export interface FakeRoomResult {
   place: number | null;
   points: number | null;
   at: number;
+  /** A knockout round's standing (room_results.standing); absent or null for none. */
+  standing?: number | null;
 }
+
+/** A row of room_attacks: an attack of round `round`, `at` (ms) its created_at. */
+export interface FakeAttack { round: number; from: string; to: string; seq: number; kind: AttackKind; level: Level; sentMs: number; at: number }
 
 /** A row of rooms with its members, rounds and results (the fake's mirror is src/account/fake/rooms.ts). */
 export interface FakeRoom {
@@ -145,6 +151,8 @@ export interface FakeRoom {
   members: FakeRoomMember[];
   rounds: FakeRound[];
   results: FakeRoomResult[];
+  /** room_attacks of the room's rounds; absent is none. */
+  attacks?: FakeAttack[];
 }
 
 /** A daily run's verdict (public.daily_runs): the server's row for one of the player's runs. */
@@ -201,7 +209,7 @@ export interface FakeState {
   skewMs: number;
   /** Rows per pull page. */
   pageCap: number;
-  /** Reads named here (`profile`, `bests`, `activity`, `recent`, `series`, `board`, `boardRank`, `seasons`, `daily`, `dailyBoard`, `dailyMe`, `roomState`, `roomPeek`, `roomsPublic`) answer `failed`: for browser tests of one section failing. */
+  /** Reads named here (`profile`, `bests`, `activity`, `recent`, `series`, `board`, `boardRank`, `seasons`, `daily`, `dailyBoard`, `dailyMe`, `roomState`, `roomPeek`, `roomsPublic`) answer `failed`, and `roomAttack` and `roomArcade` answer `network`: for browser tests of one section failing. */
   failing: string[];
   /**
    * Calls named here (`ownProfile`, `board`, `daily`, `dailyBoard`, `dailyMe`) do not answer while named: for browser tests of a read that hangs

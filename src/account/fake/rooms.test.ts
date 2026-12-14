@@ -24,15 +24,19 @@ import {
   ROUND_LEAD_MS,
   START_ANYWAY_MS,
 } from '../../rooms/constants';
-import { MATCH_CASES, PLACE_CASES, standingsOf, type Placed } from '../../rooms/score';
+import { ATTACK_CASES, ATTACK_ROUND_MS, ATTACK_RUN_MS, STRANGER } from '../../rooms/attackCases';
+import { MATCH_CASES, PLACE_CASES, PLACE_STANDING_CASES, standingsOf, type Placed } from '../../rooms/score';
 import { resolveRoomSettings, type RoomSettingsInput, type StoredRoomSettings } from '../../rooms/settings';
 import { phaseOf, type RoomAction, type RoomState } from '../../rooms/state';
-import { CLUSTERS_CAP_MS } from '../../sim';
+import { CLUSTERS_CAP_MS, type AttackKind, type Level } from '../../sim';
 import type { RoomResultRow } from '../../server/store';
 import { FAKE_ROOMS_CHANNEL, fakeNudge } from './nudge';
 import {
   fakeCloseRound,
   fakeRoomAct,
+  fakeRoomArcade,
+  fakeRoomArcadeOf,
+  fakeRoomAttack,
   fakeRoomCreate,
   fakeRoomJoin,
   fakeRoomPeek,
@@ -60,8 +64,8 @@ const stored = (input: RoomSettingsInput): StoredRoomSettings => {
 const GRID = stored({ drill: 'gridshot', durationMs: 30000, twist: null, match: 'one' });
 const FT3 = stored({ drill: 'gridshot', durationMs: 30000, twist: null, match: 'ft3' });
 
-const OK = (score: number): RoomResultRow => ({ status: 'ok', reason: null, score, hits: 10, shots: 12, accuracy: 10 / 12 });
-const VOID: RoomResultRow = { status: 'void', reason: 'replay', score: 0, hits: 0, shots: 0, accuracy: 0 };
+const OK = (score: number): RoomResultRow => ({ status: 'ok', reason: null, score, hits: 10, shots: 12, accuracy: 10 / 12, standing: null });
+const VOID: RoomResultRow = { status: 'void', reason: 'replay', score: 0, hits: 0, shots: 0, accuracy: 0, standing: null };
 
 const MEMBER_ACTIONS: readonly RoomAction[] = [
   { kind: 'seen' },
@@ -805,9 +809,11 @@ describe('rounds', () => {
       const { id, code, members } = playing(3);
       const [host, a, b] = members;
       nudged = [];
-      expect(submit(a, id, 1, OK(400))).toEqual({ fresh: true, result: OK(400) });
-      expect(submit(a, id, 1, OK(999))).toEqual({ fresh: false, result: OK(400) });
-      expect(submit(host, id, 1, VOID)).toEqual({ fresh: true, result: VOID });
+      // the answer is the stored numbers, as room_submit's (the standing is read through roomArcade)
+      const bare = ({ standing: _s, ...r }: RoomResultRow) => r;
+      expect(submit(a, id, 1, OK(400))).toEqual({ fresh: true, result: bare(OK(400)) });
+      expect(submit(a, id, 1, OK(999))).toEqual({ fresh: false, result: bare(OK(400)) });
+      expect(submit(host, id, 1, VOID)).toEqual({ fresh: true, result: bare(VOID) });
       expect(nudges(id)).toBe(0);
       expect(roundRow(id, 1).closedAt).toBeNull();
       expect(submit(b, id, 1, OK(400))).toMatchObject({ fresh: true });
@@ -821,7 +827,7 @@ describe('rounds', () => {
         ].sort((x, y) => ((x[0] as string) < (y[0] as string) ? -1 : 1)),
       );
       expect(roundOf(b, code)).toMatchObject({ round: 1, closed: true, mine: 'ok' });
-      expect(submit(b, id, 1, OK(1))).toEqual({ fresh: false, result: OK(400) });
+      expect(submit(b, id, 1, OK(1))).toEqual({ fresh: false, result: bare(OK(400)) });
       expect(nudges(id)).toBe(1);
     });
 
@@ -1255,5 +1261,141 @@ describe('rounds', () => {
       expect(roomRow(id)).toMatchObject({ host, closedAt: null });
       expect(create(host, nextCode())).toHaveProperty('id');
     });
+  });
+});
+
+describe('arcade: room_attack, room_arcade, room_arcade_of', () => {
+  const ARCADE = stored({ drill: 'gridshot', durationMs: ATTACK_ROUND_MS, twist: null, match: 'one', arcade: { win: 'score' } });
+  const KNOCKOUT = stored({ drill: 'gridshot', durationMs: 90000, twist: null, match: 'one', arcade: { win: 'knockout' } });
+  type Call = { to: string; seq: number; kind?: AttackKind; level?: Level; sentMs?: number };
+  const attack = (u: string, id: string, a: Call, round = 1) =>
+    fakeRoomAttack(s, u, id, round, { kind: 'tiny', level: 1, sentMs: ATTACK_RUN_MS, ...a }, t);
+  /** A started arcade round `ms` into its run, the clock at that time. */
+  const running = (n: number, ms = ATTACK_RUN_MS, settings = ARCADE) => {
+    const r = playing(n, settings);
+    t = roundRow(r.id, 1).goAt + ms;
+    return r;
+  };
+
+  for (const c of ATTACK_CASES) {
+    it(`ATTACK_CASES on the fake: ${c.name}`, () => {
+      const { setup: u, input: i } = c;
+      const classic = stored({ drill: 'gridshot', durationMs: 30000, twist: null, match: 'one' });
+      const { id, members } = playing(u.players, u.classic ? classic : ARCADE);
+      const stranger = player();
+      const who = (n: number | null): string => (n === null ? '' : n === STRANGER ? stranger : members[n]);
+      const rr = roundRow(id, 1);
+      t = rr.goAt + (u.runMs ?? ATTACK_RUN_MS);
+      const room = roomRow(id)!;
+      for (const x of u.results ?? []) {
+        room.results.push({ round: 1, userId: members[x], status: 'ok', reason: null, score: 0, hits: 0, shots: 0, accuracy: 0, place: null, points: null, at: t });
+      }
+      if (u.closed) rr.closedAt = t;
+      if (u.claim) s.roomLimits = [...(s.roomLimits ?? []), { userId: members[u.claim.player], kind: 'replay', at: t - u.claim.agoMs, roomId: id, round: 1 }];
+      for (const x of u.rows ?? []) {
+        room.attacks = [
+          ...(room.attacks ?? []),
+          ...x.seqs.map((seq) => ({ round: 1, from: members[x.from], to: members[x.to], seq, kind: 'tiny' as const, level: 1 as const, sentMs: 0, at: t - x.agoMs })),
+        ];
+      }
+      const before = (room.attacks ?? []).length;
+      const sentMs = i.sentMs === undefined ? (u.runMs ?? ATTACK_RUN_MS) + (i.sentOff ?? 0) : i.sentMs;
+      const got = fakeRoomAttack(
+        s,
+        who(i.as),
+        id,
+        i.round ?? 1,
+        { to: who(i.to), seq: i.seq as number, kind: (i.kind === undefined ? 'tiny' : i.kind) as AttackKind, level: (i.level === undefined ? 1 : i.level) as Level, sentMs: sentMs as number },
+        t,
+      );
+      expect(got).toBe(c.want);
+      expect((room.attacks ?? []).length).toBe(before + (c.want === 'ok' ? 1 : 0));
+    });
+  }
+
+  it('the table covers every refusal code at least once', () => {
+    const wanted = new Set(ATTACK_CASES.map((c) => c.want));
+    for (const code of ['ok', 'not_found', 'closed', 'done', 'judging', 'bad_target', 'bad_seq', 'bad_time', 'too_fast']) expect(wanted.has(code as never)).toBe(true);
+  });
+
+  it('a refused attack writes nothing; a call as a stranger of the room or an unknown room is not_found', () => {
+    const { id, members: [a, b] } = running(2);
+    expect(fakeRoomAttack(s, a, crypto.randomUUID(), 1, { to: b, seq: 1, kind: 'tiny', level: 1, sentMs: ATTACK_RUN_MS }, t)).toBe('not_found');
+    expect(roomRow(id)!.attacks ?? []).toEqual([]);
+  });
+
+  it('an account deleted answers as not_found, and its rows go with it', () => {
+    const { id, members: [a, b, c] } = running(3);
+    expect(attack(a, id, { to: b, seq: 1 })).toBe('ok');
+    expect(attack(c, id, { to: b, seq: 1 })).toBe('ok');
+    s.users = s.users.filter((x) => x.id !== c);
+    expect(attack(c, id, { to: b, seq: 2 })).toBe('not_found');
+    expect(attack(a, id, { to: c, seq: 2 })).toBe('bad_target');
+    fakeRoomsUserDeleted(s, c);
+    expect(roomRow(id)!.attacks!.map((x) => x.from)).toEqual([a]);
+  });
+
+  it('roomArcade gives the rows aimed at the caller in order, with atMs from go; out lists those with a result in roster order', () => {
+    const { id, members: [a, b, c] } = running(3);
+    const goAt = roundRow(id, 1).goAt;
+    expect(attack(a, id, { to: c, seq: 1, kind: 'fog', level: 3, sentMs: ATTACK_RUN_MS })).toBe('ok');
+    t += 400;
+    expect(attack(b, id, { to: c, seq: 1, kind: 'rush', level: 2, sentMs: ATTACK_RUN_MS + 400 })).toBe('ok');
+    expect(attack(b, id, { to: a, seq: 2, sentMs: ATTACK_RUN_MS + 400 })).toBe('ok');
+    expect(fakeRoomArcade(s, c, id, 1)).toEqual({
+      attacks: [
+        { from: a, seq: 1, kind: 'fog', level: 3, sentMs: ATTACK_RUN_MS, atMs: ATTACK_RUN_MS },
+        { from: b, seq: 1, kind: 'rush', level: 2, sentMs: ATTACK_RUN_MS + 400, atMs: ATTACK_RUN_MS + 400 },
+      ],
+      out: [],
+    });
+    expect(roomRow(id)!.attacks![0].at).toBe(goAt + ATTACK_RUN_MS);
+    expect(submit(c, id, 1, OK(5))).toMatchObject({ fresh: true });
+    expect(submit(a, id, 1, VOID)).toMatchObject({ fresh: true });
+    expect(fakeRoomArcade(s, b, id, 1)).toMatchObject({ attacks: [], out: [a, c] });
+  });
+
+  it('roomArcade is not_found off the roster, for an unknown round, and on a classic round', () => {
+    const { id, members: [a] } = running(2);
+    const stranger = player();
+    expect(fakeRoomArcade(s, stranger, id, 1)).toEqual({ error: 'not_found' });
+    expect(fakeRoomArcade(s, a, id, 2)).toEqual({ error: 'not_found' });
+    expect(fakeRoomArcade(s, a, crypto.randomUUID(), 1)).toEqual({ error: 'not_found' });
+    const classic = playing(2, GRID);
+    expect(fakeRoomArcade(s, classic.members[0], classic.id, 1)).toEqual({ error: 'not_found' });
+  });
+
+  it('roomArcadeOf gives every row and result of the round, results by user id, with standing', () => {
+    const { id, members: [a, b, c] } = running(3, ATTACK_RUN_MS, KNOCKOUT);
+    expect(attack(a, id, { to: b, seq: 1, kind: 'mirror', level: 4 })).toBe('ok');
+    expect(submit(c, id, 1, { ...OK(10), standing: 1_000_040 })).toMatchObject({ fresh: true });
+    const got = fakeRoomArcadeOf(s, id, 1);
+    expect(got.attacks).toEqual([{ from: a, to: b, seq: 1, kind: 'mirror', level: 4, sentMs: ATTACK_RUN_MS, atMs: ATTACK_RUN_MS }]);
+    expect(got.results).toEqual([{ userId: c, status: 'ok', standing: 1_000_040 }]);
+    expect(fakeRoomArcadeOf(s, crypto.randomUUID(), 1)).toEqual({ attacks: [], results: [] });
+  });
+
+  describe('standing', () => {
+    it('a classic submit stores a null standing; a standing is kept, and a non-finite one is null', () => {
+      const { id, members: [a, b, c] } = running(3, ATTACK_RUN_MS, KNOCKOUT);
+      submit(a, id, 1, OK(1));
+      submit(b, id, 1, { ...OK(2), standing: 5 });
+      submit(c, id, 1, { ...OK(3), standing: Number.NaN });
+      expect(resultsOf(id, 1).map((r) => r.standing ?? null)).toEqual([null, 5, null]);
+    });
+
+    for (const c of PLACE_STANDING_CASES) {
+      it(`PLACE_STANDING_CASES on the fake's settle: ${c.name}`, () => {
+        const { id, members } = running(c.rosterSize, ATTACK_RUN_MS, KNOCKOUT);
+        const ids = new Map(c.rows.map((r, i) => [r.userId, members[i]]));
+        for (const r of c.rows) {
+          if (r.status === 'ok') submit(ids.get(r.userId)!, id, 1, { ...OK(r.score), standing: r.standing ?? null });
+          else submit(ids.get(r.userId)!, id, 1, { status: r.status, reason: null, score: 0, hits: 0, shots: 0, accuracy: 0, standing: null });
+        }
+        const user = (u: string) => ids.get(u)!;
+        const got = resultsOf(id, 1).map((r) => ({ userId: r.userId, place: r.place, points: r.points }));
+        for (const w of c.want) expect(got).toContainEqual({ userId: user(w.userId), place: w.place, points: w.points });
+      });
+    }
   });
 });

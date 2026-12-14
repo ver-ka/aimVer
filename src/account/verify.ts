@@ -27,7 +27,7 @@ import type { DailyToday } from '../daily/def';
 import { analyzeRun, type RunAnalysis } from '../stats';
 import type { RunSummary } from '../store';
 import type { RoundConfig } from '../rooms/settings';
-import { ROOM_MAX } from '../rooms/constants';
+import { ARCADE_SENDS_MAX, ROOM_MAX } from '../rooms/constants';
 import { isBoard } from './boards';
 import { TICKET_EARLY_MS } from './ticket';
 
@@ -47,8 +47,6 @@ export const LATE_EVENT_MS = 1000;
 export const CLICKS_PER_SEC_AVG = 20;
 /** The most clicks in any one second, [t, t + 1000). */
 export const CLICKS_PER_SEC_PEAK = 30;
-/** The most attacks one player may send in a round (room_attack's cap): an arcade log holds at most (roster − 1) × this many incoming. */
-export const ARCADE_SENDS_MAX = 120;
 /** The most target changes an arcade log may hold. */
 export const ARCADE_TARGETS_MAX = 2000;
 

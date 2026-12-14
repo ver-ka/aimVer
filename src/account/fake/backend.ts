@@ -79,6 +79,7 @@ import type {
   SubmitResult,
   Ticket,
 } from '../backend';
+import type { AttackRow, AttackSend, RoomAttackError } from '../backend';
 import { ROOM_JOIN_ERRORS, ROOM_SETTINGS_ERRORS, ROOM_START_ERRORS, roomCreateResOf, roomResOf, roomSubmitResOf, submitResOf } from '../backend';
 import type { RunSummary } from '../../store';
 import type { DailyToday } from '../../daily/def';
@@ -99,8 +100,8 @@ import type { RoomBus } from '../../rooms/bus';
 import type { RoomStatus } from '../../rooms/score';
 import type { RoomSettingsInput } from '../../rooms/settings';
 import type { RoomAction, RoomActError, RoomPeek } from '../../rooms/state';
-import { fakeNudge } from './nudge';
-import { fakeRoomAct, fakeRoomPeek, fakeRoomState, fakeRoomsPublic, fakeTopicMember } from './rooms';
+import { fakeAttackPing, fakeNudge } from './nudge';
+import { fakeRoomAct, fakeRoomArcade, fakeRoomAttack, fakeRoomPeek, fakeRoomState, fakeRoomsPublic, fakeTopicMember } from './rooms';
 import { FakeRoomBus } from './roomBus';
 import { DOC_BYTES_MAX, RUN_BYTES_MAX, RUN_MS_MAX, clientAllowance, hasNul, jsonbBytes, type ClientAllowance } from './limits';
 
@@ -1151,6 +1152,28 @@ export class FakeBackend implements Backend {
         return r === 'ok' ? ok(null) : fail(r);
       }),
     );
+  }
+
+  /** room_attack (fakeRoomAttack) as the signed-in player; a write answers its 'attack' ping on the room's topic (fakeAttackPing). */
+  async roomAttack(roomId: string, round: number, a: AttackSend): Promise<Res<null, RoomAttackError>> {
+    let from: string | null = null;
+    const res = await own(this.store, (s, uid, now): Res<null, RoomAttackError> => {
+      if (failing(s, 'roomAttack')) return fail('network');
+      const r = fakeRoomAttack(s, uid, roomId, round, a, now);
+      if (r === 'ok') from = uid;
+      return r === 'ok' ? ok(null) : fail(r);
+    });
+    if (res.ok && from !== null) fakeAttackPing(roomId, { to: a.to, from, seq: a.seq });
+    return res;
+  }
+
+  /** room_arcade (fakeRoomArcade) as the signed-in player. */
+  roomArcade(roomId: string, round: number): Promise<Res<{ attacks: AttackRow[]; out: string[] }, 'not_found' | 'network'>> {
+    return own(this.store, (s, uid): Res<{ attacks: AttackRow[]; out: string[] }, 'not_found' | 'network'> => {
+      if (failing(s, 'roomArcade')) return fail('network');
+      const r = fakeRoomArcade(s, uid, roomId, round);
+      return 'error' in r ? fail(r.error) : ok(r);
+    });
   }
 
   /** A FakeRoomBus: down while roomBusDown is set; only a current member of the room may subscribe (fakeTopicMember, asked at subscribe). */

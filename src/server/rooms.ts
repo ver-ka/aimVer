@@ -138,7 +138,7 @@ function seedOf(v: unknown): number | null {
   return isUint32(n) ? n : null;
 }
 
-const zero = (status: 'void' | 'dnf', reason: string): RoomResultRow => ({ status, reason, score: 0, hits: 0, shots: 0, accuracy: 0 });
+const zero = (status: 'void' | 'dnf', reason: string): RoomResultRow => ({ status, reason, score: 0, hits: 0, shots: 0, accuracy: 0, standing: null });
 
 /** The largest round room_submit's integer parameter takes; a round past it is no round (404). */
 const ROUND_MAX = 2 ** 31 - 1;
@@ -168,7 +168,7 @@ async function judgeRoomRun(deps: ServerDeps, row: RoomRoundRow, user: string, s
   const timing = roomTiming(row.goAt, v.result.endedAtMs, row.deadline, deps.now());
   if (timing !== 'ok') return zero('void', timing);
   const { score, hits, shots, accuracy } = v.summary;
-  return { status: 'ok', reason: null, score, hits, shots, accuracy };
+  return { status: 'ok', reason: null, score, hits, shots, accuracy, standing: null };
 }
 
 /** room_submit's answer as the reply: 200 for a fresh result, 409 `done` with the stored status, 404 `no_round`. */

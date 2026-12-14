@@ -1507,8 +1507,8 @@ describe('rooms', () => {
     const CODE = 'AB2C';
     const SEED_1 = 4_000_000_000;
     const SEED_2 = 2_200_000_000;
-    const ok = (score: number) => ({ status: 'ok' as const, reason: null, score, hits: 10, shots: 12, accuracy: 10 / 12 });
-    const VOID = { status: 'void' as const, reason: 'mismatch', score: 0, hits: 0, shots: 0, accuracy: 0 };
+    const ok = (score: number) => ({ status: 'ok' as const, reason: null, score, hits: 10, shots: 12, accuracy: 10 / 12, standing: null });
+    const VOID = { status: 'void' as const, reason: 'mismatch', score: 0, hits: 0, shots: 0, accuracy: 0, standing: null };
 
     type Step = { at: number; label: string } & (
       | { kind: 'create'; by: string }

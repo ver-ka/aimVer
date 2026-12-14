@@ -16,7 +16,7 @@ import { MINTS_BOARD_HOUR_MAX, MINTS_DAY_MAX, SUBMITS_DAY_MAX, SUBMIT_GAP_MS, SU
 import { awardFor, awardRanksAt, revoked } from './badges';
 import { dailyBestFor, dailyRanked } from './daily';
 import { fakeNudge } from './nudge';
-import { fakeRoomCreate, fakeRoomJoin, fakeRoomRound, fakeRoomSettings, fakeRoomStart, fakeRoomSubmit, fakeRoomsCleanup, fakeRoomsUserDeleted } from './rooms';
+import { fakeRoomCreate, fakeRoomJoin, fakeRoomRound, fakeRoomSettings, fakeRoomStart, fakeRoomSubmit, fakeRoomArcadeOf, fakeRoomsCleanup, fakeRoomsUserDeleted } from './rooms';
 import { counted, FAKE_STORAGE_ORIGIN, FIXTURE_DAILY_EPOCH, identityOf, onBoard, ranked, shown, supporterActive, type FakeRun, type FakeState } from './state';
 
 /** The fake's daily secret: for tests and the dev fake only, never the server's. */
@@ -516,6 +516,10 @@ export class FakeServerStore implements ServerStore {
 
   async roomSubmit(userId: string, roomId: string, round: number, result: RoomResultRow) {
     return this.room((s, now, nudge) => fakeRoomSubmit(s, userId, roomId, round, result, now, nudge));
+  }
+
+  async roomArcade(roomId: string, round: number) {
+    return this.room((s) => fakeRoomArcadeOf(s, roomId, round));
   }
 
   async roomsCleanup(): Promise<{ closed: number; deleted: number }> {
