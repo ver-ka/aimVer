@@ -141,7 +141,8 @@ METER_FULL = { gridshot: 36, clusters: 36, precision: 20, flicks: 15, tracking: 
 COMBO_BONUS_AT = [5, 10, 20]          // bonus 1, 2, 3 at and above each
 TIERS = [5, 10, 20, 30]               // tier-up sounds (fixed)
 TRACK_STEP_MS = 250; TRACK_BREAK_MS = 400
-TELEGRAPH_MS = 3000 (fixed); MAX_ACTIVE = 3; MAX_QUEUED = 6; SIZE_FLOOR = 0.5
+TELEGRAPH_MS = 3000 (fixed); MIN_WARN_MS = 1000 (fixed); SENDER_GAP_MS = 1000
+MAX_ACTIVE = 3; MAX_QUEUED = 6; SIZE_FLOOR = 0.5
 LEVEL_MS = [3000, 4000, 5000, 6000]; MIRROR_SCALE = 0.5; BLACKOUT_SCALE = 0.75
 TINY_MUL = 0.6; SHRINK_TO = 0.4; SHRINK_LIFETIME_MS = DEFAULT_SHRINK_LIFETIME_MS
 DRIFT_DEG_PER_SEC = 12; RUSH_LIFETIME_MS = 1200
@@ -152,10 +153,10 @@ POWER_WEIGHTS = { calm: { double: 30, big: 25, focus: 25, shield: 10, cleanse: 1
                   pressure: { double: 10, big: 10, focus: 20, shield: 25, cleanse: 20, heal: 15 } }
 PRESSURE_LANDS = 2; PRESSURE_WINDOW_MS = 10000; PRESSURE_HEALTH = 40
 BANK_MAX = 2; DESPERATE_HEALTH = 35
-HEALTH = 100; MISS_DAMAGE = { gridshot: 5, clusters: 5, precision: 7, flicks: 9 }
-TRACK_OFF_DPS = 10; TRACK_OFF_GRACE_MS = 300; LAND_DAMAGE_PER_LEVEL = 3; SEND_HEAL = 3
-KO_LIFETIME_MS = { gridshot: 2500, precision: 3000, flicks: 3000 }
-OVERTIME_DAMAGE_MUL = 2; DRAIN_START_PER_SEC = 1; DRAIN_STEP_PER_SEC = 1; DRAIN_STEP_MS = 15000
+HEALTH = 100; MISS_DAMAGE = { gridshot: 0.5, clusters: 0.5, precision: 0.75, flicks: 1 }
+TRACK_OFF_DPS = 8; TRACK_OFF_GRACE_MS = 400; LAND_DAMAGE_PER_LEVEL = 3; SEND_HEAL = 3
+KO_LIFETIME_MS = { gridshot: 2500, precision: 5000, flicks: 3000 }
+OVERTIME_DAMAGE_MUL = 2; DRAIN_START_PER_SEC = 0.5; DRAIN_STEP_PER_SEC = 0.25; DRAIN_STEP_MS = 15000
 STANDING_ALIVE = 1_000_000 (fixed)
 ```
 
@@ -201,7 +202,8 @@ Add `arcade: true` to `CFG_KEY_SET`.
   - `a full meter sends to the current target with overflow carried`: on gridshot with threshold 36, after the hit that crosses it, `sends.length === 1` and `meter === total − 36`. The send has `to === (slot + 1) % roster`, `sentMs === Math.floor(t)`, `seq === 1`, and a kind from `attacksFor(drill)`.
   - `the attack kind is the personal stream's draw`: two layers with the same seed and slot send the same kinds in the same order. A different slot gives a different sequence over 20 sends.
   - `level = combo tier plus banked comeback, capped at 4`: combo 9 → 1, 10 → 2, 25 → 3, 31 → 4; combo 25 with bank 2 → 4; the bank empties on send.
-  - `an incoming attack waits in the queue and lands TELEGRAPH_MS after sentMs, or on arrival if later`.
+  - `an incoming attack waits in the queue and lands TELEGRAPH_MS after sentMs, or MIN_WARN_MS after it arrives if that is later`.
+  - `the sender gate`: per sender, two rows at one sentMs, then none until SENDER_GAP_MS after the last let through; the rest are shrugged on arrival.
   - `a full meter with anything queued blocks the oldest instead of sending`: `counts.blocks === 1`, `sends.length === 0`, the queue is one shorter.
   - `landing opens the window for its level; the same kind extends to the later end`: a level-2 tiny lands at 5000, so `activeUntil[tiny] = 9000`. A level-1 mirror lasts 1500 ms and a blackout ×0.75.
   - `the fourth distinct active attack is shrugged; the seventh queued is shrugged on arrival; extending an active kind is not`: check `counts.shrugs`.
@@ -240,12 +242,12 @@ Add `arcade: true` to `CFG_KEY_SET`.
 - Knockout also makes `spawnRule().lifetimeMs` at most `KO_LIFETIME_MS[drill]` for gridshot, flicks and precision.
 
 - [ ] **Step 1: Write the failing tests**:
-  - `misses cost the drill's damage`: gridshot 5, precision 7, flicks 9.
-  - `tracking off target costs 10/s after a 300 ms grace`: 1000 ms off gives `100 − 7 ± 0.02`.
+  - `misses cost the drill's damage`: gridshot 0.5, precision 0.75, flicks 1.
+  - `tracking off target costs 8/s after a 400 ms grace`: 1000 ms off gives `100 − 4.8 ± 0.02`.
   - `a landed attack costs 3 × level; a shrugged or absorbed one costs nothing`.
   - `a send or a block heals 3; heal adds 25; health never exceeds 100`.
   - `focus: misses cost no health`.
-  - `overtime from durationMs / 2 doubles damage and drains 1/s, rising by 1/s every 15 s`. In a 90 s round, idle from 45 s to 75 s loses `15 × 1 + 15 × 2 = 45` with a tolerance of 0.05.
+  - `overtime from durationMs / 2 doubles damage and drains 0.5/s, rising by 0.25/s every 15 s`. In a 90 s round, idle from 45 s to 75 s loses `15 × 0.5 + 15 × 0.75 = 18.75` with a tolerance of 0.05.
   - `health 0 sets over`.
   - `standing`: alive with health 64.239 gives `1_006_424`; knocked out at 41234 gives `41234`; score race gives `undefined`.
   - `knockout targets get KO_LIFETIME_MS; rush shortens it; score race has none`.

@@ -113,8 +113,11 @@ What success looks like: two friends in a room feel each other's play mid-round 
   - **At most 6 attacks queued.** Past that, an arriving attack is shrugged off the same way.
   - **Sizes stop at half.** tiny and shrink together never take a target below 0.5× its normal radius.
 - **Delivery cap (my call):** the RPC also accepts at most 2 attacks per second aimed at one target, from all senders together.
+- **Sender gate (final review ruling; `SENDER_GAP_MS = 1000`, tune):** the victim's own sim gates each sender as an attack arrives, before it is queued. Per sender it keeps the last `sentMs` it let through and how many it let through at exactly that `sentMs`. A row passes if it is that sender's first, if its `sentMs` is at least `SENDER_GAP_MS` after the last one let through, or if it has the same `sentMs` and fewer than 2 passed at it (the double power-up sends two at one `sentMs`). Anything else is shrugged on arrival: counted, never queued, never landed. `sentMs` is tied to real time by the RPC (within 3000 ms), so a forger cannot outrun the gate over time. An honest sender needs a full meter per send, so a gap under 1 s happens only when a gold hit lands right after a send; it costs the victim nothing and the sender that one attack. The judge replays the same sim, so it agrees.
+  - Why: forged level-4 rows at the 2/s per-target cap knocked a victim out in 10.5 s on gridshot, 13.0 s on precision and 48.8 s on flicks, and the sender check voids only the forger (the victims' results stand). With the gate: gridshot about 41 s; precision and flicks outlast an 80 s run (`src/account/arcadeVerdict.test.ts`, "forged rows at the RPC's per-target cap"). It slows griefing; it does not end it. **Owner to confirm** whether that is enough.
 - **Shrink's lifetime:** a shrinking target needs a lifetime to shrink over. Shrink gives targets spawned during it 1500 ms (`DEFAULT_SHRINK_LIFETIME_MS`, as the shrinking twist does) unless rush or knockout already gives a shorter one.
-- **Telegraph and landing:** an attack lands `TELEGRAPH_MS = 3000` after the sender's send time (`sentMs`), or the moment it arrives if that is later. Until it lands it waits in the target's **incoming** queue, shown with its sender and a countdown.
+- **Telegraph and landing:** an attack lands `TELEGRAPH_MS = 3000` after the sender's send time (`sentMs`), or `MIN_WARN_MS = 1000` (fixed) after it arrives if that is later. Until it lands it waits in the target's **incoming** queue, shown with its sender and a countdown.
+  - Why the minimum warning (final review ruling): a sender could hold each post about 2.9 s, still inside the RPC's 3000 ms `sent_ms` window, so the row arrived after its telegraph and landed at once, unblockable. Every attack now shows for at least 1 s and can be blocked in it, network-late honest rows included. The judge replays the same sim, so it agrees.
 - **Blocking:** when your meter fills while anything is incoming, it cancels the oldest incoming attack instead of sending. One fill blocks one attack, whatever the levels (**my call**: simple to read; TETR.IO's line-by-line cancel doesn't map onto discrete attacks).
 - **Visual attacks** go through the same rows, log events and checks as the rest; the sim tracks their windows but nothing in the sim reacts. Whether the client actually draws them is honour-based, as the flashlight twist already is.
 
@@ -126,6 +129,7 @@ What success looks like: two friends in a room feel each other's play mid-round 
   - weakest: the lowest live health (knockout) or lowest live score (score race).
 - The client picks the target and **logs each change** as a `target` event; the sim sends to whichever target is current. The server does not enforce the mode (live scores are unsigned), only that the target is another player on the round's roster. Picking anyone is legal, as manual targeting is in Tetris 99.
 - Players who have finished or been knocked out are skipped. An attack sent to one anyway is refused by the RPC, and the send simply goes nowhere.
+  - Only the `out` list read from `room_arcade` (players with a stored result) skips a player for good and writes "x is out" in the feed. A live `ko` broadcast is unsigned, so anyone could forge one: it skips that player for at most `KO_TRUST_MS = 3000`, once per player, until `out` confirms it (final review ruling). The HUD may still grey a player on a live `ko` (cosmetic).
 - Keys 1–4 must not clash with existing play hotkeys (builder checks `src/app/play`).
 
 ### Gold targets and power-ups
@@ -153,19 +157,21 @@ What success looks like: two friends in a room feel each other's play mid-round 
 
 ### Knockout
 - **Targets expire in knockout (my call; closes the idle exploit).** Without it, gridshot, flicks and precision targets wait forever. A player who barely shoots would never miss, take no miss damage and dodge the four spawn-time attacks, then win on health.
-  - In knockout every target of those drills gets a base lifetime (tune): gridshot 2500 ms, precision 3000 ms, flicks 3000 ms.
+  - In knockout every target of those drills gets a base lifetime (tune): gridshot 2500 ms, precision 5000 ms, flicks 3000 ms.
   - An expired target is a miss: it costs health and breaks the combo.
   - Rush and shrink only ever shorten the lifetime.
   - Tracking already punishes idling, since being off target costs health.
   - Score race keeps no base lifetime: idling there just scores low.
 - **Health** 100. **Damage (tune):**
-  - A miss (a click or an expiry) costs gridshot and clusters 5, precision 7, flicks 9.
-  - Tracking costs 10 per second off target, after a 300 ms grace.
+  - A miss (a click or an expiry) costs gridshot and clusters 0.5, precision 0.75, flicks 1.
+  - Tracking costs 8 per second off target, after a 400 ms grace (as long as `TRACK_BREAK_MS`).
   - A landed attack costs 3 × its level.
 - **Healing:** +3 per send or block; +25 from the heal power-up.
-- **Overtime** from half the cap: damage ×2, plus a steady drain of 1 health/s that rises by 1/s every 15 s. Rounds therefore end before the cap more often than not.
+- **Overtime** from half the cap: damage ×2, plus a steady drain of 0.5 health/s that rises by 0.25/s every 15 s (the drain is not doubled, and focus does not stop it). Tuned so that an 85% player with nothing incoming ends near 60 health at a 90 s cap and near 40 at 120 s: landed attacks decide rounds, not misses and the drain alone.
+- **Clusters (balance note):** knockout has no clusters (settings refuse it), and the sim gives clusters no knockout lifetime: its waves wait for the player. Were a clusters knockout ever allowed, idling at its start would cost no health before overtime. Give it a lifetime first.
 - **0 health** knocks you out: your run ends there (the sim's `over`, as one-miss-ends does today). Your client submits at once, and you watch the live standings.
 - **Last one standing:** when every other roster player has a result in the database, the survivor's client ends the run with a logged `stop` event and submits. The server accepts the `stop` only if every other roster player's result already exists (void and dnf count as out) and none of them survived past it. Each knocked-out player's time comes from their stored `standing`, whose encoding must let the knockout time be read back.
+- **Account deletion mid-round (accepted, rare):** a deleted account's rows and result go with it (on delete cascade). A player who logged an attack from them no longer matches a row, and a survivor's `stop` no longer finds every other result, so both are voided.
 - **Placement** by a `standing` value the replay computes, higher is better:
   1. Alive at the end (including last standing) above knocked out.
   2. Among the knocked out, later knockout first.
@@ -269,6 +275,7 @@ Notes:
 
   It is unique on (room, round, from, seq). Room members may select their room's rows; nobody may write directly.
 - **RPC `room_attack(p_room, p_round, p_to, p_seq, p_kind, p_level, p_sent_ms)`** checks:
+  - the caller is not banned (answered first, as every room call does);
   - the caller is on the round's roster and has no result yet;
   - the round is open and within its length;
   - the target is on the roster, is not the caller and has no result yet;
@@ -285,7 +292,8 @@ Notes:
 **Client.**
 - On each send the sim produces, the arena inserts the row via `room_attack` without blocking the run. The client finishes every in-flight insert before it submits.
 - The target fetches its new rows on the `attack` broadcast, with a 1.5 s poll fallback while playing, and calls `session.incoming(row)`, which logs and applies it.
-- Target-mode keys call `session.target(slot)`.
+- Each `room_attack` and `room_arcade` call gives up after `LINK_TIMEOUT_MS = 3000`, so one stalled request never holds up later polls or sends: a timed-out send is dropped (no retry), and a late answer changes nothing (repeated seqs are dropped, `out` only grows).
+- Target-mode keys call `session.target(slot)`. The session logs no change past the 2000 that `badShape` allows, so mashing the keys never voids a run.
 - The `live` broadcast gains optional `hp` and `ko` fields, cosmetic and validated like score.
 - Visual effects:
   - **blackout** toggles the existing flashlight mask, which is always mounted in arcade, plus `data-sky`;
@@ -296,11 +304,11 @@ Notes:
 
 **Server judge (`judgeRoomRun`, arcade rounds).** Rows load once per judge. The checks:
 1. **Sender check:** each of the player's own rows equals a send in their replay, matched by seq: same target, kind, level and `sentMs`. A replay send with no row is allowed (its insert failed, and the sender loses it). A row with no matching send makes the run void, reason `attacks`.
-2. **Victim check:** every `incoming` event must equal a row aimed at this player. Each row aimed at this player whose server run time `r = created_at − go` satisfies `r + 5000 ≤ endedAtMs` must appear, logged at `t ≤ r + 5000`. Otherwise the run is void, reason `attacks`.
+2. **Victim check:** every `incoming` event must equal a row aimed at this player, logged at `t ≥ r − 1000` (`VICTIM_EARLY_MS`), where `r = created_at − go` is the row's server run time. Each row aimed at this player whose `r + 5000 ≤ endedAtMs` must appear, logged at `t ≤ r + 5000`. Otherwise the run is void, reason `attacks`.
 3. **Stop check** (knockout), as above.
 4. The replayed result, including `standing`, must match exactly, as today.
 
-Both checks run at the player's own submit, since everything they need exists by then. A forged row (one whose sender's replay never produced it) voids the sender. Its victims played under it, so their results stand.
+Both checks run at the player's own submit, since everything they need exists by then. The rows are read within 9000 ms of the replay claim (`JUDGE_CLAIM_MS`, inside the 10 s claim that holds off the caller's own `room_attack`); a read that fails or comes later stores nothing and answers 500, which the client retries (`pending` until the claim lapses, then a fresh claim and a fresh read). A forged row (one whose sender's replay never produced it) voids the sender. Its victims played under it, so their results stand.
 
 **Walled off:** arcade runs are room runs, kept out of boards, bests, badges and the daily as today. Local history may show them tagged "arcade".
 
@@ -313,9 +321,10 @@ Both checks run at the player's own submit, since everything they need exists by
 - **Honour-based, and documented:**
   - whether blackout and fog are actually drawn (as the flashlight twist is today);
   - the targeting mode;
-  - a cheater could hold an arrived attack back by up to about 2 s (the 5000 ms window minus telegraph and latency).
+  - a cheater could hold an arrived attack back until 5000 ms after its row was written (the victim window); a row written before the player's own start can be held until 5000 ms after that start (late lock-in, below), and the start is the player's own first event after 0, so a client that delays it delays that deadline too, and events at t = 0 (which never set the start) still play, bounded only by `badShape`'s peak caps. Accepted.
 - **Network-dependent, and documented:** an honest player whose connection drops for more than 5 s while being attacked gets a void ("you were offline when an attack landed"). Arcade needs a steady connection, like any versus game.
 - **Late lock-in:** rows sent before a late player locks in must be logged within 5 s of their start (their log's first event after 0), not within 5 s of each row.
+- **No early logging (final review ruling; `VICTIM_EARLY_MS = 1000`):** an incoming logged more than 1000 ms before its row was written voids the run (`attacks`). Without it a log-rewriting client could log every row aimed at it at the first tick, fill the 6-deep queue with the six it liked and shrug the rest. Honest clients log at or after the row's time minus half a round trip (the clock sync takes its lowest-RTT offset, and `created_at` is set before the insert commits). A late start never loosens this bound; it only delays the upper one.
 
 ### Testing
 - **Unit:**
