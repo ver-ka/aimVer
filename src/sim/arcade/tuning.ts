@@ -12,6 +12,17 @@ export const TRACK_STEP_MS = 250;
 export const TRACK_BREAK_MS = 400;
 
 export const TELEGRAPH_MS = 3000; // (fixed)
+/**
+ * The least warning an attack gets: one that arrives after its telegraph (a late fetch, or a sender
+ * holding its post) lands this long after it arrives, so it can still be blocked (fixed).
+ */
+export const MIN_WARN_MS = 1000;
+/**
+ * The sender gate (tune): after a row it lets through, the victim's layer shrugs that sender's rows sent
+ * less than this later, except a second at the very same sentMs (a double). Keyed on sentMs, which
+ * the RPC ties to the server's clock, so a forger cannot outrun it.
+ */
+export const SENDER_GAP_MS = 1000;
 export const MAX_ACTIVE = 3;
 export const MAX_QUEUED = 6;
 export const SIZE_FLOOR = 0.5;

@@ -11,14 +11,17 @@ import {
   HEALTH,
   KO_LIFETIME_MS,
   LAND_DAMAGE_PER_LEVEL,
+  MIN_WARN_MS,
   MISS_DAMAGE,
   OVERTIME_DAMAGE_MUL,
   POWER_WEIGHTS,
   PRESSURE_HEALTH,
   RUSH_LIFETIME_MS,
   SEND_HEAL,
+  SENDER_GAP_MS,
   SHRINK_LIFETIME_MS,
   STANDING_ALIVE,
+  TELEGRAPH_MS,
   TRACK_OFF_DPS,
   TRACK_OFF_GRACE_MS,
 } from './tuning';
@@ -178,14 +181,15 @@ describe('Arcade', () => {
     expect(banked.a.bank).toBe(0);
     expect(sendAt(9, 2).send.level).toBe(3);
 
-    const capped = make('flicks');
-    for (let i = 0; i < 3; i++) capped.incoming(atk('fog', 1, 0, i + 1));
+    // Three at once: two from slot 1 (the sender gate's most per sentMs) and one from slot 2.
+    const capped = make('flicks', { roster: 3 });
+    for (let i = 0; i < 3; i++) capped.incoming(atk('fog', 1, 0, i + 1, i < 2 ? 1 : 2));
     capped.begin(3000);
     expect(capped.counts.lands).toBe(3);
     expect(capped.bank).toBe(2);
   });
 
-  it('an incoming attack waits in the queue and lands TELEGRAPH_MS after sentMs, or on arrival if later', () => {
+  it('an incoming attack waits in the queue and lands TELEGRAPH_MS after sentMs, or MIN_WARN_MS after arrival if later', () => {
     const a = make('gridshot');
     a.begin(1000);
     a.incoming(atk('tiny', 1, 500));
@@ -200,22 +204,21 @@ describe('Arcade', () => {
     expect(a.counts.lands).toBe(1);
     expect(a.activeUntil[K('tiny')]).toBe(3500 + 3000);
 
-    // Arriving after its telegraph: lands on arrival.
+    // Arriving after its telegraph: lands MIN_WARN_MS after arrival.
     a.begin(10000);
     a.incoming(atk('fog', 2, 2000, 2));
-    expect(a.queue[0].landAt).toBe(10000);
-    a.begin(10002);
+    expect(a.queue[0].landAt).toBe(10000 + MIN_WARN_MS);
+    a.begin(11002);
     expect(a.counts.lands).toBe(2);
-    expect(a.activeUntil[K('fog')]).toBe(10000 + 4000);
+    expect(a.activeUntil[K('fog')]).toBe(11000 + 4000);
 
     // Several due at once land in landAt order, not arrival order: the third active wins, the fourth is shrugged.
-    const b = make('gridshot');
+    const b = make('gridshot', { roster: 3 });
     b.incoming(atk('tiny', 4, 0, 1));
     b.incoming(atk('mirror', 4, 0, 2));
     b.begin(3000);
-    b.begin(4000);
-    b.incoming(atk('fog', 1, 2000, 3)); // arrives first, lands at 5000
-    b.incoming(atk('blackout', 1, 1500, 4)); // arrives second, lands at 4500
+    b.incoming(atk('fog', 1, 2500, 3)); // arrives first, lands at 5500
+    b.incoming(atk('blackout', 1, 1500, 1, 2)); // arrives second (from slot 2), lands at 4500
     b.begin(6000);
     expect(b.activeUntil[K('blackout')]).toBe(4500 + 2250);
     expect(b.activeUntil[K('fog')]).toBe(0);
@@ -258,15 +261,18 @@ describe('Arcade', () => {
   });
 
   it('landing opens the window for its level; the same kind extends to the later end', () => {
-    const a = make('gridshot');
+    const a = make('gridshot', { roster: 3 });
     a.begin(2000);
-    a.incoming(atk('tiny', 2, 2000));
+    a.incoming(atk('tiny', 2, 2000)); // lands at 5000, ends at 9000
+    a.begin(2500);
+    a.incoming(atk('tiny', 1, 2500, 1, 2)); // from slot 2: lands at 5500, would end at 8500
+    a.begin(3000);
+    a.incoming(atk('tiny', 4, 3000, 2)); // lands at 6000, ends at 12000
     a.begin(5000);
     expect(a.activeUntil[K('tiny')]).toBe(9000);
-    a.incoming(atk('tiny', 1, 2500, 2)); // lands at 5500, would end at 8500
     a.begin(5500);
+    expect(a.counts.lands).toBe(2);
     expect(a.activeUntil[K('tiny')]).toBe(9000);
-    a.incoming(atk('tiny', 4, 3000, 3)); // lands at 6000, ends at 12000
     a.begin(6000);
     expect(a.activeUntil[K('tiny')]).toBe(12000);
 
@@ -292,52 +298,169 @@ describe('Arcade', () => {
   });
 
   it('the fourth distinct active attack is shrugged; the seventh queued is shrugged on arrival; extending an active kind is not', () => {
-    const a = make('gridshot');
-    a.incoming(atk('tiny', 4, 0, 1));
-    a.incoming(atk('mirror', 4, 0, 2));
-    a.incoming(atk('fog', 4, 0, 3));
+    // Each from its own roster slot, so the sender gate lets every one through.
+    const a = make('gridshot', { roster: 8 });
+    a.incoming(atk('tiny', 4, 0, 1, 1));
+    a.incoming(atk('mirror', 4, 0, 1, 2));
+    a.incoming(atk('fog', 4, 0, 1, 3));
     a.begin(3000);
     expect(a.counts.lands).toBe(3);
-    a.incoming(atk('drift', 1, 0, 4));
-    a.begin(3002);
+    a.incoming(atk('drift', 1, 0, 1, 4)); // late: lands at 4000
+    a.begin(4000);
     expect(a.counts.shrugs).toBe(1);
     expect(a.counts.lands).toBe(3);
     expect(a.activeUntil[K('drift')]).toBe(0);
-    a.incoming(atk('tiny', 1, 0, 5));
-    a.begin(3004);
+    a.incoming(atk('tiny', 1, 0, 1, 5)); // late: lands at 5000
+    a.begin(5000);
     expect(a.counts.shrugs).toBe(1);
     expect(a.counts.lands).toBe(4);
 
-    for (let i = 0; i < 6; i++) a.incoming(atk('rush', 1, 3004, 10 + i));
+    for (let from = 1; from <= 6; from++) a.incoming(atk('rush', 1, 5000, 2, from));
     expect(a.queue).toHaveLength(6);
     expect(a.counts.shrugs).toBe(1);
-    a.incoming(atk('rush', 1, 3004, 16));
+    a.incoming(atk('rush', 1, 5000, 1, 7));
     expect(a.queue).toHaveLength(6);
     expect(a.counts.shrugs).toBe(2);
   });
 
+  it('an attack arriving after its telegraph lands MIN_WARN_MS after it arrives, and can be blocked in that window', () => {
+    expect(MIN_WARN_MS).toBe(1000);
+    const a = make('flicks');
+    a.begin(10000);
+    a.incoming(atk('fog', 2, 2000));
+    expect(a.queue[0].landAt).toBe(10000 + MIN_WARN_MS);
+    a.begin(10999);
+    expect(a.counts.lands).toBe(0);
+    expect(a.queue).toHaveLength(1);
+    // A full meter inside the warning blocks it.
+    while (a.counts.blocks === 0) a.hit(null);
+    expect(a.queue).toHaveLength(0);
+    expect(a.sends).toHaveLength(0);
+    a.begin(11000);
+    expect(a.counts.lands).toBe(0);
+    expect(a.activeUntil[K('fog')]).toBe(0);
+
+    // Unblocked, it lands at arrival + MIN_WARN_MS.
+    const b = make('gridshot');
+    b.begin(10000);
+    b.incoming(atk('fog', 2, 2000));
+    b.begin(10999);
+    expect(b.counts.lands).toBe(0);
+    b.begin(11000);
+    expect(b.counts.lands).toBe(1);
+    expect(b.activeUntil[K('fog')]).toBe(11000 + 4000);
+  });
+
+  it('an attack arriving early still lands TELEGRAPH_MS after sentMs; the later of the two always wins', () => {
+    const a = make('gridshot');
+    a.begin(1000);
+    a.incoming(atk('tiny', 1, 500, 1));
+    expect(a.queue[0].landAt).toBe(500 + TELEGRAPH_MS);
+    // Arriving exactly MIN_WARN_MS before its telegraph ends: both read the same.
+    const b = make('gridshot');
+    b.begin(4000);
+    b.incoming(atk('tiny', 1, 2000, 1));
+    expect(b.queue[0].landAt).toBe(5000);
+    // One ms later, the warning wins.
+    const c = make('gridshot');
+    c.begin(4001);
+    c.incoming(atk('tiny', 1, 2000, 1));
+    expect(c.queue[0].landAt).toBe(5001);
+  });
+
+  it('the sender gate: two rows per sentMs, then nothing from that sender until SENDER_GAP_MS after the last one it let through', () => {
+    expect(SENDER_GAP_MS).toBe(1000);
+    // A third row at the same sentMs is shrugged on arrival (a double sends two).
+    const a = make('gridshot');
+    a.incoming(atk('tiny', 1, 0, 1));
+    a.incoming(atk('fog', 1, 0, 2));
+    expect(a.queue).toHaveLength(2);
+    a.incoming(atk('drift', 1, 0, 3));
+    expect(a.queue).toHaveLength(2);
+    expect(a.counts.shrugs).toBe(1);
+
+    // 999 ms after the last accepted one is shrugged; 1000 ms after is accepted.
+    const b = make('gridshot');
+    b.incoming(atk('tiny', 1, 2000, 1));
+    b.incoming(atk('fog', 1, 2999, 2));
+    expect(b.queue).toHaveLength(1);
+    expect(b.counts.shrugs).toBe(1);
+    b.incoming(atk('fog', 1, 3000, 3));
+    expect(b.queue).toHaveLength(2);
+    expect(b.queue[1].sentMs).toBe(3000);
+    // The gate keys on the last accepted row, not the last shrugged one, and a row sent earlier than it is shrugged.
+    b.incoming(atk('rush', 1, 3999, 4));
+    b.incoming(atk('rush', 1, 2500, 5));
+    expect(b.queue).toHaveLength(2);
+    expect(b.counts.shrugs).toBe(3);
+    b.incoming(atk('rush', 1, 4000, 6));
+    expect(b.queue).toHaveLength(3);
+    // A pair at one sentMs after a single one: the second at that sentMs is still allowed.
+    b.incoming(atk('mirror', 1, 4000, 7));
+    expect(b.queue).toHaveLength(4);
+    b.incoming(atk('mirror', 1, 4000, 8));
+    expect(b.queue).toHaveLength(4);
+    expect(b.counts.shrugs).toBe(4);
+
+    // Shrugged by the gate: never queued, never landed, no damage, no bank.
+    const k = ko('gridshot');
+    k.incoming(atk('tiny', 4, 0, 1));
+    k.incoming(atk('fog', 4, 0, 2));
+    k.incoming(atk('drift', 4, 0, 3));
+    k.begin(3000);
+    expect(k.counts.lands).toBe(2);
+    expect(k.activeUntil[K('drift')]).toBe(0);
+    expect(k.health).toBe(HEALTH - 2 * 4 * LAND_DAMAGE_PER_LEVEL);
+  });
+
+  it('the sender gate keeps each sender apart', () => {
+    const a = make('gridshot', { roster: 3 });
+    a.incoming(atk('tiny', 1, 1000, 1, 1));
+    a.incoming(atk('fog', 1, 1000, 1, 2));
+    a.incoming(atk('rush', 1, 1000, 2, 1));
+    a.incoming(atk('drift', 1, 1000, 2, 2));
+    expect(a.queue).toHaveLength(4);
+    a.incoming(atk('mirror', 1, 1500, 3, 1));
+    expect(a.counts.shrugs).toBe(1);
+    // Slot 2's gate is untouched by slot 1's rows.
+    a.incoming(atk('mirror', 1, 2000, 3, 2));
+    expect(a.queue).toHaveLength(5);
+    expect(a.queue[4].from).toBe(2);
+    expect(a.counts.shrugs).toBe(1);
+    // A sender off the roster is malformed (the log's shape rules refuse it): ignored, not counted.
+    a.incoming(atk('mirror', 1, 9000, 1, 3));
+    a.incoming(atk('mirror', 1, 9000, 1, -1));
+    expect(a.queue).toHaveLength(5);
+    expect(a.counts.shrugs).toBe(1);
+  });
+
   it('shield absorbs the next landing; cleanse empties active and queued; double sends twice with consecutive seqs; focus keeps the combo through misses for FOCUS_MS', () => {
     // Shield: a shrug does not use it up; the next real landing (extending an active kind) does.
-    const { a: s } = withPowerUp('shield', (a) => {
-      a.incoming(atk('tiny', 4, 0, 1));
-      a.incoming(atk('mirror', 4, 0, 2));
-      a.incoming(atk('fog', 4, 0, 3));
-      a.begin(3000);
-    });
+    // Each from its own roster slot, so the sender gate lets every one through.
+    const { a: s } = withPowerUp(
+      'shield',
+      (a) => {
+        a.incoming(atk('tiny', 4, 0, 1, 1));
+        a.incoming(atk('mirror', 4, 0, 1, 2));
+        a.incoming(atk('fog', 4, 0, 1, 3));
+        a.begin(3000);
+      },
+      { roster: 8 },
+    );
     expect(s.shield).toBe(true);
-    s.incoming(atk('drift', 1, 0, 4));
-    s.begin(3002);
+    s.incoming(atk('drift', 1, 0, 1, 4)); // late: lands at 4000
+    s.begin(4000);
     expect(s.counts.shrugs).toBe(1);
     expect(s.shield).toBe(true);
-    s.incoming(atk('tiny', 1, 0, 5));
-    s.begin(3004);
+    s.incoming(atk('tiny', 1, 0, 1, 5)); // lands at 5000
+    s.begin(5000);
     expect(s.counts.absorbs).toBe(1);
     expect(s.counts.lands).toBe(3);
     expect(s.shield).toBe(false);
-    s.incoming(atk('tiny', 4, 0, 6));
-    s.begin(3006);
+    s.incoming(atk('tiny', 4, 0, 1, 6)); // lands at 6000
+    s.begin(6000);
     expect(s.counts.lands).toBe(4);
-    expect(s.activeUntil[K('tiny')]).toBe(3004 + 6000); // landed on arrival at 3004
+    expect(s.activeUntil[K('tiny')]).toBe(6000 + 6000); // landed MIN_WARN_MS after its arrival at 5000
 
     // Cleanse.
     const { a: c } = withPowerUp('cleanse', (a) => {
@@ -434,8 +557,8 @@ describe('Arcade', () => {
   });
 
   it('spawnRule reflects active attacks and big', () => {
-    const land = (a: Arcade, kind: AttackKind, seq = 1): void => {
-      a.incoming(atk(kind, 4, 0, seq));
+    const land = (a: Arcade, kind: AttackKind): void => {
+      a.incoming(atk(kind, 4, 0));
       a.begin(3000);
     };
 
@@ -458,7 +581,11 @@ describe('Arcade', () => {
     const shrink = make('gridshot');
     land(shrink, 'shrink');
     expect(shrink.spawnRule()).toEqual({ sizeMul: 1, shrinkTo: 0.4, lifetimeMs: 1500, moveDegPerSec: null });
-    land(shrink, 'rush', 2);
+    // Rush, arriving at 3000 past its telegraph, lands MIN_WARN_MS later.
+    shrink.incoming(atk('rush', 4, 0, 2));
+    shrink.begin(3999);
+    expect(shrink.spawnRule().lifetimeMs).toBe(1500);
+    shrink.begin(4000);
     expect(shrink.spawnRule()).toEqual({ sizeMul: 1, shrinkTo: 0.4, lifetimeMs: 1200, moveDegPerSec: null });
 
     const rush = make('gridshot');
@@ -690,14 +817,15 @@ describe('Arcade knockout', () => {
       expect(a.health).toBe(100 - 3 * level);
     }
 
-    const s = ko('gridshot');
-    s.incoming(atk('tiny', 4, 0, 1));
-    s.incoming(atk('mirror', 4, 0, 2));
-    s.incoming(atk('fog', 4, 0, 3));
+    // Each from its own roster slot, so the sender gate lets every one through.
+    const s = ko('gridshot', { roster: 8 });
+    s.incoming(atk('tiny', 4, 0, 1, 1));
+    s.incoming(atk('mirror', 4, 0, 1, 2));
+    s.incoming(atk('fog', 4, 0, 1, 3));
     s.begin(3000);
     expect(s.health).toBe(64);
-    s.incoming(atk('drift', 4, 0, 4));
-    s.begin(3002);
+    s.incoming(atk('drift', 4, 0, 1, 4)); // late: lands at 4000
+    s.begin(4000);
     expect(s.counts.shrugs).toBe(1);
     expect(s.health).toBe(64);
 
@@ -739,13 +867,14 @@ describe('Arcade knockout', () => {
     expect(full.health).toBe(100);
 
     // Heal rolls only under pressure: here, attacks landed within the last 10 s.
+    // Each from its own roster slot, so the sender gate lets every one through.
     const { a: h } = withPowerUp('heal', (a) => {
-      a.incoming(atk('tiny', 4, 0, 1));
-      a.incoming(atk('mirror', 4, 0, 2));
-      a.incoming(atk('fog', 4, 0, 3));
+      a.incoming(atk('tiny', 4, 0, 1, 1));
+      a.incoming(atk('mirror', 4, 0, 1, 2));
+      a.incoming(atk('fog', 4, 0, 1, 3));
       a.begin(3000);
       expect(a.health).toBe(64);
-    }, { win: 'knockout' });
+    }, { win: 'knockout', roster: 8 });
     expect(h.health).toBe(89);
     const { a: c } = withPowerUp('heal', (a) => {
       a.incoming(atk('tiny', 1, 0, 1));
@@ -823,9 +952,9 @@ describe('Arcade knockout', () => {
     expect(m.health).toBeCloseTo(HEALTH - md - md * OVERTIME_DAMAGE_MUL, 9);
 
     const land = 2 * LAND_DAMAGE_PER_LEVEL;
-    const l = ko('gridshot', { durationMs: 90000 });
+    const l = ko('gridshot', { durationMs: 90000, roster: 3 });
     l.incoming(atk('tiny', 2, 41998, 1)); // lands at 44998
-    l.incoming(atk('fog', 2, 42000, 2)); // lands at 45000
+    l.incoming(atk('fog', 2, 42000, 1, 2)); // from slot 2 (the sender gate keeps slot 1's rows 1 s apart): lands at 45000
     l.begin(44998);
     expect(l.health).toBeCloseTo(HEALTH - land, 9);
     l.begin(45000);

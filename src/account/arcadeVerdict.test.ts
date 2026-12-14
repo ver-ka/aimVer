@@ -309,3 +309,32 @@ describe('arcadeVerdict: a late lock-in', () => {
     expect(judgeLate(null, null, [{ ...ROW, atMs: LEN - VICTIM_WINDOW_MS + 1, sentMs: LEN - VICTIM_WINDOW_MS }])).toBeNull();
   });
 });
+
+describe("forged rows at the RPC's per-target cap: the victim's sender gate", () => {
+  /**
+   * The review's proof of concept: one sender forges level-4 fog rows at A at 2/s (the RPC's cap per
+   * target), arriving 100 ms after their sentMs, for a 90 s knockout. The judge voids only the forger,
+   * so the victim's run is what the gate (SENDER_GAP_MS, src/sim/arcade/layer.ts) has to protect.
+   * Knocked out at, before the gate: gridshot 10452, precision 12972, flicks 48756. With it: gridshot
+   * 41196; precision and flicks survive the cap.
+   */
+  const griefed = (drill: 'gridshot' | 'precision' | 'flicks') => {
+    const cfg = arcadeRunCfg(drill, 90000, 7, 'knockout', 0, 2);
+    const arrivals: Arrival[] = [];
+    for (let i = 0; i < 170; i++) {
+      const t = 1000 + i * 504; // about 2/s, on the 8 ms grid
+      if (t < 90000) arrivals.push({ t, a: { from: 1, seq: i + 1, kind: 'fog', level: 4, sentMs: t - 100 } });
+    }
+    return scriptedArcadeRun(cfg, { arrivals }).result;
+  };
+
+  it('gridshot holds out at least twice as long as before the gate (36 s floor); precision and flicks reach 80 s', () => {
+    const g = griefed('gridshot');
+    expect(g.endedAtMs).toBeGreaterThanOrEqual(2 * 10452);
+    expect(g.endedAtMs).toBeGreaterThanOrEqual(36000);
+    for (const drill of ['precision', 'flicks'] as const) {
+      const r = griefed(drill);
+      expect(r.endedAtMs, drill).toBeGreaterThanOrEqual(80000);
+    }
+  });
+});

@@ -1707,7 +1707,7 @@ describe('arcade control', () => {
     c.incoming(row(2, 0)); // fetched again
     c.incoming(row(1, 0)); // behind the last logged from slot 0
     c.incoming(row(1, 2)); // another sender's own seqs
-    c.incoming(row(3, 0, 'drift', 2, 10));
+    c.incoming(row(3, 0, 'drift', 2, 1000)); // a full second on, past slot 0's sender gate
     expect(c.state.queue.map((q) => [q.from, q.seq])).toEqual([
       [0, 2],
       [2, 1],
@@ -1717,7 +1717,7 @@ describe('arcade control', () => {
     const log = finished(h).log;
     const logged: (Incoming | null)[] = [];
     for (let i = 0; i < log.n; i++) if (log.kind[i] === EV_INCOMING) logged.push(unpackIncoming(log.dx[i], log.dy[i]));
-    expect(logged).toEqual([row(2, 0), row(1, 2), row(3, 0, 'drift', 2, 10)]);
+    expect(logged).toEqual([row(2, 0), row(1, 2), row(3, 0, 'drift', 2, 1000)]);
     expect(badShape(log)).toBeNull();
   });
 
@@ -1856,10 +1856,13 @@ describe('arcade control', () => {
     const h = open(cfg);
     const c = control(h);
     h.frame(START + 16);
-    // In overtime (from 5000) each level 4 landing costs 24; sent long ago, each lands at once.
+    // In overtime (from 5000) each level 4 landing costs 24. Sent long ago, each lands MIN_WARN_MS after
+    // it arrives, at 7000; the sender gate lets two through per sender per sentMs, so both other slots send.
     h.frame(START + 6000);
-    for (let seq = 1; seq <= 8 && !c.state.over; seq++) c.incoming(row(seq, 0, 'tiny', 4));
-    h.frame(START + 6016);
+    for (const r of [row(1, 0, 'tiny', 4), row(2, 0, 'tiny', 4), row(1, 2, 'tiny', 4), row(2, 2, 'tiny', 4), row(3, 0, 'tiny', 4, 1000)]) c.incoming(r);
+    expect(c.state.queue).toHaveLength(5);
+    expect(c.state.over).toBe(false);
+    h.frame(START + 7016);
     expect(h.timeline).toContain('cue ko');
     expect(h.timeline.indexOf('cue ko')).toBeLessThan(h.timeline.indexOf('end finished'));
     const end = finished(h);
@@ -1875,8 +1878,9 @@ describe('arcade control', () => {
     const h = open(cfg);
     const c = control(h);
     h.frame(START + 6000);
-    // Five level 4 attacks, each landing at 7000 for 24 in overtime: the run is knocked out on that tick.
-    for (let seq = 1; seq <= 5; seq++) c.incoming(row(seq, 0, 'tiny', 4, 4000));
+    // Five level 4 attacks, each landing at 7000 (MIN_WARN_MS after they arrive) for 24 in overtime: the
+    // run is knocked out on that tick. Two per sender per sentMs pass the sender gate.
+    for (const r of [row(1, 0, 'tiny', 4, 3000), row(2, 0, 'tiny', 4, 3000), row(3, 0, 'tiny', 4, 4000), row(1, 2, 'tiny', 4, 3000), row(2, 2, 'tiny', 4, 3000)]) c.incoming(r);
     expect(c.state.queue).toHaveLength(5);
     h.setNow(START + 7100);
     c.target(0);

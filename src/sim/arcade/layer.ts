@@ -22,6 +22,7 @@ import {
   MAX_ACTIVE,
   MAX_QUEUED,
   METER_FULL,
+  MIN_WARN_MS,
   MIRROR_SCALE,
   MISS_DAMAGE,
   OVERTIME_DAMAGE_MUL,
@@ -31,6 +32,7 @@ import {
   PRESSURE_WINDOW_MS,
   RUSH_LIFETIME_MS,
   SEND_HEAL,
+  SENDER_GAP_MS,
   SHRINK_LIFETIME_MS,
   SHRINK_TO,
   STANDING_ALIVE,
@@ -68,7 +70,7 @@ export interface ArcadeCounts {
   blocks: number;
   /** Attacks that landed and opened or extended a window. */
   lands: number;
-  /** Attacks shrugged off: a fourth distinct active kind, or a seventh queued. */
+  /** Attacks shrugged off: one the sender gate refused, a fourth distinct active kind, or a seventh queued. */
   shrugs: number;
   /** Landings the shield took instead. */
   absorbs: number;
@@ -153,6 +155,9 @@ export class Arcade {
   private readonly pressureWeights: Float64Array;
   private readonly rule: SpawnRule = { sizeMul: 1, shrinkTo: null, lifetimeMs: null, moveDegPerSec: null };
   private readonly waiting: QueuedAttack[] = [];
+  /** The sender gate, per roster slot: the sentMs of the last row it let through, and how many it let through at that sentMs (0: none yet). */
+  private readonly gateSentMs: Float64Array;
+  private readonly gateCount: Uint8Array;
   private readonly sent: Send[] = [];
   private readonly tally: ArcadeCounts = { sends: 0, blocks: 0, lands: 0, shrugs: 0, absorbs: 0, golds: 0, breaks: 0, tierUps: 0 };
   /** The last PRESSURE_LANDS landing times, a ring; `landNext` is the oldest. */
@@ -207,6 +212,8 @@ export class Arcade {
     this.pressureWeights = powerWeights(POWER_WEIGHTS.pressure, win, drill);
     this.goldWindows = drill === 'tracking' ? trackingGoldWindows(seed, cfg.durationMs) : new Float64Array(0);
     this._target = (slot + 1) % roster;
+    this.gateSentMs = new Float64Array(roster);
+    this.gateCount = new Uint8Array(roster);
   }
 
   /** Consecutive hits (tracking: steps) without a miss. */
@@ -355,17 +362,25 @@ export class Arcade {
     }
   }
 
-  /** An attack row arrived: queue it to land TELEGRAPH_MS after it was sent, or now if that has passed. */
+  /**
+   * An attack row arrived. The sender gate shrugs it if its sender's last row let through was sent less
+   * than SENDER_GAP_MS before it (a second at the very same sentMs passes: a double); so does a full
+   * queue. Otherwise it queues to land TELEGRAPH_MS after it was sent, but never sooner than
+   * MIN_WARN_MS from now: one that arrives late still gives that much warning, and can be blocked.
+   */
   incoming(a: Incoming): void {
     if (this.ended()) return;
-    // A malformed row (the log's shape rules refuse these) must not write a NaN window.
+    // A malformed row (the log's shape rules refuse these) must not write a NaN window or index outside the gate.
     if (ATTACK_KINDS.indexOf(a.kind) < 0 || !Number.isInteger(a.level) || a.level < 1 || a.level > LEVEL_MS.length) return;
-    if (this.waiting.length >= MAX_QUEUED) {
+    const from = a.from;
+    if (!Number.isInteger(from) || from < 0 || from >= this.roster) return;
+    if (!this.gate(from, a.sentMs) || this.waiting.length >= MAX_QUEUED) {
       this.tally.shrugs++;
       return;
     }
     const due = a.sentMs + TELEGRAPH_MS;
-    this.waiting.push({ from: a.from, seq: a.seq, kind: a.kind, level: a.level, sentMs: a.sentMs, landAt: due > this.now ? due : this.now });
+    const warned = this.now + MIN_WARN_MS;
+    this.waiting.push({ from, seq: a.seq, kind: a.kind, level: a.level, sentMs: a.sentMs, landAt: due > warned ? due : warned });
   }
 
   /** Sends go to roster slot `slot` from now on; the player's own slot or one off the roster is ignored. */
@@ -509,6 +524,26 @@ export class Arcade {
     this.landTimes[this.landNext] = at;
     this.landNext = (this.landNext + 1) % PRESSURE_LANDS;
     this.hurt(LAND_DAMAGE_PER_LEVEL * a.level, at);
+  }
+
+  /**
+   * The sender gate: whether a row from roster slot `from` sent at `sentMs` passes, recording it if so.
+   * It passes as that sender's first, at least SENDER_GAP_MS after the last one let through, or as the
+   * second at that one's exact sentMs.
+   */
+  private gate(from: number, sentMs: number): boolean {
+    const n = this.gateCount[from];
+    const last = this.gateSentMs[from];
+    if (n === 0 || sentMs >= last + SENDER_GAP_MS) {
+      this.gateSentMs[from] = sentMs;
+      this.gateCount[from] = 1;
+      return true;
+    }
+    if (sentMs === last && n < 2) {
+      this.gateCount[from] = 2;
+      return true;
+    }
+    return false;
   }
 
   /** How many kinds are active at `t`. */

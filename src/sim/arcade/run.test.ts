@@ -10,6 +10,7 @@ import {
   BIG_MUL,
   KO_LIFETIME_MS,
   LEVEL_MS,
+  MIN_WARN_MS,
   MIRROR_SCALE,
   MISS_DAMAGE,
   OVERTIME_DAMAGE_MUL,
@@ -20,7 +21,7 @@ import {
   TELEGRAPH_MS,
   TINY_MUL,
 } from './tuning';
-import { attacksFor, type ArcadeWin, type AttackKind, type Incoming, type Level, type PowerUp } from './types';
+import { ATTACK_KINDS, attacksFor, type ArcadeWin, type AttackKind, type Incoming, type Level, type PowerUp } from './types';
 
 const SEED = 11;
 const EPS = 1e-9;
@@ -392,26 +393,34 @@ describe('Run with the arcade layer', () => {
       return gap;
     };
     /**
-     * From `from`, a level-4 drift lands at once and stays topped up; every live slot is shot in turn
-     * every 40 ms for 6 s, then the run goes on 2 s. Every tick and every spawn is checked. Returns the
-     * least gap and how many big targets spawned.
+     * At `from` a level-4 drift arrives past its telegraph, so it lands MIN_WARN_MS later (nothing is
+     * shot meanwhile, so no full meter blocks it) and lasts all of the shooting: from its landing every
+     * live slot is shot in turn every 40 ms for 6 s, then the run goes on 2 s. Every tick and every
+     * spawn is checked. Returns the least gap and how many big targets spawned.
      */
     const play = (run: Run, from: number): { gap: number; big: number } => {
       let gap = Infinity;
       let big = 0;
-      let seq = 100;
       let k = 0;
-      for (let t = from; t < from + 8000; t += TICK_MS) {
-        if ((t - from) % 4000 === 0) run.incoming(t, atk('drift', t - TELEGRAPH_MS, seq++, 4));
+      const a = run.arcade!;
+      const lands = a.counts.lands;
+      run.incoming(from, atk('drift', from - TELEGRAPH_MS, 100, 4));
+      const landed = from + MIN_WARN_MS;
+      for (let t = from; t < landed + 8000; t += TICK_MS) {
         run.advance(t);
+        if (t === landed) {
+          expect(a.counts.lands).toBe(lands + 1);
+          expect(a.activeUntil[ATTACK_KINDS.indexOf('drift')]).toBe(landed + LEVEL_MS[3]);
+        }
         gap = Math.min(gap, leastGap(run.targets()));
-        if (t - from < 6000 && (t - from) % 40 === 0) {
+        if (t >= landed && t - landed < 6000 && (t - landed) % 40 === 0) {
           const list = run.targets();
           expect(shoot(run, t, list[k++ % list.length])).toBe(true);
           gap = Math.min(gap, leastGap(run.targets()));
           for (const tg of run.targets()) if (tg.r > p.radius) big++;
         }
       }
+      expect(a.counts.blocks).toBe(0);
       return { gap, big };
     };
 
@@ -554,20 +563,21 @@ describe('Run with the arcade layer', () => {
     const run = new Run(arcadeCfg('gridshot', 'score'));
     run.advance(5000);
     run.incoming(4000, atk('tiny', 1500));
-    expect(run.arcade!.queue[0].landAt).toBe(5000);
-    run.advance(5000 + TICK_MS);
-    expect(run.arcade!.activeUntil[0]).toBe(5000 + LEVEL_MS[0]);
+    // Past its telegraph: MIN_WARN_MS after the sim's time, not after 4000.
+    expect(run.arcade!.queue[0].landAt).toBe(5000 + MIN_WARN_MS);
+    run.advance(6000 + TICK_MS);
+    expect(run.arcade!.activeUntil[0]).toBe(6000 + LEVEL_MS[0]);
 
     // A click between ticks moves the sim's time to the click.
     const c = new Run(arcadeCfg('gridshot', 'score'));
     c.down(5001);
     c.incoming(5000.5, atk('tiny', 1500));
-    expect(c.arcade!.queue[0].landAt).toBe(5001);
-    // A later one waits for its own landing; the first landed on the tick after the click.
-    c.incoming(5002, atk('fog', 4000, 2));
+    expect(c.arcade!.queue[0].landAt).toBe(5001 + MIN_WARN_MS);
+    // A later one waits for its own landing; the first landed once the sim's time passed its landAt.
+    c.incoming(6002, atk('fog', 4500, 2));
     expect(c.arcade!.queue).toHaveLength(1);
-    expect(c.arcade!.queue[0].landAt).toBe(7000);
-    expect(c.arcade!.activeUntil[0]).toBe(5001 + LEVEL_MS[0]);
+    expect(c.arcade!.queue[0].landAt).toBe(7500);
+    expect(c.arcade!.activeUntil[0]).toBe(6001 + LEVEL_MS[0]);
   });
 
   it('target/incoming/stop after the run finished change nothing', () => {
