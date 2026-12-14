@@ -4,7 +4,7 @@ import { resolveRoomSettings, type RoomMatch } from '../../rooms/settings';
 import type { RoomMember, RoomResult, RoomRoundView, RoomState } from '../../rooms/state';
 import type { RoomStatus } from '../../rooms/score';
 import type { DrillId } from '../../sim';
-import { heldRound, hostButtons, liveRows, memberRows, presentPlayers, ReloadRule, resultsView, startRule } from './logic';
+import { ARCADE_RECAP_MS, arenaShows, heldRound, holdsRecap, hostButtons, liveRows, memberRows, presentPlayers, ReloadRule, resultsView, startRule } from './logic';
 
 const NOW = 1_000_000_000;
 
@@ -308,5 +308,31 @@ describe('heldRound', () => {
     expect(heldRound('banned', playing)).toBeNull();
     expect(heldRound('loading', playing)).toBeNull();
     expect(heldRound({ kind: 'none' }, playing)).toBeNull();
+  });
+});
+
+describe('the arena past a run\'s end', () => {
+  it('a classic run goes to the standings the moment it ends; a forfeit too', () => {
+    expect(holdsRecap('submitted', false)).toBe(false);
+    expect(holdsRecap('dnf', false)).toBe(false);
+    expect(arenaShows(true, null, false)).toBe(true);
+    expect(arenaShows(true, 'submitted', false)).toBe(false);
+  });
+
+  it('an arcade run that ended with its run (time up, knocked out, last standing) keeps its arena for the recap, then the standings', () => {
+    expect(ARCADE_RECAP_MS).toBeGreaterThanOrEqual(2000);
+    expect(holdsRecap('submitted', true)).toBe(true);
+    expect(arenaShows(true, 'submitted', true)).toBe(true);
+    // the stored status can come back while the recap shows: the arena stays until the hold ends
+    expect(arenaShows(true, 'ok', true)).toBe(true);
+    expect(arenaShows(true, 'ok', false)).toBe(false);
+  });
+
+  it('an arcade forfeit has no recap; nothing shows the arena to a player off the round', () => {
+    expect(holdsRecap('dnf', true)).toBe(false);
+    expect(holdsRecap('void', true)).toBe(false);
+    expect(holdsRecap('ok', true)).toBe(false);
+    expect(arenaShows(false, null, false)).toBe(false);
+    expect(arenaShows(false, 'submitted', true)).toBe(false);
   });
 });

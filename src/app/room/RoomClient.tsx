@@ -13,7 +13,7 @@ import { DASH } from '../components/dash';
 import { useAccount } from '../components/useAccount';
 import { Lobby } from './Lobby';
 import { LiveStandings } from './LiveStandings';
-import { heldRound, liveRows } from './logic';
+import { ARCADE_RECAP_MS, arenaShows, heldRound, holdsRecap, liveRows } from './logic';
 import { Reactions, useMute } from './Reactions';
 import type { ArenaEnd } from './RoomArena';
 import { RoundResults } from './RoundResults';
@@ -125,19 +125,28 @@ function RoomRound(p: RoundProps): ReactElement {
 /**
  * One open round (remounted per round). A roster player whose round has its seed, and whose tab has
  * neither forfeited it at load (the reload rule: `forfeited`) nor ended its run, plays it in the
- * arena (its HUD row carries the compact live place; nothing sits over the playfield); everyone else sees the full standings, tagged
+ * arena (its HUD row carries the compact live place; nothing sits over the playfield); an arcade run's
+ * arena stays ARCADE_RECAP_MS past its end, for its recap and `knocked out`. Everyone else sees the full standings, tagged
  * `watching`, or with this tab's `void` or `dnf`. The run's live score is kept here, off React state
  * (the frame loop writes it), sent through a LiveThrottle and read by the standings on their own timer.
  */
 function RoundLive({ state, room, me, muted, setMuted, round }: RoundProps & { round: RoomRoundView }): ReactElement {
   const [ended, setEnded] = useState<ArenaEnd | null>(null);
+  // An arcade run's arena stays ARCADE_RECAP_MS past the run's end (its recap, `knocked out`), then the standings.
+  const arcade = round.config.arcade !== undefined;
+  const [recap, setRecap] = useState(false);
+  useEffect(() => {
+    if (!recap) return;
+    const t = setTimeout(() => setRecap(false), ARCADE_RECAP_MS);
+    return () => clearTimeout(t);
+  }, [recap]);
   const myScore = useRef<number | null>(null);
   // An arcade run's hp (knockout) and ko, sent with the score; a change of either is a change to send.
   const myArcade = useRef<LiveArcade | undefined>(undefined);
   const [throttle] = useState(() => new LiveThrottle<number | string>(liveIntervalMs(round.roster.length)));
   const { sendLive, roundDone, refresh } = room;
   const onRoster = round.roster.includes(me);
-  const playing = onRoster && round.seed !== null && room.forfeited !== round.round && ended === null;
+  const playing = arenaShows(onRoster && round.seed !== null && room.forfeited !== round.round, ended, recap);
 
   const onLive = useCallback(
     (score: number, arcade?: LiveArcade) => {
@@ -162,9 +171,10 @@ function RoundLive({ state, room, me, muted, setMuted, round }: RoundProps & { r
       // the run's last live score goes once at its end (the frame loop gave it just before)
       const s = myScore.current;
       if (status === 'submitted' && s !== null && throttle.last(liveKey(s, myArcade.current))) sendLive(s, myArcade.current);
+      if (holdsRecap(status, arcade)) setRecap(true);
       setEnded(status);
     },
-    [throttle, sendLive],
+    [throttle, sendLive, arcade],
   );
 
   // What the live views read on their own timers, through a ref: their callbacks stay the same for the round,

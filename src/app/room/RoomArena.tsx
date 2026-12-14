@@ -378,9 +378,9 @@ function RoomArena(props: RoomArenaProps): ReactElement {
     if (mode.e2e) window.__aimverRoom = { goLocal, targets: JSON.stringify(new Run(cfg).targets()), openedAt: performance.now() };
   }, [engineRef, round, flashlight, arcadeRound, setRawMissing, goLocal, finish, mode.e2e, me, roomId]);
 
-  // Keys 1–4 pick the target mode while an arcade run plays, never in 1v1 (one opponent), never with a
-  // modifier, a repeat or typing (as the reactions' keys).
-  const arcadeKeys = playing && round.config.arcade !== undefined && round.roster.length > 2;
+  // Keys 1–4 pick the target mode while an arcade run plays (not during its recap), never in 1v1 (one
+  // opponent), never with a modifier, a repeat or typing (as the reactions' keys).
+  const arcadeKeys = playing && !runEnded && round.config.arcade !== undefined && round.roster.length > 2;
   useEffect(() => {
     if (!arcadeKeys) return;
     const onKey = (ev: KeyboardEvent) => {
@@ -396,7 +396,8 @@ function RoomArena(props: RoomArenaProps): ReactElement {
   }, [arcadeKeys]);
 
   const kills = round.config.drill === 'clusters' ? ((round.config.params as { total?: number } | undefined)?.total ?? DEFAULT_PARAMS.clusters.total) : undefined;
-  const asking = ready && (!playing || unlocked);
+  // nothing asks to lock in once the run has ended (an arcade run's arena stays for its recap)
+  const asking = ready && !runEnded && (!playing || unlocked);
 
   return (
     <div data-testid="room-arena" className={knockedOut ? 'rm-ko' : undefined}>
