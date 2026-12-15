@@ -1,20 +1,21 @@
 import type { BestRow, RecentRow, SeasonPodium } from '../../account/backend';
 import { badgeDef, badgeTitle, type EarnedBadge } from '../../account/badges';
 import { BOARD_LENGTHS, BOARDS, type Board } from '../../account/boards';
-import { isSeason, utcDay } from '../../account/periods';
+import { isSeason } from '../../account/periods';
+import { addDays } from '../../daily/def';
+import { easternDay, easternWeekday } from '../../time/eastern';
 import type { SetupCard } from '../../account/profile';
 import { formatSens, getGame, sensFromCm360 } from '../../sens';
 import type { DrillId } from '../../sim';
 import { formatCm360, mouseLabel } from '../settings/logic';
 import { boardName, monthName, seasonName } from '../leaderboards/logic';
 
-// The profile page's numbers, from the account's public reads alone. Pure; no DOM. Dates are UTC
-// days through utcDay (pre-flight S15: one helper for every `yyyy-mm-dd`).
+// The profile page's numbers, from the account's public reads alone. Pure; no DOM. Dates are Eastern
+// days through easternDay (pre-flight S15: one helper for every `yyyy-mm-dd`).
 
 /** A section's read on the page: loading, failed, or its data. */
 export type Part<T> = { state: 'loading' } | { state: 'failed' } | { state: 'ok'; data: T };
 
-const DAY_MS = 86_400_000;
 const WEEKS = 53;
 
 export type Level = 0 | 1 | 2 | 3 | 4;
@@ -34,29 +35,24 @@ function levelOf(runs: number): Level {
   return 4;
 }
 
-/** Midnight UTC of the Monday 52 weeks before today's Monday. */
-function firstMs(today: Date): number {
-  const day = Date.UTC(today.getUTCFullYear(), today.getUTCMonth(), today.getUTCDate());
-  const sinceMonday = (today.getUTCDay() + 6) % 7;
-  return day - (sinceMonday + (WEEKS - 1) * 7) * DAY_MS;
-}
-
-/** The first cell's day: the Monday 52 weeks before the Monday of `today` (UTC). */
+/** The first cell's day: the Monday 52 weeks before the Monday of `today` (Eastern). Pure date arithmetic from today's Eastern date. */
 export function heatmapSince(today: Date): string {
-  return utcDay(firstMs(today));
+  const day = easternDay(today.getTime());
+  const sinceMonday = easternWeekday(today.getTime());
+  return addDays(day, -(sinceMonday + (WEEKS - 1) * 7))!;
 }
 
 /**
- * 53 columns of 7 (Monday first, UTC), the last column holding `today`; days after today are left
+ * 53 columns of 7 (Monday first, Eastern), the last column holding `today`; days after today are left
  * out. level: 0 for 0 runs, 1 for 1-2, 2 for 3-5, 3 for 6-10, 4 for 11 or more.
  */
 export function heatmapCells(days: readonly { day: string; runs: number }[], today: Date): HeatCell[] {
   const runs = new Map(days.map((d) => [d.day, d.runs]));
-  const start = firstMs(today);
-  const last = utcDay(today.getTime());
+  const start = heatmapSince(today);
+  const last = easternDay(today.getTime());
   const out: HeatCell[] = [];
   for (let i = 0; i < WEEKS * 7; i++) {
-    const day = utcDay(start + i * DAY_MS);
+    const day = addDays(start, i)!;
     if (day > last) break;
     const n = runs.get(day) ?? 0;
     out.push({ day, runs: n, level: levelOf(n), col: Math.floor(i / 7), row: i % 7 });
@@ -160,7 +156,7 @@ export function profileSeasons(rows: readonly SeasonPodium[], userId: string): S
  */
 export function badgeLines(b: EarnedBadge): [name: string, about: string, when: string] {
   const about = b.id === 'first' && b.boards.length > 0 ? `on ${b.boards.map(boardName).join(', ')}` : badgeDef(b.id).about;
-  return [badgeTitle(b.id, b.tier), about, `earned ${b.backfill ? 'by ' : ''}${utcDay(b.at)}`];
+  return [badgeTitle(b.id, b.tier), about, `earned ${b.backfill ? 'by ' : ''}${easternDay(b.at)}`];
 }
 
 /** The tooltip on one line (`7-day streak · ranked runs 7 days in a row · earned 2026-12-09`). */

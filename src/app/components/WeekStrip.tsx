@@ -31,7 +31,7 @@ function placeLabel(b: Board): string {
   return `${drillName(b.drill)} ${runLabel(b.drill, b.durationMs).replace(' ', '\u00a0')}`;
 }
 
-/** When the clock last ticked: on mount, then at each Monday 00:00 UTC while the page stays open. */
+/** When the clock last ticked: on mount, then at each Monday 00:00 Eastern while the page stays open. */
 function useWeekTick(): number {
   const [at, setAt] = useState(() => Date.now());
   useEffect(() => {
@@ -68,7 +68,7 @@ function useOwnRuns(history: { runs: readonly RunSummary[] } | null, uid: string
 }
 
 /**
- * The home page's "this week": runs, time, drills and days played this UTC week and the new bests set
+ * The home page's "this week": runs, time, drills and days played this Eastern week and the new bests set
  * in it, from `history` (home's one read of the local history, and when it was read) less other
  * accounts' runs (useOwnRuns), then the best placements from `rows` (useBestRows) when they arrive.
  * Shown once the session is read (storage, never the profile's network read) and for as long as the

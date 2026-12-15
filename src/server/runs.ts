@@ -47,7 +47,7 @@ async function submission(deps: ServerDeps, meta: unknown): Promise<{ summary: R
 
 /**
  * When a verified run is dated: the time the device claims, kept to `now` at the latest, and to no
- * earlier than its ticket's issue time plus its replayed play, nor than the start of the UTC day it
+ * earlier than its ticket's issue time plus its replayed play, nor than the start of the Eastern day it
  * is judged on, so that it lands in no day, week, month or season that has closed. The lower bound
  * wins over `now`: a run whose issue plus play is ahead of the server's clock (as ticket timing
  * allows, by TICKET_EARLY_MS) is dated there. A claim that is no time reads as `now`.

@@ -9,7 +9,7 @@
 //   a board, and its player has a profile and is not banned.
 // - Nothing about a banned player is public: profile is null, activity and recent are empty, and
 //   none of their runs or logs answer. A player with no profile has no activity or recent either.
-// - activity counts every run (verified or not) per UTC day, its time held to
+// - activity counts every run (verified or not) per Eastern day, its time held to
 //   [2026-01-01, now + 1 day], since a client sets the time of the runs it pushes.
 // - recent lists counted runs, plus the caller's own held runs (marked held), newest 10.
 // - log answers the bytes only when the run whose logPath it is is counted.
@@ -44,7 +44,7 @@ import { avatarResOf, checkAvatar, encodeAvatar, isStorageAvatar, type EncodeAva
 import { setRunStatus, type RunStatus } from '../../sync/hooks';
 import { BOARDS, PAGE_SIZE, isBoard, type Board, type RankedRun } from '../boards';
 import { handleChangeAllowedAt, handleError } from '../handle';
-import { utcDay } from '../periods';
+import { easternDay, isDate } from '../../time/eastern';
 import { BIO_MAX, cleanBio, type OwnProfile, type ProfilePatch, type PublicProfile } from '../profile';
 import { repairSocials } from '../socials';
 import { HIDDEN_SETUP, parseRunSummary } from '../summary';
@@ -571,7 +571,7 @@ const failing = (s: FakeState, read: string) => Array.isArray(s.failing) && s.fa
 const sinceOk = (since: string | null) => since === null || (typeof since === 'string' && Number.isFinite(Date.parse(since)));
 /** A daily's number as the reads take it: a whole number of at least 1 (as the Supabase adapter checks before it asks). */
 const dailyDayOk = (day: number) => Number.isSafeInteger(day) && day >= 1;
-const dayOk = (day: string) => typeof day === 'string' && /^\d{4}-\d{2}-\d{2}$/.test(day) && Number.isFinite(Date.parse(day)) && utcDay(day) === day;
+const dayOk = (day: string) => isDate(day);
 
 function bytesOf(base64: string): Uint8Array {
   return Uint8Array.from(atob(base64), (c) => c.charCodeAt(0));
@@ -740,7 +740,7 @@ export class FakeBackend implements Backend {
       for (const r of s.runs) {
         if (r.userId !== userId) continue;
         // A client sets the time of the runs it pushes, so it is held to [ACTIVITY_FROM, now + 1 day].
-        const day = utcDay(Math.min(Math.max(Date.parse(r.summary.at), ACTIVITY_FROM_MS), now + DAY_MS));
+        const day = easternDay(Math.min(Math.max(Date.parse(r.summary.at), ACTIVITY_FROM_MS), now + DAY_MS));
         if (day >= sinceDay) days.set(day, (days.get(day) ?? 0) + 1);
       }
       return ok([...days.keys()].sort().map((day) => ({ day, runs: days.get(day)! })));

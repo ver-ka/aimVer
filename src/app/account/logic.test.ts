@@ -164,9 +164,11 @@ describe('patchOf', () => {
 });
 
 describe('exportFileName', () => {
-  it('is the handle and the UTC day', () => {
+  it('is the handle and the Eastern day', () => {
     expect(exportFileName('demo', new Date('2026-12-04T10:00:00Z'))).toBe('aimVer-demo-2026-12-04.json');
-    expect(exportFileName('demo', new Date('2026-12-04T23:30:00-05:00'))).toBe('aimVer-demo-2026-12-05.json');
+    expect(exportFileName('demo', new Date('2026-12-04T23:30:00-05:00'))).toBe('aimVer-demo-2026-12-04.json');
+    expect(exportFileName('demo', new Date('2026-12-05T04:59:59Z'))).toBe('aimVer-demo-2026-12-04.json');
+    expect(exportFileName('demo', new Date('2026-12-05T05:00:00Z'))).toBe('aimVer-demo-2026-12-05.json');
   });
 });
 

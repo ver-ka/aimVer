@@ -32,8 +32,21 @@ describe('heatmapCells', () => {
   it('starts 52 weeks before the Monday of today', () => {
     expect(heatmapSince(FRIDAY)).toBe('2025-12-01');
     // A Monday's own column holds one cell; a Sunday's seven.
-    expect(heatmapCells([], new Date('2026-11-30T00:00:00.000Z')).filter((c) => c.col === 52)).toHaveLength(1);
+    expect(heatmapCells([], new Date('2026-11-30T12:00:00.000Z')).filter((c) => c.col === 52)).toHaveLength(1);
     expect(heatmapCells([], new Date('2026-12-06T23:59:59.000Z'))).toHaveLength(371);
+  });
+
+  it('at Eastern 10 pm Monday (03:00Z Tuesday) the last cell is the Eastern Monday', () => {
+    const cells = heatmapCells([], new Date('2026-12-15T03:00:00.000Z'));
+    expect(cells[cells.length - 1].day).toBe('2026-12-14');
+    expect(heatmapSince(new Date('2026-12-15T03:00:00.000Z'))).toBe('2025-12-15');
+  });
+
+  it('371 consecutive cells hold 371 distinct dates across the 2027-03-14 spring-forward', () => {
+    const cells = heatmapCells([], new Date('2027-03-21T20:00:00.000Z'));
+    expect(cells).toHaveLength(371);
+    expect(new Set(cells.map((c) => c.day)).size).toBe(371);
+    for (let i = 1; i < cells.length; i++) expect(Date.parse(`${cells[i].day}T00:00:00Z`) - Date.parse(`${cells[i - 1].day}T00:00:00Z`)).toBe(86_400_000);
   });
 
   it('levels runs per day: 0, 1-2, 3-5, 6-10, 11 or more', () => {
@@ -67,9 +80,9 @@ describe('heatmapCells at the year edges', () => {
   });
 
   it('ends on 2027-01-01, a Friday, across the new year', () => {
-    const cells = heatmapCells([{ day: '2026-12-28', runs: 7 }], new Date('2027-01-01T00:00:00.000Z'));
+    const cells = heatmapCells([{ day: '2026-12-28', runs: 7 }], new Date('2027-01-01T12:00:00.000Z'));
     expect(cells).toHaveLength(369);
-    expect(cells[0].day).toBe(heatmapSince(new Date('2027-01-01T00:00:00.000Z')));
+    expect(cells[0].day).toBe(heatmapSince(new Date('2027-01-01T12:00:00.000Z')));
     expect(cells[0].day).toBe('2025-12-29');
     const last = cells.filter((c) => c.col === 52);
     expect(last.map((c) => c.day)).toEqual(['2026-12-28', '2026-12-29', '2026-12-30', '2026-12-31', '2027-01-01']);

@@ -708,8 +708,9 @@ export function backendContract(name: string, rig: () => Promise<ContractRig>, s
       expect(data(await b.series(id, GRID30))).toEqual([]);
       expect(data(await b.run(id, run.id))).toBeNull();
       expect(data(await b.boardRank(GRID30, null, id))).toBeNull();
-      expect(data(await b.activity(id, '2026-01-01'))).toEqual([{ day: '2026-01-01', runs: 2 }]);
-      expect(data(await b.activity(id, '2026-01-02'))).toEqual([]);
+      // The runs are at 2026-01-01T00:00:01Z: the evening of 31 Dec in Eastern.
+      expect(data(await b.activity(id, '2025-12-31'))).toEqual([{ day: '2025-12-31', runs: 2 }]);
+      expect(data(await b.activity(id, '2026-01-01'))).toEqual([]);
     });
 
     check('seasons: finished months only, ranks 1 to 3, boards only', async () => {

@@ -3,7 +3,7 @@
 import { useBoxSize } from '../components/useBoxSize';
 import { curvePath, linear, type Pt } from '../play/result/geometry';
 import { Legend, type LegendItem } from '../components/Legend';
-import { utcDay } from '../../account/periods';
+import { easternDay } from '../../time/eastern';
 import { graphPoints, niceRange, runTicks, type GraphPoint } from './logic';
 
 /** Room for the y numbers, the axis label above the plot and the run numbers below. */
@@ -52,8 +52,8 @@ function stepPath(pts: readonly Pt[], sx: (v: number) => number, sy: (v: number)
   return `${d}H${r(sx(pts[pts.length - 1].x))}`;
 }
 
-/** A day on the time axis, `mm-dd` in UTC. */
-const dayTick = (ms: number) => utcDay(ms).slice(5);
+/** A day on the time axis, `mm-dd` in Eastern. */
+const dayTick = (ms: number) => easternDay(ms).slice(5);
 
 function Plot({ pts, times, label, minSpan, trend, w, h }: { pts: GraphPoint[]; times?: readonly number[]; label: string; minSpan: number; trend: boolean; w: number; h: number }) {
   const x0 = PAD.left + INSET;

@@ -6,7 +6,7 @@ import type { Backend, PublicRun } from '../../../../account/backend';
 import { isBoard } from '../../../../account/boards';
 import { loadBackend } from '../../../../account/client';
 import { safe } from '../../../../account/reads';
-import { utcDay } from '../../../../account/periods';
+import { easternDay } from '../../../../time/eastern';
 import { UUID } from '../../../../account/summary';
 import type { RunAnalysis } from '../../../../stats';
 import { isCurrentRun } from '../../../../store';
@@ -187,7 +187,7 @@ function RunView({ shown }: { shown: Shown }): ReactElement {
             {run.handle}
           </Link>
           <span className="rn-meta" data-testid="run-day">
-            {utcDay(s.at)}
+            {easternDay(s.at)}
           </span>
           <span className="rn-meta" data-testid="run-cm360">
             {formatCm360(s.cm360)} cm/360

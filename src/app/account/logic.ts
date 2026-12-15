@@ -2,7 +2,7 @@ import { COUNTRY_CODES } from '../../account/countries';
 import { HANDLE_RE, normaliseHandle } from '../../account/handle';
 import type { BadgeId } from '../../account/badges';
 import type { NameColourId } from '../../account/nameColours';
-import { utcDay } from '../../account/periods';
+import { easternDay } from '../../time/eastern';
 import { cleanBio, type OwnProfile, type ProfilePatch } from '../../account/profile';
 import { PLATFORMS, parseSocial, type Platform, type Socials } from '../../account/socials';
 
@@ -104,9 +104,9 @@ export function patchOf(form: EditorForm, p: OwnProfile): { ok: true; patch: Pro
   return { ok: true, patch };
 }
 
-/** The export's download name: `aimVer-<handle>-<yyyy-mm-dd>.json`, the day in UTC. */
+/** The export's download name: `aimVer-<handle>-<yyyy-mm-dd>.json`, the day in Eastern. */
 export function exportFileName(handle: string, now: Date): string {
-  return `aimVer-${handle}-${utcDay(now.getTime())}.json`;
+  return `aimVer-${handle}-${easternDay(now.getTime())}.json`;
 }
 
 /** Every error the account's screens can show. */

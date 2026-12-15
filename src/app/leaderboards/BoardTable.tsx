@@ -3,7 +3,8 @@ import { useId, type ReactElement } from 'react';
 import type { BoardRow, Res } from '../../account/backend';
 import { badgeDef, badgeTitle, type BadgeId } from '../../account/badges';
 import type { Board } from '../../account/boards';
-import { utcDay, type Period } from '../../account/periods';
+import { type Period } from '../../account/periods';
+import { easternDay } from '../../time/eastern';
 import type { SupporterTier } from '../../account/supporter';
 import { Avatar } from '../components/Avatar';
 import { Flag } from '../components/Flag';
@@ -16,7 +17,7 @@ import { formatCm360 } from '../settings/logic';
 import { BadgeIcon } from '../u/parts/BadgeIcon';
 import { ERROR_TEXT, accCell, boardHref, ownTop, pageCount, pinned, runHref } from './logic';
 
-// A board's page as a table: rank, player, score, accuracy, cm/360 and the UTC day (pre-flight N19).
+// A board's page as a table: rank, player, score, accuracy, cm/360 and the Eastern day (pre-flight N19).
 // Ranks 1 to 3 in the podium colours. A score opens its run when the log is stored. The signed-in
 // player's row, in place or pinned under the rows, carries `top n%` on the all-time board (20 players
 // or more, 50 or under, as on the profile). A row's links are not prefetched: a page of 100 rows would ask the server
@@ -180,7 +181,7 @@ function Row({ row, board, me, pin = false, top, runLink }: { row: BoardRow; boa
       </td>
       <td className="lb-num lb-acc">{accCell(board.drill, row.accuracy)}</td>
       <td className="lb-num lb-cm">{formatCm360(row.cm360)}</td>
-      <td className="lb-num lb-date">{utcDay(row.at)}</td>
+      <td className="lb-num lb-date">{easternDay(row.at)}</td>
     </tr>
   );
 }

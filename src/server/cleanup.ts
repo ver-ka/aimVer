@@ -41,7 +41,7 @@ const DAY_MS = 86_400_000;
 /** A log's path starts with its player's id, a lowercase UUID: its first digit picks its shard. */
 const SHARDS = '0123456789abcdef';
 
-/** The shard of the bucket swept on the UTC day of `now`: each one every 16 days. */
+/** The shard of the bucket swept on the 24 h period (a rotation, not a calendar day) of `now`: each one every 16 days. */
 export function orphanShard(now: number): string {
   return SHARDS[Math.floor(now / DAY_MS) % SHARDS.length];
 }

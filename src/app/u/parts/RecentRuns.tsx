@@ -1,7 +1,7 @@
 import Link from 'next/link';
 import type { ReactElement } from 'react';
 import type { RecentRow } from '../../../account/backend';
-import { utcDay } from '../../../account/periods';
+import { easternDay } from '../../../time/eastern';
 import { compactScore } from '../../history/logic';
 import { runLabel } from '../../play/result/stats';
 import { formatCm360 } from '../../settings/logic';
@@ -79,7 +79,7 @@ function Table({ rows, userId, setupCm }: { rows: readonly RecentRow[]; userId: 
               </td>
               <td className="pf-tnum pf-tacc">{r.board.drill === 'tracking' ? DASH : pct(r.accuracy)}</td>
               {withCm && <td className="pf-tnum pf-tcm">{cmOf(r) ?? ''}</td>}
-              <td className="pf-tday">{utcDay(r.at)}</td>
+              <td className="pf-tday">{easternDay(r.at)}</td>
               {held && <td className="pf-tmark">{r.held && <span className="pf-held">held</span>}</td>}
             </tr>
           );

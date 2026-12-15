@@ -21,7 +21,8 @@ import { isNameColourId } from '../nameColours';
 import { bannerResOf, checkBanner, encodeBanner, storageBannerUrl, type BannerError, type EncodeBanner } from '../bannerUpload';
 import { PAGE_SIZE, type Board } from '../boards';
 import type { OwnProfile, ProfilePatch } from '../profile';
-import { isSeason, utcDay } from '../periods';
+import { isSeason } from '../periods';
+import { isDate } from '../../time/eastern';
 import { repairSocials } from '../socials';
 import { parseRunSummary } from '../summary';
 import { parseTicket } from '../ticket';
@@ -84,7 +85,6 @@ const RUN_COLUMNS = 'id, data, verified, held, log_path, updated_at';
 const DOC_COLUMNS = 'kind, id, data, changed_at, deleted, updated_at';
 const DOC_KINDS: readonly DocKind[] = ['settings', 'finder', 'preset', 'playlist'];
 const UUID = /^[0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12}$/;
-const DAY = /^\d{4}-\d{2}-\d{2}$/;
 /** A daily's number as the reads take it: a whole number of at least 1 (the fake checks the same). */
 const dailyDayOk = (day: number) => Number.isSafeInteger(day) && day >= 1;
 
@@ -324,7 +324,7 @@ export class SupabaseBackend implements Backend {
 
   activity(userId: string, sinceDay: string): Promise<Res<{ day: string; runs: number }[]>> {
     return this.call([], async () => {
-      if (typeof sinceDay !== 'string' || !DAY.test(sinceDay) || !Number.isFinite(Date.parse(sinceDay)) || utcDay(sinceDay) !== sinceDay) return FAILED;
+      if (!isDate(sinceDay)) return FAILED;
       if (!UUID.test(userId)) return ok([]);
       const { data } = await this.db.rpc('profile_activity', { p_user: userId, p_since: sinceDay }).throwOnError();
       return ok(

@@ -4,7 +4,7 @@ import Link from 'next/link';
 import { useId, useState, type ReactElement } from 'react';
 import type { BestRow } from '../../../account/backend';
 import { BOARD_LENGTHS, topLabel } from '../../../account/boards';
-import { utcDay } from '../../../account/periods';
+import { easternDay } from '../../../time/eastern';
 import { compactScore } from '../../history/logic';
 import { runLabel } from '../../play/result/stats';
 import { bestsGrid, type Part } from '../logic';
@@ -55,7 +55,7 @@ function Readout({ row }: { row: BestRow | null }): ReactElement {
         <>
           {boardName(row.board)}
           {top && <b>{top}</b>}
-          <span>{utcDay(row.at)}</span>
+          <span>{easternDay(row.at)}</span>
         </>
       )}
     </span>

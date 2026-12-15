@@ -1,4 +1,5 @@
 import { daysLeft, isActive, type PACKS } from '../../account/supporter';
+import { easternDay } from '../../time/eastern';
 import { monthName } from '../leaderboards/logic';
 
 // The supporter status as the account page and /supporter say it, and the packs as shown.
@@ -8,11 +9,11 @@ export const ENDING_DAYS = 5;
 
 export type StatusKind = 'none' | 'active' | 'ending' | 'lapsed';
 
-/** A UTC day as shown: `14 jan`, with the year (`14 jan 2027`) when it is not `now`'s year. */
+/** An Eastern day as shown: `14 jan`, with the year (`14 jan 2027`) when it is not `now`'s year (Eastern). */
 export function supporterDate(iso: string, now: Date): string {
-  const d = new Date(iso);
-  const day = `${d.getUTCDate()} ${monthName(d.getUTCMonth() + 1)}`;
-  return d.getUTCFullYear() === now.getUTCFullYear() ? day : `${day} ${d.getUTCFullYear()}`;
+  const [y, m, d] = easternDay(iso).split('-').map(Number);
+  const day = `${d} ${monthName(m)}`;
+  return y === Number(easternDay(now.getTime()).slice(0, 4)) ? day : `${day} ${y}`;
 }
 
 const days = (n: number) => `${n} ${n === 1 ? 'day' : 'days'}`;

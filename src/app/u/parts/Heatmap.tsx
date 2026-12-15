@@ -6,7 +6,7 @@ import { Failed } from './Failed';
 import { DASH } from '../../components/dash';
 
 /**
- * Runs per UTC day over the last 52 weeks, a column per week (Monday on top), five shades. Hovering
+ * Runs per Eastern day over the last 52 weeks, a column per week (Monday on top), five shades. Hovering
  * a day shows its date and runs in the corner where the year's total sits. A failed read says so.
  */
 export function Heatmap({ part, onRetry }: { part: Part<HeatCell[]>; onRetry: () => void }): ReactElement {

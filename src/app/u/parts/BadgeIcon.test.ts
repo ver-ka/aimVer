@@ -48,7 +48,7 @@ describe('BadgeIcon tiers', () => {
     el.innerHTML = renderToStaticMarkup(
       createElement(Badges, {
         badges: [
-          { id: 'supporter', at: '2026-12-09T00:00:00.000Z', boards: [], backfill: false, tier: 3 },
+          { id: 'supporter', at: '2026-12-09T12:00:00.000Z', boards: [], backfill: false, tier: 3 },
           { id: 'beta', at: '2026-12-09T00:00:00.000Z', boards: [], backfill: false },
         ],
       }),

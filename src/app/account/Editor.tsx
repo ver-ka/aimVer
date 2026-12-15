@@ -4,7 +4,7 @@ import { useEffect, useId, useRef, useState, type FormEvent, type ReactNode } fr
 import { loadBackend } from '../../account/client';
 import { COUNTRY_CODES, countryName } from '../../account/countries';
 import { handleChangeAllowedAt } from '../../account/handle';
-import { utcDay } from '../../account/periods';
+import { easternDay } from '../../time/eastern';
 import { BIO_MAX, type OwnProfile } from '../../account/profile';
 import { isActive } from '../../account/supporter';
 import { PLATFORMS } from '../../account/socials';
@@ -132,7 +132,7 @@ function ProfileForm({ profile, onEdit }: { profile: OwnProfile; onEdit: () => v
 
   return (
     <form className="panel ac-form" onSubmit={(e) => void save(e)} noValidate>
-      <Row label="handle" htmlFor={`${id}-handle`} aux={err('handle') ?? (locked && <span className="ac-dim" id={untilId} data-testid="handle-until">locked until <span className="ac-fig">{utcDay(allowedAt)}</span></span>)}>
+      <Row label="handle" htmlFor={`${id}-handle`} aux={err('handle') ?? (locked && <span className="ac-dim" id={untilId} data-testid="handle-until">locked until <span className="ac-fig">{easternDay(allowedAt)}</span></span>)}>
         <input {...text} {...inputProps('handle')} value={form.handle} maxLength={16} disabled={locked} onChange={(e) => edit({ handle: lower(e.target.value) })} />
       </Row>
       <Row

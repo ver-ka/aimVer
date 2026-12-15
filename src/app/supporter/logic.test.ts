@@ -18,9 +18,9 @@ describe('statusLine', () => {
   });
 
   it("active: the year only when it is not now's year", () => {
-    expect(statusLine('2027-01-14T00:00:00.000Z', 3, NOW)).toEqual({ kind: 'active', text: 'supporter until 14 jan 2027 (35 days)' });
-    expect(statusLine('2026-01-14T00:00:00.000Z', 3, new Date('2025-12-10T12:00:00.000Z')).text).toBe('supporter until 14 jan 2026 (35 days)');
-    expect(statusLine('2026-01-14T00:00:00.000Z', 3, new Date('2026-01-01T00:00:00.000Z')).text).toBe('supporter until 14 jan (13 days)');
+    expect(statusLine('2027-01-14T12:00:00.000Z', 3, NOW)).toEqual({ kind: 'active', text: 'supporter until 14 jan 2027 (35 days)' });
+    expect(statusLine('2026-01-14T12:00:00.000Z', 3, new Date('2025-12-10T12:00:00.000Z')).text).toBe('supporter until 14 jan 2026 (35 days)');
+    expect(statusLine('2026-01-14T12:00:00.000Z', 3, new Date('2026-01-01T12:00:00.000Z')).text).toBe('supporter until 14 jan (13 days)');
   });
 
   it('ending: 5 days or fewer left', () => {
@@ -41,10 +41,18 @@ describe('statusLine', () => {
     expect(statusLine('2025-01-02T08:00:00.000Z', 1, NOW).text).toBe('your supporter time ended on 2 jan 2025 — your choices are kept');
   });
 
-  it('dates are UTC days', () => {
-    // 23:30 UTC is the next day east of Greenwich; the line still says the UTC day
+  it('years are compared in Eastern time', () => {
+    // 03:00Z on 1 Jan 2027 is still 31 Dec 2026 in Eastern: the same year as `now`.
+    const nye = new Date('2027-01-01T03:00:00.000Z');
+    expect(supporterDate('2027-01-01T03:00:00.000Z', nye)).toBe('31 dec');
+    expect(supporterDate('2027-01-01T03:00:00.000Z', new Date('2027-06-01T12:00:00.000Z'))).toBe('31 dec 2026');
+  });
+
+  it('dates are Eastern days', () => {
+    // 23:30Z is 6:30 pm Eastern: still the 20th
     expect(statusLine('2026-12-20T23:30:00.000Z', 1, NOW).text).toBe('supporter until 20 dec (11 days)');
-    expect(supporterDate('2026-03-01T00:00:00.000Z', NOW)).toBe('1 mar');
+    expect(supporterDate('2026-03-01T05:00:00.000Z', NOW)).toBe('1 mar');
+    expect(supporterDate('2026-03-01T04:59:59.999Z', NOW)).toBe('28 feb');
     expect(supporterDate('2026-02-28T23:59:59.999Z', NOW)).toBe('28 feb');
   });
 

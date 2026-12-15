@@ -3,7 +3,7 @@
 import type { ReactElement, ReactNode } from 'react';
 import type { BestRow, ProfilePage } from '../../../account/backend';
 import { topLabel } from '../../../account/boards';
-import { utcDay } from '../../../account/periods';
+import { easternDay } from '../../../time/eastern';
 import { Avatar } from '../../components/Avatar';
 import { ButtonLink } from '../../components/Button';
 import { CopyIcon, EditIcon } from '../../components/icons';
@@ -62,7 +62,7 @@ export function Header({
             </div>
             <div className="pf-meta">
               <span data-testid="profile-joined">
-                joined <span className="pf-fig">{utcDay(p.createdAt)}</span>
+                joined <span className="pf-fig">{easternDay(p.createdAt)}</span>
               </span>
               {own && (
                 <>

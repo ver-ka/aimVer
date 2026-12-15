@@ -55,7 +55,20 @@ describe('weekStats', () => {
     expect(lastWeek).toMatchObject({ runs: 1, newBests: 1 });
   });
 
-  it('counts runs, drills and UTC days played this week', () => {
+  it('the week of Monday 10 pm Eastern starts at 05:00Z; Sunday 11 pm Eastern is outside it', () => {
+    const now = Date.parse('2026-12-15T03:00:00.000Z');
+    const sunday = run({ at: '2026-12-14T04:00:00.000Z' });
+    const monday = run({ at: '2026-12-14T05:00:00.000Z' });
+    expect(weekStats([sunday], now).runs).toBe(0);
+    expect(weekStats([monday, sunday], now).runs).toBe(1);
+  });
+
+  it('days are Eastern days: 8 pm and 10 pm Eastern across UTC midnight are one day', () => {
+    const runs = [run({ at: '2026-12-09T01:00:00.000Z' }), run({ at: '2026-12-09T03:00:00.000Z' })];
+    expect(weekStats(runs, WEDNESDAY).days).toBe(1);
+  });
+
+  it('counts runs, drills and Eastern days played this week', () => {
     const runs = [
       run({ at: '2026-12-07T08:00:00.000Z', drill: 'gridshot' }),
       run({ at: '2026-12-07T23:30:00.000Z', drill: 'flicks' }),
@@ -149,6 +162,13 @@ describe('nextWeekStart', () => {
     expect(nextWeekStart(WEDNESDAY)).toBe(Date.parse('2026-12-14T05:00:00.000Z'));
     expect(nextWeekStart(MONDAY)).toBe(Date.parse('2026-12-14T05:00:00.000Z'));
     expect(nextWeekStart(MONDAY - 1)).toBe(MONDAY);
+  });
+
+  it('is the next Eastern Monday across a DST week, not 7 x 24 h', () => {
+    // The week of Monday 2027-03-08 holds a 23 h day (Mar 14).
+    expect(nextWeekStart(Date.parse('2027-03-10T12:00:00.000Z'))).toBe(Date.parse('2027-03-15T04:00:00.000Z'));
+    // The week of Monday 2027-11-01 holds a 25 h day (Nov 7).
+    expect(nextWeekStart(Date.parse('2027-11-03T12:00:00.000Z'))).toBe(Date.parse('2027-11-08T05:00:00.000Z'));
   });
 });
 

@@ -875,6 +875,10 @@ describe('runAt', () => {
       [iso(I + 300_000), I, 60_000, I + 600_000, iso(I + 300_000)],
       // A closed season: played in January, sent in February.
       ['2027-02-01T04:59:30.000Z', Date.parse('2027-02-01T04:58:00.000Z'), 60_000, Date.parse('2027-02-01T05:10:00.000Z'), '2027-02-01T05:00:00.000Z'],
+      // Review Focus 5: today's floor is Eastern midnight. Played to 23:59 Eastern (04:59Z), judged at 00:10 Eastern on 5 Jan (05:10Z, already 5 Jan UTC for hours): dated 05:00Z, not 04:59:30Z.
+      ['2027-01-05T04:59:30.000Z', Date.parse('2027-01-05T04:58:00.000Z'), 60_000, Date.parse('2027-01-05T05:10:00.000Z'), '2027-01-05T05:00:00.000Z'],
+      // A claim at 19:30 Eastern the evening before is lifted to Eastern midnight (05:00Z), not UTC midnight.
+      ['2027-01-05T00:30:00.000Z', Date.parse('2027-01-04T10:00:00.000Z'), 0, Date.parse('2027-01-05T12:00:00.000Z'), '2027-01-05T05:00:00.000Z'],
       // The ticket's issue plus the play is 1.5 s ahead of now (ticket timing allows 2 s).
       [iso(I), I, 61_500, I + 60_000, iso(I + 61_500)],
       ['not a time', I, 60_000, I + 600_000, iso(I + 600_000)],

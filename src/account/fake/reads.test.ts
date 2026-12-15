@@ -6,7 +6,8 @@ import { BOARDS, PAGE_SIZE, type Board } from '../boards';
 import { FAKE_STATE_KEY } from '../client';
 import { COUNTRY_CODES } from '../countries';
 import { gunzipCapped } from '../gzip';
-import { periodStart, utcDay } from '../periods';
+import { periodStart } from '../periods';
+import { easternDay } from '../../time/eastern';
 import { repairSocials } from '../socials';
 import { FakeBackend } from './backend';
 import { FIXTURE_NOW, fixtureState } from './fixtures';
@@ -349,17 +350,17 @@ describe('fake profile reads', () => {
     expect(series.map((p) => p.score)).toEqual(Array.from({ length: 200 }, (_, i) => i + 5));
   });
 
-  it('activity counts every run per utc day from the day given', async () => {
-    const since = utcDay(FIXTURE_NOW - 30 * 86_400_000);
+  it('activity counts every run per eastern day from the day given', async () => {
+    const since = easternDay(FIXTURE_NOW - 30 * 86_400_000);
     const want = new Map<string, number>();
     for (const r of state.runs) {
       if (r.userId !== demo.id) continue;
-      const day = utcDay(r.summary.at);
+      const day = easternDay(r.summary.at);
       if (day >= since) want.set(day, (want.get(day) ?? 0) + 1);
     }
     const extra = unverifiedRun(demo.id, { at: new Date(FIXTURE_NOW - 1000).toISOString() });
     const got = data(await fake({ runs: [...state.runs, extra] }).activity(demo.id, since));
-    const today = utcDay(FIXTURE_NOW);
+    const today = easternDay(FIXTURE_NOW);
     want.set(today, (want.get(today) ?? 0) + 1);
     expect(got).toEqual([...want].sort(([a], [b]) => (a < b ? -1 : 1)).map(([day, runs]) => ({ day, runs })));
     expect(await fake().activity(demo.id, 'soon')).toEqual({ ok: false, error: 'failed' });
@@ -372,9 +373,10 @@ describe('fake profile reads', () => {
     const skewMs = FIXTURE_NOW - Date.now();
     const b = fake({ runs: [...state.runs.filter((r) => r.userId !== quiet.id), ...runs], skewMs });
     expect(data(await b.activity(quiet.id, '2000-01-01'))).toEqual([
-      { day: '2026-01-01', runs: 1 },
-      { day: '2026-03-02', runs: 1 },
-      { day: utcDay(FIXTURE_NOW + 86_400_000), runs: 1 },
+      // The clamp's floor, 2026-01-01T00:00Z, is the evening of 31 Dec in Eastern; 04:30Z on 2 Mar is 1 Mar there.
+      { day: '2025-12-31', runs: 1 },
+      { day: '2026-03-01', runs: 1 },
+      { day: easternDay(FIXTURE_NOW + 86_400_000), runs: 1 },
     ]);
     const noProfile = fake({ profiles: state.profiles.filter((p) => p.id !== demo.id) });
     expect(data(await noProfile.activity(demo.id, '2000-01-01'))).toEqual([]);
@@ -451,7 +453,7 @@ describe('fake profile reads', () => {
     const b = fake({ session: banned.id });
     expect(data(await b.profile(banned.handle))).toBeNull();
     expect(data(await b.profile(banned.handle.toUpperCase()))).toBeNull();
-    expect(data(await b.activity(banned.id, utcDay(FIXTURE_NOW - 365 * 86_400_000)))).toEqual([]);
+    expect(data(await b.activity(banned.id, easternDay(FIXTURE_NOW - 365 * 86_400_000)))).toEqual([]);
     expect(data(await b.recent(banned.id))).toEqual([]);
     expect(data(await b.bests(banned.id))).toEqual([]);
     expect(data(await b.series(banned.id, GRID30))).toEqual([]);
