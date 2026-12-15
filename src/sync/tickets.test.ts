@@ -164,9 +164,9 @@ describe('ticket pool', () => {
 });
 
 describe('the daily pool, apart from the boards\'', () => {
-  /** Daily 9's tickets, issued on 2026-12-09 by the server's clock (a fixture: ofDay never maps a number to a date, only compares iat with itself). */
+  /** Daily 9's tickets, issued on 2026-12-09 (eastern) by the server's clock (a fixture: ofDay never maps a number to a date, only compares iat with itself). */
   const DAY = 9;
-  const MIDNIGHT = Date.UTC(2026, 11, 10);
+  const MIDNIGHT = Date.UTC(2026, 11, 10, 5); // 00:00 eastern
   const ON_DAY = MIDNIGHT - 12 * HOUR;
   const daily = (over: Partial<Ticket> = {}) => ticket({ daily: DAY, iat: ON_DAY, ...over });
 
@@ -232,6 +232,16 @@ describe('the daily pool, apart from the boards\'', () => {
       expect(takeDailyTicket(ME, DAY, arrived + 35_000)).toBeNull();
       expect(takeDailyTicket(ME, DAY, arrived + 20_000)).toEqual(t);
     }
+  });
+
+  it("a daily ticket lives to the eastern midnight, not the UTC one", () => {
+    const evening = daily({ iat: Date.parse('2026-12-14T23:30:00Z') }); // 6:30 pm eastern; tickets stay fresh 90 min
+    addTickets([evening], Date.parse('2026-12-14T23:30:00Z'));
+    expect(dailyPoolNeeds(ME, DAY, Date.parse('2026-12-15T00:30:00Z'))).toBe(2);
+    const early = daily({ iat: Date.parse('2026-12-15T04:30:00Z') }); // 11:30 pm eastern
+    clearTickets();
+    addTickets([early], Date.parse('2026-12-15T04:30:00Z'));
+    expect(dailyPoolNeeds(ME, DAY, Date.parse('2026-12-15T05:00:01Z'))).toBe(3);
   });
 
   it('every ticket of one mint shares its issue time, and leaves the day together', () => {

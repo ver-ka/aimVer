@@ -14,6 +14,13 @@ describe('msToDayEnd', () => {
   });
 });
 
+describe('msToDayEnd at the eastern turn', () => {
+  it('10 pm eastern is not over; 00:00 eastern is', () => {
+    expect(msToDayEnd('2026-12-14', Date.parse('2026-12-15T03:00:00Z'))!).toBeGreaterThan(0);
+    expect(msToDayEnd('2026-12-14', Date.parse('2026-12-15T05:00:00Z'))!).toBeLessThanOrEqual(0);
+  });
+});
+
 describe('dayOf', () => {
   it('is today when absent', () => {
     expect(dayOf(null, 12)).toBe(12);

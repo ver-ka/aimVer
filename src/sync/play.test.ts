@@ -506,12 +506,12 @@ describe('startDailyTicket', () => {
     // Minted by a server on the device's clock, at 23:59:50 of daily 9.
     backend = { ...backendOf('fake'), dailyTickets: async (count) => (dailyAsked++, { ok: true, data: Array.from({ length: count }, () => ({ ...dailyTicket(++minted), iat: Date.now() })) }) };
     const again = await fresh();
-    vi.setSystemTime(Date.UTC(2026, 11, 9, 23, 59, 50));
+    vi.setSystemTime(Date.UTC(2026, 11, 10, 4, 59, 50));
     again.topUpDaily(DAY);
     await vi.advanceTimersByTimeAsync(0);
-    vi.setSystemTime(Date.UTC(2026, 11, 9, 23, 59, 55));
+    vi.setSystemTime(Date.UTC(2026, 11, 10, 4, 59, 55));
     expect(again.dailyTicketFor(DAY, false)).toMatchObject({ daily: DAY });
-    vi.setSystemTime(Date.UTC(2026, 11, 10, 0, 0, 5));
+    vi.setSystemTime(Date.UTC(2026, 11, 10, 5, 0, 5));
     expect(again.dailyTicketFor(DAY, false)).toBeNull();
     expect(again.dailyTicketFor(DAY + 1, false)).toBeNull();
   });

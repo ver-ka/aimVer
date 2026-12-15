@@ -9,6 +9,7 @@
 
 import type { Ticket } from '../account/backend';
 import type { Board } from '../account/boards';
+import { easternDay } from '../time/eastern';
 import { TICKET_FRESH_MS, TICKET_POOL, TICKET_TTL_MS, parseTicket } from '../account/ticket';
 
 /** localStorage key of the pool. */
@@ -79,16 +80,14 @@ function take({ pool, mine }: { pool: Pool; mine: Pooled[] }, now: number): Tick
 const ofBoard = (board: Board) => (p: Pooled) =>
   p.ticket.daily === undefined && p.ticket.drill === board.drill && p.ticket.durationMs === board.durationMs;
 
-const DAY_MS = 86_400_000;
-
 /**
- * A daily ticket of `day`, still on its own UTC day by the server's clock at `now`: its iat plus the
+ * A daily ticket of `day`, still on its own eastern day by the server's clock at `now`: its iat plus the
  * time since it arrived (on the device's clock, so an offset device clock cancels). The server closes
  * a daily soon after its day ends, so a start after midnight never takes yesterday's ticket; tickets
  * of one mint share their iat and leave together.
  */
 const ofDay = (day: number, now: number) => (p: Pooled) =>
-  p.ticket.daily === day && Math.floor((p.ticket.iat + (now - p.receivedAt)) / DAY_MS) === Math.floor(p.ticket.iat / DAY_MS);
+  p.ticket.daily === day && easternDay(p.ticket.iat + (now - p.receivedAt)) === easternDay(p.ticket.iat);
 
 /**
  * Removes and returns the oldest fresh board ticket of this player and board, leaving its tombstone,

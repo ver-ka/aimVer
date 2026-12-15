@@ -11,6 +11,7 @@ import { analyzeRun, type RunAnalysis } from '../../../stats';
 import { activeMouse, bestKey, bestScore, bestsOf, dailyBestOf, listRuns, saveRun, type RunSummary, type Settings } from '../../../store';
 import { TWIST_NAME } from '../../../daily/twists';
 import { dailyConfig, type DailyToday } from '../../../daily/def';
+import { msToDayEnd } from '../../daily/logic';
 import { dailyNote } from '../../../daily/label';
 import { Hud, StartCue } from '../../components/Hud';
 import { debugStats, type DebugReadout } from '../debug';
@@ -117,10 +118,8 @@ const dailyKeyOf = (d: DailyToday) => `daily:${d.number}`;
  * the server's word alone (dailyClosed, the ticket's day).
  */
 function dailyOverHere(today: DailyToday): boolean {
-  return !dailyRankable() && Date.now() >= Date.parse(`${today.date}T00:00:00.000Z`) + DAY_MS;
+  return !dailyRankable() && (msToDayEnd(today.date, Date.now()) ?? 1) <= 0;
 }
-
-const DAY_MS = 86_400_000;
 
 /** The overlay's flag once a new daily has been read in place of one that ended. */
 const NEW_DAILY = 'a new daily is up';
