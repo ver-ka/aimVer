@@ -690,15 +690,15 @@ describe('handleSubmit', () => {
     if (!v.ok) throw new Error('the run does not verify');
     expect(mine(s.summary.id)?.summary.at).toBe(new Date(ticket.iat + v.result.endedAtMs).toISOString());
 
-    // Played before midnight and sent after it, as it was played: dated 00:00 of the day it is sent.
-    clock(Date.parse('2026-12-02T23:59:30.000Z'));
+    // Played before midnight and sent after it, as it was played: dated 00:00 Eastern of the day it is sent.
+    clock(Date.parse('2026-12-03T04:59:30.000Z'));
     const late = await ticketOf(honest(11).log.cfg);
     elapse(15000);
     const playedAt = new Date(Date.now()).toISOString();
     elapse(30_000);
     const t = await submitOf(honest(11), late, { at: playedAt });
     expect(await submit(t)).toMatchObject({ status: 200, body: { status: 'verified' } });
-    expect(mine(t.summary.id)?.summary.at).toBe('2026-12-03T00:00:00.000Z');
+    expect(mine(t.summary.id)?.summary.at).toBe('2026-12-03T05:00:00.000Z');
   });
 
   it("an offline run sent later inside its ticket's 2 hours keeps its own time", async () => {
@@ -874,7 +874,7 @@ describe('runAt', () => {
       [iso(I + 86_400_000), I, 60_000, I + 600_000, iso(I + 600_000)],
       [iso(I + 300_000), I, 60_000, I + 600_000, iso(I + 300_000)],
       // A closed season: played in January, sent in February.
-      ['2027-01-31T23:59:30.000Z', Date.parse('2027-01-31T23:58:00.000Z'), 60_000, Date.parse('2027-02-01T00:10:00.000Z'), '2027-02-01T00:00:00.000Z'],
+      ['2027-02-01T04:59:30.000Z', Date.parse('2027-02-01T04:58:00.000Z'), 60_000, Date.parse('2027-02-01T05:10:00.000Z'), '2027-02-01T05:00:00.000Z'],
       // The ticket's issue plus the play is 1.5 s ahead of now (ticket timing allows 2 s).
       [iso(I), I, 61_500, I + 60_000, iso(I + 61_500)],
       ['not a time', I, 60_000, I + 600_000, iso(I + 600_000)],

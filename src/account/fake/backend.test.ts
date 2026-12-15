@@ -689,7 +689,7 @@ describe('fake seasons', () => {
     const state: FakeState = {
       ...base,
       skewMs: NOW - Date.now(),
-      runs: [run(a.id, 1, 500, '2026-12-10T00:00:00.000Z'), run(c.id, 2, 400, '2026-12-11T00:00:00.000Z'), run(a.id, 3, 900, '2027-01-05T00:00:00.000Z'), run(a.id, 4, 5000, '2027-02-01T00:00:00.000Z')],
+      runs: [run(a.id, 1, 500, '2026-12-10T00:00:00.000Z'), run(c.id, 2, 400, '2026-12-11T00:00:00.000Z'), run(a.id, 3, 900, '2027-01-05T00:00:00.000Z'), run(a.id, 4, 5000, '2027-02-01T05:00:00.000Z')],
       ...over,
     };
     const store = mapStorage();

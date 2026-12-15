@@ -230,12 +230,12 @@ describe('fake badges', () => {
         .filter((b) => b.badge === 'podium')
         .map((b) => [b.userId, b.runs.map((r) => r.runId)])
         .sort();
-    expect(podiums(awardRanksAt(s, Date.parse('2026-12-31T23:59:59.000Z')))).toEqual([]);
-    const after = awardRanksAt(s, Date.parse('2027-01-01T00:00:00.000Z'));
+    expect(podiums(awardRanksAt(s, Date.parse('2027-01-01T04:59:59.000Z')))).toEqual([]);
+    const after = awardRanksAt(s, Date.parse('2027-01-01T05:00:00.000Z'));
     expect(podiums(after)).toEqual([0, 1, 2].map((i) => [ps[i], [dec[i].summary.id]]).sort());
     // January has not ended: ps[4] holds first, no podium.
     expect(Object.keys(held(after, ps[4]))).toEqual(['first']);
-    expect(podiums(awardRanksAt(s, Date.parse('2027-02-01T00:00:00.000Z')))).toEqual([...[0, 1, 2].map((i) => [ps[i], [dec[i].summary.id]]), [ps[4], [jan.summary.id]]].sort());
+    expect(podiums(awardRanksAt(s, Date.parse('2027-02-01T05:00:00.000Z')))).toEqual([...[0, 1, 2].map((i) => [ps[i], [dec[i].summary.id]]), [ps[4], [jan.summary.id]]].sort());
   });
 
   it('grantFakeSupporter stacks time from the end or from now, adds months, and gives the badge at 1 month to a player who is not banned', () => {

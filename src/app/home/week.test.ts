@@ -32,8 +32,8 @@ function run(over: Partial<RunSummary> & { at: string }): RunSummary {
 const newestFirst = (runs: readonly RunSummary[]): RunSummary[] => [...runs].sort((a, b) => (a.at < b.at ? 1 : a.at > b.at ? -1 : a.id < b.id ? 1 : a.id > b.id ? -1 : 0));
 const weekStats = (runs: readonly RunSummary[], now: number) => statsOf(newestFirst(runs), now);
 
-// 2026-12-06 is a Sunday; the week from Monday 2026-12-07 00:00 UTC.
-const MONDAY = Date.parse('2026-12-07T00:00:00.000Z');
+// 2026-12-06 is a Sunday; the week from Monday 2026-12-07 00:00 Eastern.
+const MONDAY = Date.parse('2026-12-07T05:00:00.000Z');
 const WEDNESDAY = Date.parse('2026-12-09T12:00:00.000Z');
 
 describe('weekStats', () => {
@@ -41,9 +41,9 @@ describe('weekStats', () => {
     expect(weekStats([], WEDNESDAY)).toEqual({ runs: 0, playedMs: 0, drills: 0, days: 0, newBests: 0 });
   });
 
-  it('the week begins Monday 00:00 UTC: a run at Sunday 23:59 is last week', () => {
-    const sunday = run({ at: '2026-12-06T23:59:59.999Z', score: 500 });
-    const monday = run({ at: '2026-12-07T00:00:00.000Z', score: 400 });
+  it('the week begins Monday 00:00 Eastern: a run at Sunday 23:59 is last week', () => {
+    const sunday = run({ at: '2026-12-07T04:59:59.999Z', score: 500 });
+    const monday = run({ at: '2026-12-07T05:00:00.000Z', score: 400 });
     expect(weekStats([sunday], MONDAY)).toEqual({ runs: 0, playedMs: 0, drills: 0, days: 0, newBests: 0 });
     const s = weekStats([monday, sunday], MONDAY);
     expect(s.runs).toBe(1);
@@ -51,7 +51,7 @@ describe('weekStats', () => {
     // Below Sunday's 500 on its board: not a new best.
     expect(s.newBests).toBe(0);
     // On Sunday itself, the week is the one that began on Monday the 30th: Sunday's run in it, Monday's not.
-    const lastWeek = weekStats([monday, sunday], Date.parse('2026-12-06T23:59:59.999Z'));
+    const lastWeek = weekStats([monday, sunday], Date.parse('2026-12-07T04:59:59.999Z'));
     expect(lastWeek).toMatchObject({ runs: 1, newBests: 1 });
   });
 
@@ -145,9 +145,9 @@ describe('weekStats', () => {
 });
 
 describe('nextWeekStart', () => {
-  it('the next Monday 00:00 UTC, a Monday at midnight already in its own week', () => {
-    expect(nextWeekStart(WEDNESDAY)).toBe(Date.parse('2026-12-14T00:00:00.000Z'));
-    expect(nextWeekStart(MONDAY)).toBe(Date.parse('2026-12-14T00:00:00.000Z'));
+  it('the next Monday 00:00 Eastern, a Monday at midnight already in its own week', () => {
+    expect(nextWeekStart(WEDNESDAY)).toBe(Date.parse('2026-12-14T05:00:00.000Z'));
+    expect(nextWeekStart(MONDAY)).toBe(Date.parse('2026-12-14T05:00:00.000Z'));
     expect(nextWeekStart(MONDAY - 1)).toBe(MONDAY);
   });
 });

@@ -7,6 +7,7 @@
     "build": "next build",
     "start": "next start",
     "test": "vitest run",
+    "test:tz": "TZ=Asia/Tokyo vitest run src/time src/account/periods.test.ts --maxWorkers=1 && TZ=America/Los_Angeles vitest run src/time src/account/periods.test.ts --maxWorkers=1",
     "typecheck": "tsc --noEmit",
     "lint": "eslint .",
     "e2e": "playwright test",

@@ -536,10 +536,10 @@ describe('fake seasons', () => {
         runOn(d, GRID30, 2000, '2027-01-05T00:00:00.000Z'),
         runOn(b, GRID30, 100, '2027-01-06T00:00:00.000Z'),
         // A board with one player in December.
-        runOn(c, GRID60, 70, '2026-12-31T23:59:59.999Z'),
+        runOn(c, GRID60, 70, '2027-01-01T04:59:59.999Z'),
         // Before the first season, and in the month not yet over: in no season.
-        runOn(a, GRID30, 5000, '2026-11-30T23:59:59.999Z'),
-        runOn(a, GRID30, 3000, '2027-02-01T00:00:00.000Z'),
+        runOn(a, GRID30, 5000, '2026-12-01T04:59:59.999Z'),
+        runOn(a, GRID30, 3000, '2027-02-01T05:00:00.000Z'),
       ],
     };
     expect(seasonStandings(s, Date.parse('2027-02-02'))).toEqual([
@@ -554,6 +554,6 @@ describe('fake seasons', () => {
     const later: FakeState = { ...s, profiles: s.profiles.map((p) => (p.id === a ? { ...p, banned: true } : p)) };
     const dec30 = seasonStandings(later, Date.parse('2027-02-02')).filter((r) => r.month === '2026-12' && r.board.durationMs === GRID30.durationMs);
     expect(dec30.map((r) => [r.rank, r.userId])).toEqual([[1, d], [2, b], [3, c]]);
-    expect(seasonStandings(s, Date.parse('2026-12-31T23:59:59.999Z'))).toEqual([]);
+    expect(seasonStandings(s, Date.parse('2027-01-01T04:59:59.999Z'))).toEqual([]);
   });
 });

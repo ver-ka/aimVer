@@ -167,8 +167,8 @@ describe('cleanupLogs', () => {
     const store = fakeStore();
     const stale = vi.spyOn(store, 'staleLogs');
     expect(await cleanupLogs(depsOver(store, NOW))).toEqual({ removed: 2 * CLEANUP_BATCH + 100, failed: 0 });
-    // Monday 00:00 UTC of NOW's week.
-    expect(stale).toHaveBeenCalledWith('2026-11-30T00:00:00.000Z', CLEANUP_BATCH);
+    // Monday 00:00 Eastern of NOW's week.
+    expect(stale).toHaveBeenCalledWith('2026-11-30T05:00:00.000Z', CLEANUP_BATCH);
     expect(stale).toHaveBeenCalledTimes(3);
     expect(state.runs.filter((r) => r.logPath !== null)).toHaveLength(1);
   });

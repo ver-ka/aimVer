@@ -1,3 +1,5 @@
+import { easternDay, easternMidnight, easternWeekday } from '../time/eastern';
+
 export const PERIODS = ['all', 'month', 'week', 'today'] as const;
 export type Period = (typeof PERIODS)[number];
 
@@ -7,13 +9,13 @@ export function parsePeriod(v: string | null): Period {
 
 const DAY_MS = 86_400_000;
 
-/** ISO start of the period in UTC: month begins 00:00 on the 1st, week Monday 00:00, today 00:00; all has no start. */
+/** ISO start of the period in Eastern time: month begins 00:00 on the 1st, week Monday 00:00, today 00:00; all has no start. */
 export function periodStart(p: Period, now: Date): string | null {
   if (p === 'all') return null;
-  if (p === 'month') return new Date(Date.UTC(now.getUTCFullYear(), now.getUTCMonth(), 1)).toISOString();
-  const day = Date.UTC(now.getUTCFullYear(), now.getUTCMonth(), now.getUTCDate());
-  const back = p === 'week' ? (now.getUTCDay() + 6) % 7 : 0;
-  return new Date(day - back * DAY_MS).toISOString();
+  const day = easternDay(now.getTime());
+  if (p === 'month') return new Date(easternMidnight(`${day.slice(0, 8)}01`)).toISOString();
+  const back = p === 'week' ? easternWeekday(now.getTime()) : 0;
+  return new Date(easternMidnight(new Date(Date.parse(day) - back * DAY_MS).toISOString().slice(0, 10))).toISOString();
 }
 
 /** `yyyy-mm-dd` of an instant in UTC; takes epoch milliseconds or an ISO string. */
@@ -21,15 +23,16 @@ export function utcDay(msOrIso: number | string): string {
   return new Date(msOrIso).toISOString().slice(0, 10);
 }
 
-// Seasons: each UTC month from FIRST_SEASON is one, its boards' podiums kept once it ends. A season
+// Seasons: each Eastern month from FIRST_SEASON is one, its boards' podiums kept once it ends. A season
 // is named `yyyy-mm`.
 
 export const FIRST_SEASON = '2026-12';
 
-/** A season's ISO bounds: [00:00 UTC on its 1st, the next month's 1st). */
+/** A season's ISO bounds: [00:00 Eastern on its 1st, the next month's 1st). */
 export function seasonWindow(month: string): { since: string; until: string } {
   const [y, m] = month.split('-').map(Number);
-  return { since: new Date(Date.UTC(y, m - 1, 1)).toISOString(), until: new Date(Date.UTC(y, m, 1)).toISOString() };
+  const first = (yy: number, mm: number) => new Date(easternMidnight(new Date(Date.UTC(yy, mm, 1)).toISOString().slice(0, 10))).toISOString();
+  return { since: first(y, m - 1), until: first(y, m) };
 }
 
 /** The seasons from FIRST_SEASON whose month ended at or before `now`, newest first. */
