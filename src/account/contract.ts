@@ -9,13 +9,14 @@ import { overlapCursor, type Backend, type Doc, type Page, type Res } from './ba
 import { DOC_BYTES_MAX, RUN_MS_MAX, clientAllowance, jsonbBytes } from './fake/limits';
 import { PAGE_SIZE, isBoard, type Board } from './boards';
 import { gunzipCapped, gzip } from './gzip';
-import { FIRST_SEASON, PERIODS, periodStart, utcDay } from './periods';
+import { FIRST_SEASON, PERIODS, periodStart } from './periods';
 import { BADGES, BETA_BEFORE, isBadgeId } from './badges';
 import { NAME_COLOURS } from './nameColours';
 import { HOLD_OVER_TOP } from './plausibility';
 import { humanRun, humanRunUnder, jpegOf, pngOf, runCfg, summaryFor, underTop, webpOf, webpXOf } from './testing';
 import { MAX_LOG_BYTES, decodeLog, encodeLog } from './wire';
-import { dailyConfig, dailyFor, epochOf, utcDate, type DailyToday } from '../daily/def';
+import { easternDay } from '../time/eastern';
+import { dailyConfig, dailyFor, epochOf, easternDate, type DailyToday } from '../daily/def';
 import { ROUND_LEAD_MS } from '../rooms/constants';
 import type { RoomSettingsInput } from '../rooms/settings';
 import type { RoomState } from '../rooms/state';
@@ -714,7 +715,7 @@ export function backendContract(name: string, rig: () => Promise<ContractRig>, s
     check('seasons: finished months only, ranks 1 to 3, boards only', async () => {
       const r = await rig();
       const rows = data(await r.backend.seasons());
-      const thisMonth = utcDay(Date.now()).slice(0, 7);
+      const thisMonth = easternDay(Date.now()).slice(0, 7);
       for (const row of rows) {
         expect(row.month >= FIRST_SEASON).toBe(true);
         expect(row.month < thisMonth).toBe(true);
@@ -813,10 +814,10 @@ export function backendContract(name: string, rig: () => Promise<ContractRig>, s
       const r = await rig();
       const b = r.backend;
       // Public: no session needed. A fresh rig's clock is the real one; the dates either side of the
-      // call allow for crossing UTC midnight during it.
-      const before = utcDate(Date.now());
+      // call allow for crossing eastern midnight during it.
+      const before = easternDate(Date.now());
       const today = data(await b.daily());
-      const after = utcDate(Date.now());
+      const after = easternDate(Date.now());
       if (today === null) return ctx.skip('no daily yet (before day 1)');
       expect([before, after]).toContain(today.date);
       const epoch = epochOf(today);
@@ -826,7 +827,7 @@ export function backendContract(name: string, rig: () => Promise<ContractRig>, s
       // The same day's daily, asked again, is the same (unless the day has turned since).
       const again = data(await b.daily());
       if (again?.date === today.date) expect(again).toEqual(today);
-      else expect(again?.date).toBe(utcDate(Date.now()));
+      else expect(again?.date).toBe(easternDate(Date.now()));
     });
 
     check('dailyTickets need a handle', async () => {

@@ -3,7 +3,7 @@ import { MINTS_BOARD_HOUR_MAX, MINTS_DAY_MAX } from '../account/fake/limits';
 import { emptyState, type FakeState } from '../account/fake/state';
 import { FakeServerStore } from '../account/fake/server';
 import { ticketKey, verifyTicket } from '../account/ticket';
-import { dailyFor, utcDate } from '../daily/def';
+import { dailyFor, easternDate } from '../daily/def';
 import { dailyKey, dailySeed } from '../daily/seed';
 import type { Ticket } from '../account/backend';
 import type { DailyDeps, ServerDeps } from './store';
@@ -142,7 +142,7 @@ describe('handleTickets', () => {
 
     it("daily tickets carry today's seed and day, and verify", async () => {
       const deps = await setup(true);
-      const date = utcDate(NOW);
+      const date = easternDate(NOW);
       const def = dailyFor(date, EPOCH)!;
       const reply = await handleTickets(deps, ME, DAILY);
       expect(reply.status).toBe(200);

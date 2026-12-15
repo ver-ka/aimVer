@@ -7,16 +7,16 @@ import type { Reason, SubmitResult, Ticket } from '../account/backend';
 import { holdsOverTop, inhuman } from '../account/plausibility';
 import { ticketTiming } from '../account/ticket';
 import { verifyDailyRun } from '../account/verify';
-import { dailyDate, dailyFor, utcDate, type DailyToday } from '../daily/def';
+import { dailyDate, dailyFor, easternDate, type DailyToday } from '../daily/def';
 import { dailySeed } from '../daily/seed';
 import type { RunSummary } from '../store';
 import { isUint32, logOf, result, runAt } from './runs';
 import type { DailyDeps, Reply, ServerDeps } from './store';
+import { easternMidnight, nextEasternMidnight } from '../time/eastern';
 import type { Timings } from './timing';
 
-const DAY_MS = 86_400_000;
 /**
- * How long after its day ends (00:00 UTC, by the server's clock) a daily still takes runs: a run started
+ * How long after its day ends (00:00 eastern, by the server's clock) a daily still takes runs: a run started
  * just before midnight counts, but a ticket minted at 23:59 cannot keep improving a closed day's board.
  */
 export const DAILY_GRACE_MS = 900_000;
@@ -27,9 +27,9 @@ async function dailyOn(d: DailyDeps, date: string | null): Promise<DailyToday | 
   return def === null ? null : { ...def, seed: await dailySeed(d.key, def.date) };
 }
 
-/** Today's daily (the UTC date of `now`) with its seed, or null before day 1. */
+/** Today's daily (the Eastern date of `now`) with its seed, or null before day 1. */
 export function dailyToday(d: DailyDeps, now: number): Promise<DailyToday | null> {
-  return dailyOn(d, utcDate(now));
+  return dailyOn(d, easternDate(now));
 }
 
 /** GET /api/daily's core: 503 `unconfigured` without the daily secret, 404 `no_daily` before day 1, else today's daily. */
@@ -99,7 +99,7 @@ export async function judgeDaily(
     return { result: result(held ? 'held' : 'verified', why, held ? null : await rankOf(), false), detail: null };
   };
   const timing = ticketTiming(ticket, v.result.endedAtMs, now);
-  const closed = now > Date.parse(d.date) + DAY_MS + DAILY_GRACE_MS;
+  const closed = now > nextEasternMidnight(easternMidnight(d.date)) + DAILY_GRACE_MS;
   if (timing !== 'ok' || closed || banned) {
     // A retry after the ticket's time, the day's close (or a ban) of a run an earlier call on this ticket judged: the stored verdict stands.
     const verdict = await deps.store.dailyVerdict(user, summary.id);

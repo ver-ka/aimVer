@@ -4,7 +4,7 @@
 import { describe, expect, it } from 'vitest';
 import { RULES_VERSION } from '../../sim';
 import { STREAK_CASES, currentStreak, streakOf } from '../../daily/streak';
-import { dailyFor, dailyNumber, utcDate } from '../../daily/def';
+import { dailyFor, dailyNumber, easternDate } from '../../daily/def';
 import { PAGE_SIZE } from '../boards';
 import type { Res } from '../backend';
 import { FAKE_STATE_KEY } from '../client';
@@ -220,7 +220,7 @@ describe('fake daily', () => {
     expect(b.control.get().mints).toEqual([]);
     // The clock moves a day on while the answer is held: the tickets are the new day's.
     b.control.advance(86_400_000);
-    const day = dailyNumber(utcDate(Date.now() + b.control.get().skewMs), FIXTURE_DAILY_EPOCH);
+    const day = dailyNumber(easternDate(Date.now() + b.control.get().skewMs), FIXTURE_DAILY_EPOCH);
     b.control.set({ ticketsHeld: false });
     const tickets = data(await pending);
     expect(tickets).toHaveLength(2);
@@ -231,7 +231,7 @@ describe('fake daily', () => {
   it('fixtures have today\'s daily, a streak, a held and a hidden run', async () => {
     const s = fixtureState(FIXTURE_NOW);
     expect(s.dailyEpoch).toBe(FIXTURE_DAILY_EPOCH);
-    const today = dailyNumber(utcDate(FIXTURE_NOW), FIXTURE_DAILY_EPOCH);
+    const today = dailyNumber(easternDate(FIXTURE_NOW), FIXTURE_DAILY_EPOCH);
     const b = new FakeBackend(storeOf({ ...s, skewMs: FIXTURE_NOW - Date.now() }));
     expect(data(await b.daily())?.number).toBe(today);
 
@@ -243,7 +243,7 @@ describe('fake daily', () => {
     // Every verdict's run is stored as a daily run is: unverified, its day's drill, length and twist, played on that day.
     for (const d of rows) {
       const run = s.runs.find((r) => r.userId === d.userId && r.summary.id === d.runId)!;
-      const def = dailyFor(utcDate(Date.parse(d.at)), FIXTURE_DAILY_EPOCH)!;
+      const def = dailyFor(easternDate(Date.parse(d.at)), FIXTURE_DAILY_EPOCH)!;
       expect(def.number).toBe(d.day);
       expect(run).toMatchObject({ verified: false, held: false, logPath: null });
       expect(run.summary).toMatchObject({ drill: def.drill, durationMs: def.durationMs, twist: def.twist, daily: d.day, at: d.at, score: d.score, accuracy: d.accuracy, cm360: d.cm360 });

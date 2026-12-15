@@ -1,21 +1,25 @@
-// The daily's definition: a pure function of the UTC date. The drill, length and twist come from the
+// The daily's definition: a pure function of the Eastern date (the day turns at midnight America/New_York). The drill, length and twist come from the
 // absolute day index alone, so DAILY_EPOCH (day 1) only numbers the dailies and never changes a pick.
 // The seed is not here: it is the server's (src/daily/seed.ts under the server's secret).
 
 import { CLUSTERS_CAP_MS, DRILL_IDS, mulberry32, resolveParams, type DrillId, type RunConfig } from '../sim';
 import { BOARD_LENGTHS } from '../account/boards';
+import { easternDay } from '../time/eastern';
 import { twistRules, twistsFor, type TwistId } from './twists';
 
-/** Day 1. Provisional: the go-live commit sets it to the go-live UTC date. */
+/** Day 1. Provisional: the go-live commit sets it to the go-live Eastern date. */
 export const DAILY_EPOCH = '2026-12-09';
 
 const DAY_MS = 86_400_000;
 const DATE = /^(\d{4})-(\d{2})-(\d{2})$/;
 
-/** The UTC date of `ms`, `yyyy-mm-dd`. */
+/** The UTC date of `ms`, `yyyy-mm-dd`: the zone-free calendar arithmetic below uses it; "today's daily" is `easternDate`. */
 export function utcDate(ms: number): string {
   return new Date(ms).toISOString().slice(0, 10);
 }
+
+/** The Eastern date of `ms`, `yyyy-mm-dd`: the day the daily is on. */
+export const easternDate = easternDay;
 
 /** Whole days since 1970-01-01, or NaN for a malformed or impossible date or one before 1970. */
 export function dayIndex(date: string): number {

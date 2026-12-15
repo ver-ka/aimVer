@@ -5,7 +5,8 @@ import { CLUSTERS_CAP_MS, RULES_VERSION, clustersScore, mulberry32, type DrillId
 import type { RunSummary } from '../../store';
 import { BOARDS, type Board } from '../boards';
 import { periodStart } from '../periods';
-import { dailyDate, dailyFor, dailyNumber, utcDate } from '../../daily/def';
+import { easternMidnight, nextEasternMidnight } from '../../time/eastern';
+import { dailyDate, dailyFor, dailyNumber, easternDate } from '../../daily/def';
 import { awardAll } from './badges';
 import type { FakeDaily, FakeRun, FakeState } from './state';
 import { FIXTURE_DAILY_EPOCH, emptyState } from './state';
@@ -211,7 +212,7 @@ function atOf(w: When, now: number): number {
  * seed, do not depend on `now`; the drill, numbers and dates do. No log (the server keeps none).
  */
 function dailyRuns(players: readonly Player[], now: number): { runs: FakeRun[]; daily: FakeDaily[] } {
-  const today = dailyNumber(utcDate(now), FIXTURE_DAILY_EPOCH);
+  const today = dailyNumber(easternDate(now), FIXTURE_DAILY_EPOCH);
   const runs: FakeRun[] = [];
   const daily: FakeDaily[] = [];
   for (let g = DAILY_STREAK; g < DAILY_STREAK + DAILY_PLAYERS; g++) {
@@ -233,7 +234,8 @@ function dailyRuns(players: readonly Player[], now: number): { runs: FakeRun[]; 
         const v = rand();
         const perf = clamp01(p.skill + (rand() - 0.5) * 0.25);
         if (!plays || def === null) continue;
-        const at = new Date(Date.parse(def.date) + Math.floor(v * DAY_MS)).toISOString();
+        const start = easternMidnight(def.date);
+        const at = new Date(start + Math.floor(v * (nextEasternMidnight(start) - start))).toISOString();
         const summary: RunSummary = {
           id,
           at,

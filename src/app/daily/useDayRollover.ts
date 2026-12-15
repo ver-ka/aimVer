@@ -8,7 +8,7 @@ const REREAD_GAP_MS = 60_000;
 const RETRIES = 5;
 
 /**
- * Today's daily read again once its UTC day is over, for a page left open past midnight: at the day's
+ * Today's daily read again once its eastern day is over, for a page left open past midnight: at the day's
  * end, and on a return to the tab once the device's clock is past it. `date` is the date of the today
  * read (null while none); `reread` reads it again (a new date runs this again). A re-read that comes back
  * with the same day (the server's day not yet turned) retries a minute apart, a few times; a device

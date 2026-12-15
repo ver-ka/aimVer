@@ -1,4 +1,5 @@
 import type { DailyDay } from '../../account/backend';
+import { easternMidnight } from '../../time/eastern';
 import { addDays, dailyDate, dailyNumber } from '../../daily/def';
 import { monthName, seasonName } from '../leaderboards/logic';
 
@@ -13,10 +14,10 @@ export function dayOf(q: string | null, today: number): number | null {
   return Number.isSafeInteger(n) && n <= today ? n : null;
 }
 
-/** The ms from `now` to the UTC midnight that ends `date` (zero or less once past), or null for a bad date. */
+/** The ms from `now` to the eastern midnight that ends `date` (zero or less once past), or null for a bad date. */
 export function msToDayEnd(date: string, now: number): number | null {
   const next = addDays(date, 1);
-  return next === null ? null : Date.parse(`${next}T00:00:00Z`) - now;
+  return next === null ? null : easternMidnight(next) - now;
 }
 
 /** A daily's page: `/daily` for today, `/daily?day=12`, `/daily?day=12&page=2`. */
