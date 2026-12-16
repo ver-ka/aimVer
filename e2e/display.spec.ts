@@ -149,6 +149,30 @@ test('idle view reflects display on load', async ({ page }) => {
 });
 
 for (const on of [true, false]) {
+  test(`miss marks ${on ? 'on' : 'off'}`, async ({ page }) => {
+    const display = structuredClone(DEFAULT_DISPLAY);
+    display.target.missMarks = on;
+    await page.goto('/settings');
+    await storeDisplay(page, display);
+    await page.goto(URL);
+    await startRun(page);
+    const down = Math.round(25 / K); // 25 degrees down: the floor, under every target
+    await page.evaluate((dy) => {
+      const input = window.__aimverInput!;
+      input.emitMove(performance.now(), 0, 0); // the sample dropped after the lock
+      input.emitMove(performance.now(), 0, dy);
+      input.emitDown(performance.now());
+    }, down);
+    // the same click as with marks on, where it is shown to be a miss
+    if (on) await expect.poll(async () => (await drawn(page))?.missesVisible).toBe(1);
+    else {
+      await page.waitForTimeout(200);
+      expect((await drawn(page))?.missesVisible).toBe(0);
+    }
+  });
+}
+
+for (const on of [true, false]) {
   test(`hit effect ${on ? 'on' : 'off'}`, async ({ page }) => {
     const display = structuredClone(DEFAULT_DISPLAY);
     display.target.hitEffect = on;
