@@ -3,13 +3,14 @@ import { getHeapSpaceStatistics } from 'node:v8';
 import { BackSide, Color, DynamicDrawUsage, Matrix4, Vector3, type Camera, type InstancedMesh, type PerspectiveCamera, type Material, type Mesh, type Object3D, type Scene, type SphereGeometry } from 'three';
 import { afterEach, describe, expect, it, vi } from 'vitest';
 import { verticalFovDeg } from '../sens';
-import { DEFAULT_PARAMS, EYE, type Target } from '../sim';
+import { DEFAULT_PARAMS, EYE, aimDir, type Vec3, type Target } from '../sim';
 import { DEFAULT_DISPLAY, MAP_THEMES, type DisplaySettings } from '../store';
 import { theme } from '../theme';
 import { arenaDrawn, createArena, GOLD, drawInfo, lowLatencyContext, markerColour, outlineScale, PX_PER_STEP, pxToWorldOf, type ArenaHooks } from './arena';
 import { deltaE2000 } from './colour';
 import { DETAIL_LEVELS } from './detail';
 import { POP_MS, popScale } from './pop';
+import { MISS_MS, MISS_POOL, MISS_PX, missOpacity } from './miss';
 import { resolveDisplay } from './display';
 
 /** One mesh in a scissored draw, as it was at that draw. */
@@ -256,14 +257,14 @@ describe('createArena setDisplay', () => {
     const { a, drawn } = arena();
     a.setDisplay(resolveDisplay(DEFAULT_DISPLAY));
     a.setTargets(targets(3));
-    expect(drawn).toEqual({ gridVisible: true, wallGridVisible: true, sceneryVisible: true, targetMaterial: 'lit', visibleTargets: 3, visibleHulls: 0, popsVisible: 0 });
+    expect(drawn).toEqual({ gridVisible: true, wallGridVisible: true, sceneryVisible: true, targetMaterial: 'lit', visibleTargets: 3, visibleHulls: 0, popsVisible: 0, missesVisible: 0 });
   });
 
   it('draws flat outlined targets with grids and scenery hidden, a hull only round each live target', () => {
     const { a, drawn } = arena();
     a.setDisplay(resolveDisplay(changed()));
     a.setTargets(targets(3));
-    expect(drawn).toEqual({ gridVisible: false, wallGridVisible: false, sceneryVisible: false, targetMaterial: 'flat', visibleTargets: 3, visibleHulls: 3, popsVisible: 0 });
+    expect(drawn).toEqual({ gridVisible: false, wallGridVisible: false, sceneryVisible: false, targetMaterial: 'flat', visibleTargets: 3, visibleHulls: 3, popsVisible: 0, missesVisible: 0 });
     a.setTargets(targets(1));
     expect(drawn.visibleHulls).toBe(1);
     // and back
@@ -282,6 +283,52 @@ describe('createArena setDisplay', () => {
       expect(drawn.popsVisible, String(on)).toBe(on ? 1 : 0);
       expect(pops.n).toBe(on ? 1 : 0);
     }
+  });
+
+  const dirOf = (yaw: number, pitch: number): Vec3 => aimDir({ yaw, pitch }, { x: 0, y: 0, z: 0 });
+
+  it('draws a miss mark only with miss marks on', () => {
+    for (const on of [true, false]) {
+      const { a, drawn } = arena();
+      const d = structuredClone(DEFAULT_DISPLAY);
+      d.target.missMarks = on;
+      a.setDisplay(resolveDisplay(d));
+      a.miss(dirOf(0, 0));
+      a.render({ yaw: 0, pitch: 0 });
+      expect(drawn.missesVisible, String(on)).toBe(on ? 1 : 0);
+    }
+  });
+
+  it('keeps needing renders while a mark is live', () => {
+    const { a } = arena();
+    a.setDisplay(resolveDisplay(DEFAULT_DISPLAY));
+    a.render({ yaw: 0, pitch: 0 });
+    expect(a.needsRender()).toBe(false);
+    a.miss(dirOf(5, 0));
+    expect(a.needsRender()).toBe(true);
+    a.render({ yaw: 0, pitch: 0 });
+    expect(a.needsRender()).toBe(true);
+  });
+
+  it('never draws more than MISS_POOL marks', () => {
+    const { a, drawn } = arena();
+    a.setDisplay(resolveDisplay(DEFAULT_DISPLAY));
+    for (let i = 0; i < 12; i++) a.miss(dirOf(i - 6, 0));
+    a.render({ yaw: 0, pitch: 0 });
+    expect(drawn.missesVisible).toBe(MISS_POOL);
+  });
+
+  it('turning miss marks off hides live marks', () => {
+    const { a, drawn } = arena();
+    a.setDisplay(resolveDisplay(DEFAULT_DISPLAY));
+    a.miss(dirOf(0, 0));
+    a.render({ yaw: 0, pitch: 0 });
+    expect(drawn.missesVisible).toBe(1);
+    const d = structuredClone(DEFAULT_DISPLAY);
+    d.target.missMarks = false;
+    a.setDisplay(resolveDisplay(d));
+    a.render({ yaw: 0, pitch: 0 });
+    expect(drawn.missesVisible).toBe(0);
   });
 
   it('sets no colour when given the same display again', () => {
@@ -734,10 +781,12 @@ describe('createArena instanced targets', () => {
     const isLit = (d: WarmDraw) => d.instanced && d.material.type === 'MeshLambertMaterial';
     const isFlat = (d: WarmDraw) => d.instanced && d.material.type === 'MeshBasicMaterial' && d.material.side !== BackSide;
     const isHull = (d: WarmDraw) => d.instanced && d.material.side === BackSide;
-    const isRing = (d: WarmDraw) => !d.instanced && d.material.transparent && d.material.side === 2;
+    const isRing = (d: WarmDraw) => !d.instanced && d.material.transparent && d.material.side === 2 && d.material.name !== 'miss mark';
+    const isMark = (d: WarmDraw) => !d.instanced && d.material.name === 'miss mark';
     expect(levels(lit, isLit)).toEqual([...DETAIL_LEVELS]);
     expect(levels(lit, isHull)).toEqual([...DETAIL_LEVELS]);
     expect(lit.filter(isRing)).toHaveLength(1);
+    expect(lit.filter(isMark)).toHaveLength(1);
     expect(levels(flat, isFlat)).toEqual([...DETAIL_LEVELS]);
     // targets draw only through the instanced meshes
     for (const d of [...lit, ...flat]) if (d.level !== null) expect(d.instanced).toBe(true);
@@ -805,6 +854,9 @@ describe('createArena static scene', () => {
     a.setMarker(true);
     a.setDisplay(resolveDisplay(DEFAULT_DISPLAY));
     a.pop(2, 1, -9, 0.5);
+    a.miss(aimDir({ yaw: 10, pitch: 5 }, { x: 0, y: 0, z: 0 }));
+    a.miss(aimDir({ yaw: 0, pitch: -30 }, { x: 0, y: 0, z: 0 }));
+    a.miss(aimDir({ yaw: 0, pitch: 60 }, { x: 0, y: 0, z: 0 }));
     clock.now += 100;
     a.render({ yaw: 0, pitch: 0 });
     const m = new Matrix4();
@@ -841,6 +893,59 @@ describe('createArena static scene', () => {
     a.render({ yaw: 0, pitch: 0 });
     expect(size()).toBeCloseTo(at(80), 9);
     expect(size()).not.toBeCloseTo(at(40), 3);
+  });
+
+  const marks = (objects: Object3D[]) => objects.filter((o) => (o as Mesh).isMesh && ((o as Mesh).material as Material).name === 'miss mark') as Mesh[];
+  const missDir = (yaw: number, pitch: number): Vec3 => aimDir({ yaw, pitch }, { x: 0, y: 0, z: 0 });
+
+  it('a miss mark holds, then fades out by MISS_MS', async () => {
+    const { a, clock, objects } = await ready();
+    expect(marks(objects)).toHaveLength(MISS_POOL);
+    a.miss(missDir(0, 0));
+    clock.now += 500;
+    a.render({ yaw: 0, pitch: 0 });
+    const live = marks(objects).filter((m) => m.visible);
+    expect(live).toHaveLength(1);
+    expect((live[0].material as Material).opacity).toBeCloseTo(missOpacity(500), 9);
+    clock.now += MISS_MS - 500;
+    a.render({ yaw: 0, pitch: 0 });
+    expect(marks(objects).filter((m) => m.visible)).toHaveLength(0);
+    expect(a.needsRender()).toBe(false);
+  });
+
+  it('a wall mark faces the eye\'s way, a floor mark lies flat, a sky mark faces the eye', async () => {
+    const { a, clock, objects } = await ready();
+    const normal = (m: Mesh) => new Vector3(0, 0, 1).transformDirection(m.matrixWorld);
+    const shot = (yaw: number, pitch: number): Mesh => {
+      for (const m of marks(objects)) m.visible = false;
+      a.miss(missDir(yaw, pitch));
+      clock.now += 1;
+      a.render({ yaw: 0, pitch: 0 });
+      // the newest mark: the one most recently placed is the only one aged 1 ms; others are older
+      const live = marks(objects).filter((m) => m.visible);
+      return live[live.length - 1];
+    };
+    clock.now += 5000;
+    const wall = shot(10, 5);
+    expect(normal(wall).z).toBeCloseTo(1, 9);
+    clock.now += 5000;
+    const floor = shot(0, -30);
+    expect(normal(floor).y).toBeCloseTo(1, 9);
+    clock.now += 5000;
+    const sky = shot(0, 60);
+    const p = new Vector3().setFromMatrixPosition(sky.matrixWorld);
+    const toEye = new Vector3(EYE.x, EYE.y, EYE.z).sub(p).normalize();
+    expect(normal(sky).dot(toEye)).toBeCloseTo(1, 9);
+  });
+
+  it('a wall mark is MISS_PX across on screen', async () => {
+    const { a, clock, objects, camera } = await ready();
+    a.miss(missDir(0, 0));
+    clock.now += 1;
+    a.render({ yaw: 0, pitch: 0 });
+    const m = marks(objects).find((o) => o.visible)!;
+    const px = (x: number) => (new Vector3(x, 0, 0).applyMatrix4(m.matrixWorld).project(camera).x * 1280) / 2;
+    expect(Math.abs(px(1) - px(-1))).toBeCloseTo(MISS_PX, 0);
   });
 
   it('scenery is two meshes, one per material, with nine boxes\' triangles between them', async () => {

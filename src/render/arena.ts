@@ -20,12 +20,15 @@ import {
   PlaneGeometry,
   RingGeometry,
   Scene,
+  Shape,
+  ShapeGeometry,
   SphereGeometry,
+  Vector2,
   WebGLRenderer,
   type Material,
   type TypedArray,
 } from 'three';
-import { CLUSTERS_WAVES, EYE, PARAM_BOUNDS, WALL, type Aim, type Target } from '../sim';
+import { CLUSTERS_WAVES, EYE, PARAM_BOUNDS, WALL, type Aim, type Target, type Vec3 } from '../sim';
 import type { RenderScale } from '../store/performance';
 import { theme } from '../theme';
 import { LOW, PILLAR } from './blocks';
@@ -34,6 +37,7 @@ import { DETAIL_LEVELS, edgeStretch, heightSegments, projectedRadiusPx, sphereDe
 import { THEMES, type ResolvedDisplay } from './display';
 import { createGpuTimer } from './gpuTimer';
 import { sceneryGeometries } from './scenery';
+import { MISS_MS, MISS_POOL, MISS_PX, missOpacity, missSpot, type MissSpot } from './miss';
 import { POP_POOL, PopTimes, popOpacity, popScale } from './pop';
 import { aspectOf, renderSize } from './view';
 
@@ -51,6 +55,8 @@ export interface Arena {
   setTargets(targets: readonly Target[]): void;
   /** A brief expanding, fading ring at a destroyed target's position, drawn by the next renders. Allocation-free. */
   pop(x: number, y: number, z: number, r: number): void;
+  /** Marks a missed shot along `dir` (a unit vector from the eye) where it lands; nothing with miss marks off. Allocation-free. */
+  miss(dir: Vec3): void;
   render(aim: Aim): void;
   /**
    * Whether a render now would differ from the last one: true before the first render, after a
@@ -119,11 +125,12 @@ export interface ArenaDrawn {
   /** Outline hulls drawn: the instances of every hull mesh. */
   visibleHulls: number;
   popsVisible: number;
+  missesVisible: number;
 }
 
 /** A fresh `ArenaDrawn` to pass as `ArenaHooks.drawn`. */
 export function arenaDrawn(): ArenaDrawn {
-  return { gridVisible: false, wallGridVisible: false, sceneryVisible: false, targetMaterial: 'lit', visibleTargets: 0, visibleHulls: 0, popsVisible: 0 };
+  return { gridVisible: false, wallGridVisible: false, sceneryVisible: false, targetMaterial: 'lit', visibleTargets: 0, visibleHulls: 0, popsVisible: 0, missesVisible: 0 };
 }
 
 /** Optional observers, for the browser tests. */
@@ -245,6 +252,22 @@ export function lowLatencyContext(canvas: HTMLCanvasElement, opts: ArenaOptions 
   } catch {
     return null;
   }
+}
+
+/**
+ * A miss mark's × as one outline (so its transparent middle is blended once), in the XY plane, its
+ * arms reaching the corners of [-1, 1]²; each bar is MISS_BAR wide.
+ */
+const MISS_BAR = 0.5;
+function crossShape(): Shape {
+  const a = MISS_BAR / Math.SQRT2; // the bar's half-width along an axis
+  const pts: [number, number][] = [
+    [1, 1 - a], [1, 1], [1 - a, 1], [0, a],
+    [a - 1, 1], [-1, 1], [-1, 1 - a], [-a, 0],
+    [-1, a - 1], [-1, -1], [a - 1, -1], [0, -a],
+    [1 - a, -1], [1, -1], [1, a - 1], [a, 0],
+  ];
+  return new Shape(pts.map(([x, y]) => new Vector2(x, y)));
 }
 
 export function createArena(canvas: HTMLCanvasElement, hooks: ArenaHooks = {}, opts: ArenaOptions = {}): Arena {
@@ -505,6 +528,41 @@ export function createArena(canvas: HTMLCanvasElement, hooks: ArenaHooks = {}, o
     popMats.push(mat);
   }
 
+  // miss marks: flat ×s on the wall or floor (in the sky, facing the eye), with the rings' material flags.
+  const markGeo = own(new ShapeGeometry(crossShape()));
+  const markTimes = new PopTimes(MISS_POOL, MISS_MS);
+  const marks: Mesh[] = [];
+  const markMats: MeshBasicMaterial[] = [];
+  for (let i = 0; i < MISS_POOL; i++) {
+    const mat = own(new MeshBasicMaterial({ color: theme.red, transparent: true, opacity: 0, depthWrite: false, side: DoubleSide }));
+    mat.forceSinglePass = true;
+    mat.name = 'miss mark';
+    const m = new Mesh(markGeo, mat);
+    m.visible = false;
+    scene.add(settle(m));
+    marks.push(m);
+    markMats.push(mat);
+  }
+  let missMarks = true;
+  let marksShown = false;
+  const spot: MissSpot = { x: 0, y: 0, z: 0, dist: 0, surface: 'sky' };
+
+  /** Shows the live marks at their age; true when any is live. */
+  const updateMarks = (now: number): boolean => {
+    let anyLive = false;
+    for (let i = 0; i < MISS_POOL; i++) {
+      const m = marks[i];
+      if (!missMarks || !markTimes.live(i, now)) {
+        m.visible = false;
+        continue;
+      }
+      anyLive = true;
+      m.visible = true;
+      markMats[i].opacity = missOpacity(markTimes.age(i, now));
+    }
+    return anyLive;
+  };
+
   /** Shows the live rings at their age; true when any is live. */
   const updatePops = (now: number): boolean => {
     let anyLive = false;
@@ -558,6 +616,9 @@ export function createArena(canvas: HTMLCanvasElement, hooks: ArenaHooks = {}, o
     let shownPops = 0;
     for (let i = 0; i < POP_POOL; i++) if (pops[i].visible) shownPops++;
     drawn.popsVisible = shownPops;
+    let shownMarks = 0;
+    for (let i = 0; i < MISS_POOL; i++) if (marks[i].visible) shownMarks++;
+    drawn.missesVisible = shownMarks;
   };
 
   /**
@@ -577,6 +638,11 @@ export function createArena(canvas: HTMLCanvasElement, hooks: ArenaHooks = {}, o
     const ringPos = p.position.clone();
     const ringScale = p.scale.clone();
     const ringQuat = p.quaternion.clone();
+    const mk = marks[0];
+    const markVisible = mk.visible;
+    const markPos = mk.position.clone();
+    const markScale = mk.scale.clone();
+    const markQuat = mk.quaternion.clone();
     const rot = camera.rotation.clone();
     const ahead = EYE.z - 10;
     for (let l = 0; l < LEVELS; l++) {
@@ -590,6 +656,10 @@ export function createArena(canvas: HTMLCanvasElement, hooks: ArenaHooks = {}, o
     p.position.set(EYE.x, EYE.y, ahead);
     p.scale.setScalar(0.5);
     faceEye(p); // three culls by matrixWorld, which follows the matrix: without the update the ring would be skipped
+    mk.visible = true;
+    mk.position.set(EYE.x + 1, EYE.y, ahead);
+    mk.scale.setScalar(0.2);
+    faceEye(mk);
     camera.rotation.set(0, 0, 0);
     renderer.setScissorTest(true);
     renderer.setScissor(0, 0, 1, 1);
@@ -599,6 +669,7 @@ export function createArena(canvas: HTMLCanvasElement, hooks: ArenaHooks = {}, o
       hullMeshes[l].visible = false;
     }
     p.visible = false;
+    mk.visible = false;
     renderer.render(scene, camera);
     renderer.setScissorTest(false);
     camera.rotation.copy(rot);
@@ -607,6 +678,11 @@ export function createArena(canvas: HTMLCanvasElement, hooks: ArenaHooks = {}, o
     p.scale.copy(ringScale);
     p.quaternion.copy(ringQuat);
     p.updateMatrix();
+    mk.visible = markVisible;
+    mk.position.copy(markPos);
+    mk.scale.copy(markScale);
+    mk.quaternion.copy(markQuat);
+    mk.updateMatrix();
     for (let l = 0; l < LEVELS; l++) targetMeshes[l].material = targetMat;
     writeTargets();
   };
@@ -666,6 +742,8 @@ export function createArena(canvas: HTMLCanvasElement, hooks: ArenaHooks = {}, o
         writeTargets();
       }
       hitEffect = d.hitEffect;
+      missMarks = d.missMark !== null;
+      if (d.missMark !== null) for (let i = 0; i < MISS_POOL; i++) paint(markMats[i].color, d.missMark);
 
       const { map } = d;
       paint(wallMat.color, map.walls);
@@ -730,6 +808,18 @@ export function createArena(canvas: HTMLCanvasElement, hooks: ArenaHooks = {}, o
       faceEye(m);
       hooks.onPop?.();
     },
+    miss(dir) {
+      if (!missMarks) return;
+      dirty = true;
+      const i = markTimes.claim(popNow());
+      const m = marks[i];
+      missSpot(dir, spot);
+      m.position.set(spot.x, spot.y, spot.z);
+      if (spot.surface === 'sky') faceEye(m);
+      else m.rotation.set(spot.surface === 'floor' ? -Math.PI / 2 : 0, 0, 0);
+      m.scale.setScalar((MISS_PX / 2) * pxToWorld * spot.dist);
+      m.updateMatrix();
+    },
     setTargets(targets) {
       // Allocation-free. Compares with what it last wrote, keeping the new values where they differ: nothing changed, nothing written.
       const n = Math.min(targets.length, POOL);
@@ -755,7 +845,9 @@ export function createArena(canvas: HTMLCanvasElement, hooks: ArenaHooks = {}, o
     },
     render(aim) {
       camera.rotation.set(aim.pitch * DEG, aim.yaw * DEG, 0);
-      ringsShown = updatePops(popNow());
+      const now = popNow();
+      ringsShown = updatePops(now);
+      marksShown = updateMarks(now);
       report();
       if (gpuTimer) gpuTimer.begin(performance.now());
       renderer.render(scene, camera);
@@ -763,7 +855,7 @@ export function createArena(canvas: HTMLCanvasElement, hooks: ArenaHooks = {}, o
       dirty = false;
     },
     needsRender() {
-      return dirty || ringsShown;
+      return dirty || ringsShown || marksShown;
     },
     resize,
     setRenderScale(scale) {

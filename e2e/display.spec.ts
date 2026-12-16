@@ -42,10 +42,10 @@ function drawn(page: Page) {
 
 /** What the arena draws for the defaults and for changed(), with `targets` live targets. */
 function drawnDefaults(targets: number) {
-  return { gridVisible: true, wallGridVisible: true, sceneryVisible: true, targetMaterial: 'lit', visibleTargets: targets, visibleHulls: 0, popsVisible: 0 };
+  return { gridVisible: true, wallGridVisible: true, sceneryVisible: true, targetMaterial: 'lit', visibleTargets: targets, visibleHulls: 0, popsVisible: 0, missesVisible: 0 };
 }
 function drawnChanged(targets: number) {
-  return { gridVisible: false, wallGridVisible: false, sceneryVisible: false, targetMaterial: 'flat', visibleTargets: targets, visibleHulls: targets, popsVisible: 0 };
+  return { gridVisible: false, wallGridVisible: false, sceneryVisible: false, targetMaterial: 'flat', visibleTargets: targets, visibleHulls: targets, popsVisible: 0, missesVisible: 0 };
 }
 
 function popCount(page: Page) {
