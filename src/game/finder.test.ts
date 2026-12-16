@@ -47,6 +47,7 @@ function harness(p: FinderProgress, opts: { warmupStart?: StartOn; countdownMs?:
   let pending: ((t: number) => void) | null = null;
   const arena: Arena = {
     miss() {},
+    clearMarks: () => false,
     pop() {},
     setTargets() {},
     render() {},

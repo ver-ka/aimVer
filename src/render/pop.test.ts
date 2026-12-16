@@ -62,4 +62,13 @@ describe('PopTimes with its own duration', () => {
     expect(p.live(i, 1000)).toBe(false);
     expect(new PopTimes(1).ms).toBe(POP_MS);
   });
+
+  it('reset ends every slot at once', () => {
+    const p = new PopTimes(2, 1000);
+    const a = p.claim(0);
+    const b = p.claim(10);
+    p.reset();
+    expect(p.live(a, 20)).toBe(false);
+    expect(p.live(b, 20)).toBe(false);
+  });
 });

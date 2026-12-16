@@ -318,6 +318,23 @@ describe('createArena setDisplay', () => {
     expect(drawn.missesVisible).toBe(MISS_POOL);
   });
 
+  it('clearMarks ends every live mark: true when one was drawn, then false', () => {
+    const { a, drawn } = arena();
+    a.setDisplay(resolveDisplay(DEFAULT_DISPLAY));
+    a.render({ yaw: 0, pitch: 0 });
+    expect(a.clearMarks()).toBe(false);
+    a.miss(dirOf(0, 0));
+    a.miss(dirOf(5, 0));
+    a.render({ yaw: 0, pitch: 0 });
+    expect(drawn.missesVisible).toBe(2);
+    expect(a.clearMarks()).toBe(true);
+    expect(a.needsRender()).toBe(true);
+    a.render({ yaw: 0, pitch: 0 });
+    expect(drawn.missesVisible).toBe(0);
+    expect(a.needsRender()).toBe(false);
+    expect(a.clearMarks()).toBe(false);
+  });
+
   it('turning miss marks off hides live marks', () => {
     const { a, drawn } = arena();
     a.setDisplay(resolveDisplay(DEFAULT_DISPLAY));

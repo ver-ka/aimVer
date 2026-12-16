@@ -57,12 +57,15 @@ export interface Arena {
   pop(x: number, y: number, z: number, r: number): void;
   /** Marks a missed shot along `dir` (a unit vector from the eye) where it lands; nothing with miss marks off. Allocation-free. */
   miss(dir: Vec3): void;
+  /** Ends every live miss mark at once (a run's end); true when one was drawn, so a render is needed to wipe it. Allocation-free. */
+  clearMarks(): boolean;
   render(aim: Aim): void;
   /**
    * Whether a render now would differ from the last one: true before the first render, after a
    * `setTargets` that wrote, a `setDisplay`, a `resize` or `setRenderScale` that changed the buffer size or aspect, a
-   * `setVerticalFov`, a `setMarker` that changed it, a `pop`, or a restored WebGL context, and while a
-   * hit ring drawn by the last render may still be live (or has just ended and must be wiped).
+   * `setVerticalFov`, a `setMarker` that changed it, a `pop`, a `miss`, a `clearMarks` that ended a drawn mark,
+   * or a restored WebGL context, and while a hit ring or miss mark drawn by the last render may still be
+   * live (or has just ended and must be wiped).
    * The playlist's pause draws only when this says so. Allocation-free.
    */
   needsRender(): boolean;
@@ -544,6 +547,7 @@ export function createArena(canvas: HTMLCanvasElement, hooks: ArenaHooks = {}, o
     markMats.push(mat);
   }
   let missMarks = true;
+  /** Whether the last render drew a live miss mark: the next render must redraw it, or wipe it once it ends. */
   let marksShown = false;
   const spot: MissSpot = { x: 0, y: 0, z: 0, dist: 0, surface: 'sky' };
 
@@ -819,6 +823,13 @@ export function createArena(canvas: HTMLCanvasElement, hooks: ArenaHooks = {}, o
       else m.rotation.set(spot.surface === 'floor' ? -Math.PI / 2 : 0, 0, 0);
       m.scale.setScalar((MISS_PX / 2) * pxToWorld * spot.dist);
       m.updateMatrix();
+    },
+    clearMarks() {
+      markTimes.reset();
+      const shown = marksShown;
+      marksShown = false;
+      if (shown) dirty = true;
+      return shown;
     },
     setTargets(targets) {
       // Allocation-free. Compares with what it last wrote, keeping the new values where they differ: nothing changed, nothing written.

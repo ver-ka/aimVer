@@ -582,6 +582,8 @@ export function startTask<C extends TaskConfig, R extends { endedAtMs: number }>
     }
     // no stale wait mark once the session is over (an abort mid-wait included)
     if (hud.cue) delete hud.cue.dataset.waiting;
+    // No miss mark left on the last frame (it stays up behind the result) or carried into the next run.
+    if (arena.clearMarks()) arena.render(waiting ? waitAim : run.aim);
   };
 
   /**

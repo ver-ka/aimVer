@@ -40,6 +40,7 @@ function harness(p: Preset, countdownMs?: number, start?: StartOn, startCountdow
   let onRender = () => {};
   const arena: Arena = {
     miss() {},
+    clearMarks: () => false,
     pop() {},
     setTargets(t) {
       targets = t;

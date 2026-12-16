@@ -38,6 +38,11 @@ export class PopTimes {
     return i;
   }
 
+  /** Ends every slot at once. */
+  reset(): void {
+    this.start.fill(-Infinity);
+  }
+
   age(i: number, now: number): number {
     return now - this.start[i];
   }
