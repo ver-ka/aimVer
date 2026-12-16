@@ -118,6 +118,9 @@ export function DisplaySection({ s }: { s: Settings }) {
       <Setting id="hitEffect" name="hit effect" className="in">
         <Options hint="hitEffect" id="hit-effect" label="hit effect" options={ON_OFF} value={target.hitEffect} onPick={(hitEffect) => updateSettings((cur) => withTarget(cur, { hitEffect }))} />
       </Setting>
+      <Setting id="missMarks" name="miss marks" className="in">
+        <Options hint="missMarks" id="miss-marks" label="miss marks" options={ON_OFF} value={target.missMarks} onPick={(missMarks) => updateSettings((cur) => withTarget(cur, { missMarks }))} />
+      </Setting>
 
       <div className="dhead">map</div>
       <Setting id="mapTheme" name="theme" className="in">

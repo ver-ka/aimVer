@@ -46,7 +46,7 @@ export const MAP_THEMES: readonly MapTheme[] = ['aimver', 'dark', 'grey', 'light
 
 export interface DisplaySettings {
   colourBlind: ColourBlind;
-  target: { colour: string; shading: 'lit' | 'flat'; outline: { on: boolean; colour: string; width: number }; hitEffect: boolean };
+  target: { colour: string; shading: 'lit' | 'flat'; outline: { on: boolean; colour: string; width: number }; hitEffect: boolean; missMarks: boolean };
   map: { theme: MapTheme; walls: string | null; floor: string | null; grid: string | null; accent: string | null; gridOn: boolean; scenery: boolean };
 }
 
@@ -80,7 +80,7 @@ export const SETTINGS_KEY = 'aimver.settings.v1';
 function makeDisplay(): DisplaySettings {
   return {
     colourBlind: 'none',
-    target: { colour: '#e06c75', shading: 'lit', outline: { on: false, colour: '#ffffff', width: 2 }, hitEffect: true },
+    target: { colour: '#e06c75', shading: 'lit', outline: { on: false, colour: '#ffffff', width: 2 }, hitEffect: true, missMarks: true },
     map: { theme: 'aimver', walls: null, floor: null, grid: null, accent: null, gridOn: true, scenery: true },
   };
 }
@@ -177,6 +177,7 @@ function display(v: unknown): DisplaySettings {
         width: typeof w === 'number' && Number.isInteger(w) && w >= 1 && w <= 4 ? w : d.target.outline.width,
       },
       hitEffect: bool(t.hitEffect, d.target.hitEffect),
+      missMarks: bool(t.missMarks, d.target.missMarks),
     },
     map: {
       theme: MAP_THEMES.find((th) => th === m.theme) ?? d.map.theme,
