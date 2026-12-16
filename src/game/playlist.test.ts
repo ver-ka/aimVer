@@ -39,6 +39,7 @@ function harness(p: Preset, countdownMs?: number, start?: StartOn, startCountdow
   /** Runs inside each render, as the arena's own render clears its flag. */
   let onRender = () => {};
   const arena: Arena = {
+    miss() {},
     pop() {},
     setTargets(t) {
       targets = t;
