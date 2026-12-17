@@ -122,5 +122,5 @@ Parts 1 to 3 below say how this was set up, in case it ever has to be redone.
 ## Things to know
 
 - A deploy uploads this folder, minus what `.vercelignore` lists (the CLI does not read `.gitignore`). Hobby refuses an upload over 100 MB; the folder as uploaded is about 7 MB.
-- Vercel's free (Hobby) plan runs the cleanup once a day, at some point within the 00:00 UTC hour.
+- Vercel's free (Hobby) plan runs the cleanup once a day, at some point within the 05:00 UTC hour (just after midnight Eastern).
 - Vercel's Hobby page does not say whether commercial use is allowed. Check before the site earns money.

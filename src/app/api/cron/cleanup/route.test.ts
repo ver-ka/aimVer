@@ -74,10 +74,10 @@ describe('GET /api/cron/cleanup', () => {
 });
 
 describe('vercel.json', () => {
-  it('declares one cron, daily at 00:00 UTC, at the path of the route file', () => {
+  it('declares one cron, daily at 05:10 UTC (just after midnight Eastern), at the path of the route file', () => {
     const root = join(__dirname, '../../../../..');
     const cfg = JSON.parse(readFileSync(join(root, 'vercel.json'), 'utf8')) as { crons?: { path: string; schedule: string }[] };
-    expect(cfg.crons).toEqual([{ path: '/api/cron/cleanup', schedule: '0 0 * * *' }]);
+    expect(cfg.crons).toEqual([{ path: '/api/cron/cleanup', schedule: '10 5 * * *' }]);
     // The path is where this file lives: a rename of either breaks this.
     expect(join(root, 'src/app', cfg.crons![0].path, 'route.ts')).toBe(join(__dirname, 'route.ts'));
     expect(() => readFileSync(join(root, 'src/app', cfg.crons![0].path, 'route.ts'))).not.toThrow();
