@@ -1,5 +1,5 @@
 import { describe, expect, it } from 'vitest';
-import { finishedSeasons, isSeason, parsePeriod, periodStart, PERIODS, seasonWindow, utcDay } from './periods';
+import { finishedSeasons, isSeason, parsePeriod, periodStart, PERIODS, seasonWindow } from './periods';
 
 describe('periods', () => {
   it('eastern: week starts Monday 00:00 new york, today at its 00:00', () => {
@@ -27,11 +27,6 @@ describe('periods', () => {
     expect(parsePeriod('x')).toBe('all');
     expect(parsePeriod(null)).toBe('all');
     expect(PERIODS).toEqual(['all', 'month', 'week', 'today']);
-  });
-  it('utcDay formats ms and ISO in UTC', () => {
-    expect(utcDay('2026-12-04T23:59:59.999Z')).toBe('2026-12-04');
-    expect(utcDay(Date.UTC(2026, 0, 1))).toBe('2026-01-01');
-    expect(utcDay('2026-12-04T23:30:00-05:00')).toBe('2026-12-05');
   });
 });
 

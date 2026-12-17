@@ -18,11 +18,6 @@ export function periodStart(p: Period, now: Date): string | null {
   return new Date(easternMidnight(new Date(Date.parse(day) - back * DAY_MS).toISOString().slice(0, 10))).toISOString();
 }
 
-/** `yyyy-mm-dd` of an instant in UTC; takes epoch milliseconds or an ISO string. */
-export function utcDay(msOrIso: number | string): string {
-  return new Date(msOrIso).toISOString().slice(0, 10);
-}
-
 // Seasons: each Eastern month from FIRST_SEASON is one, its boards' podiums kept once it ends. A season
 // is named `yyyy-mm`.
 

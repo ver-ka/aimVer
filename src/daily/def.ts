@@ -13,8 +13,8 @@ export const DAILY_EPOCH = '2026-12-09';
 const DAY_MS = 86_400_000;
 const DATE = /^(\d{4})-(\d{2})-(\d{2})$/;
 
-/** The UTC date of `ms`, `yyyy-mm-dd`: the zone-free calendar arithmetic below uses it; "today's daily" is `easternDate`. */
-export function utcDate(ms: number): string {
+/** The UTC date of `ms`, `yyyy-mm-dd`: only the zone-free calendar arithmetic below uses it; "today's daily" is `easternDate`. */
+function utcDate(ms: number): string {
   return new Date(ms).toISOString().slice(0, 10);
 }
 

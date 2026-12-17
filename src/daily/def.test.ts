@@ -2,7 +2,7 @@ import { describe, expect, it } from 'vitest';
 import { DRILL_IDS, resolveParams } from '../sim';
 import { isBoard } from '../account/boards';
 import { DAILY_TWISTS, twistsFor } from './twists';
-import { addDays, dailyConfig, dailyDate, dailyFor, dailyNumber, dayIndex, easternDate, epochOf, utcDate } from './def';
+import { addDays, dailyConfig, dailyDate, dailyFor, dailyNumber, dayIndex, easternDate, epochOf } from './def';
 
 // Every test passes its epoch: none depends on DAILY_EPOCH's value (it moves to the go-live day).
 const EPOCH = '2026-12-01';
@@ -22,9 +22,9 @@ describe('easternDate', () => {
 });
 
 describe('dates', () => {
-  it('utcDate, dayIndex and addDays', () => {
-    expect(utcDate(Date.UTC(2026, 11, 9, 23, 59, 59, 999))).toBe('2026-12-09');
-    expect(utcDate(Date.UTC(2026, 11, 10))).toBe('2026-12-10');
+  it('dayIndex and addDays', () => {
+    expect(addDays('2026-12-09', 0)).toBe('2026-12-09');
+    expect(addDays('2026-12-09', 1)).toBe('2026-12-10');
     expect(dayIndex('1970-01-01')).toBe(0);
     expect(dayIndex('1970-01-02')).toBe(1);
     expect(addDays('2026-12-31', 1)).toBe('2027-01-01');
