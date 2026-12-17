@@ -178,8 +178,9 @@
 
 ## Go-live (owner's go needed)
 
-1. Deploy while the Eastern and UTC dates agree: in winter, 05:00–24:00 UTC, which is midnight to 7 pm Eastern.
-2. Apply 000026 in the SQL editor with its schema_migrations row, and verify read-only.
-3. Push to main. Check Vercel.
+1. Pick the window: the Vercel production promotion must FINISH between 06:00 and 22:00 UTC (1 am to 5 pm Eastern in winter); start no deploy after about 21:30 UTC. A promotion landing after 00:00 UTC lets old code's next-day tickets and the CDN's next-day daily survive into a build that says it is still the previous day.
+2. Apply 000026 first in the SQL editor with its schema_migrations row, and verify read-only (it also moves the beta badge cutoff to 2027-01-01T05:00:00Z). Hard deadline: before 2027-01-01 00:00 UTC, or the old UTC `award_ranks` could award December's podium badges on the UTC window.
+3. Push to main within minutes. Check Vercel. The cron is now `10 5 * * *`; Netlify's `@daily` stays.
 4. Run `npm run live`.
 5. Spot-check /daily's number and countdown against Eastern midnight.
+6. Release note: runs from 00:00 to 05:00 UTC of the current day/Monday move to the previous Eastern day, so they leave today's/this week's boards and the week strip. Expected.

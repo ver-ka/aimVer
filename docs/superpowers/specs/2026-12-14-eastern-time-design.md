@@ -49,9 +49,16 @@ Every day on aimVer turns at 00:00 UTC, which is 7 pm Eastern in winter and 8 pm
 
 ## Switch-over
 
-The day, week and month in progress when this ships run 5 hours longer, ending at midnight Eastern instead of 7 pm Eastern. No daily number is skipped or repeated as long as the deploy happens while the Eastern and UTC dates agree. In winter that is 05:00–24:00 UTC (midnight to 7 pm Eastern).
+The day, week and month in progress when this ships run 5 hours longer, ending at midnight Eastern instead of 7 pm Eastern. No daily number is skipped or repeated as long as the deploy happens while the Eastern and UTC dates agree.
 
-Migration 000026 changes only season and heatmap functions, so applying it a little before or after the deploy is harmless. No season ends before 2027-01-01.
+- **Window:** the Vercel production promotion must finish between 06:00 and 22:00 UTC (1 am to 5 pm Eastern in winter). Start no deploy after about 21:30 UTC. A promotion that lands after 00:00 UTC lets old code's next-day tickets and the CDN's next-day daily survive into a new build that says it is still the previous day.
+- **Order:** apply 000026 first, then push main within minutes.
+- **Hard deadline:** 000026 must be live before 2027-01-01 00:00 UTC. Otherwise the old UTC `award_ranks` could award December's podium badges on the UTC window.
+- **Beta badge:** it now closes at midnight Eastern on new year's eve (2027-01-01T05:00:00Z), in `src/account/badges.ts` and in `badges_due` (000026), so it matches the profile's joined date.
+- **Cron:** `vercel.json` runs the daily cleanup at 05:10 UTC, after the seasons end (05:00Z in winter, 04:00Z in summer). Netlify's `@daily` (00:00 UTC) is unchanged; Netlify is not the live host.
+- **Release note:** at the switch, runs from 00:00 to 05:00 UTC of the current day (and Monday) move to the previous Eastern day. They leave today's and this week's boards and the week strip. Expected, not a bug.
+
+Migration 000026 changes only season, heatmap and beta-badge functions. No season ends before 2027-01-01.
 
 ## Tests that pin it
 
