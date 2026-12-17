@@ -4,7 +4,7 @@
 -- seasons) turns at midnight America/New_York, the same instant for every viewer; the app and the fake
 -- backend already count Eastern days and Eastern months. This migration brings the last three SQL
 -- functions that bucketed by UTC in line, each replaced with its latest body and only its bucketing
--- changed ('utc' to 'America/New_York'); the clamp values, the first season, the return types, security
+-- changed ('utc' to 'America/New_York', and the beta cutoff of badges_due); the clamp values, the first season, the return types, security
 -- definer, search_path, volatility and language are as they were:
 -- - public.profile_activity(uuid, date) (20261204000002_functions.sql): runs per Eastern day. The clamp
 --   to [2026-01-01 00:00 UTC, now + 24 hours] stays as it is; the floor is the evening of 31 Dec there.
@@ -15,6 +15,10 @@
 -- - public.award_ranks(timestamptz) (20261204000020_badges.sql): the podium badges' seasons, the same
 --   months as season_podiums_at.
 --
+-- - public.badges_due(uuid) (20261204000020_badges.sql): the beta badge closes at midnight on new year's
+--   eve in New York, '2027-01-01 05:00:00+00', not at 00:00 UTC, so a player who joins on 31 Dec after 7 pm
+--   Eastern (whose profile says joined 2026-12-31) still gets it. src/account/badges.ts has the same instant.
+--
 -- No season has finished yet (the first is 2026-12), so no stored podium or badge changes. The daily's
 -- SQL (20261204000021_daily.sql) never compares a date to the clock and is unchanged. The per-account
 -- upload caps (banner, avatar and supporter limits: 20261204000009, 000013, 000024) keep their
@@ -22,7 +26,7 @@
 --
 -- Grants: create or replace keeps a function's privileges, so none is stated again. profile_activity
 -- stays executable by anon, authenticated and service_role (000002); season_podiums_at stays revoked
--- from everyone (000014); award_ranks stays executable by service_role only (000020). A test holds
+-- from everyone (000014); award_ranks stays executable by service_role only (000020); badges_due stays revoked from everyone (000020). A test holds
 -- every function's ACL equal before and after this file (supabase/tests/seasons.test.ts).
 --
 -- Applied live through the SQL editor, like the earlier ones; the schema_migrations row is inserted
@@ -108,5 +112,23 @@ begin
   end loop;
   return added;
 end $$;
+
+-- Who joined before 2027 in New York (the beta badge); the body of 000020 with its cutoff moved to 05:00 UTC.
+create or replace function public.badges_due(p_user uuid)
+  returns table (badge text, run_id uuid, drill text, duration_ms integer)
+  language sql stable security definer set search_path = ''
+  as $$
+  with due as (
+    select 'perfect' as badge, r.id as run_id, r.drill, r.duration_ms
+    from public.runs r
+    where r.user_id = p_user and r.verified and not r.held and not r.hidden
+      and r.accuracy >= 1 and r.consistency > 90 and r.duration_ms = 60000 and r.drill in ('gridshot', 'precision')
+    union all
+    select 'beta', null, null, null
+    from public.profiles p
+    where p.id = p_user and p.created_at < timestamptz '2027-01-01 05:00:00+00'
+  )
+  select due.* from due join public.badge_list() l on l.id = due.badge order by l.ord, due.run_id
+$$;
 
 reset lock_timeout;

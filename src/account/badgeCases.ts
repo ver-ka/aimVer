@@ -28,8 +28,10 @@ const FLAWLESS = { accuracy: 1, consistency: 95 } as const;
 function build(): BadgeCase[] {
   const c = (name: string, runs: RuleRun[], want: BadgeId[], createdAt = AFTER_BETA): BadgeCase => ({ name, createdAt, runs, want });
   return [
-    c('beta: made a second before 2027', [], ['beta'], '2026-12-31T23:59:59.000Z'),
-    c('no beta: made at 2027', [], [], '2027-01-01T00:00:00.000Z'),
+    c('beta: made a second before 2027 in new york', [], ['beta'], '2027-01-01T04:59:59.000Z'),
+    c('beta: made a millisecond before midnight in new york', [], ['beta'], '2027-01-01T04:59:59.999Z'),
+    c('no beta: made at midnight in new york, 2027', [], [], '2027-01-01T05:00:00.000Z'),
+    c('beta: made 31 dec at 11 pm in new york', [], ['beta'], '2027-01-01T04:00:00.000Z'),
 
     c('perfect: gridshot 60 s at accuracy 1, consistency 95', [run(DAY, 'gridshot', 60000, FLAWLESS)], ['perfect']),
     c('perfect: precision 60 s at accuracy 1, consistency 90.5', [run(DAY, 'precision', 60000, { accuracy: 1, consistency: 90.5 })], ['perfect']),

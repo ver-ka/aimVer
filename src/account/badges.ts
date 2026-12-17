@@ -39,8 +39,8 @@ export function badgeDef(id: BadgeId): BadgeDef {
 /** The badges that record the run that earned them, and go when no such run is left (hidden, or its player banned). */
 export const RUN_BOUND: readonly BadgeId[] = ['first', 'podium', 'perfect'];
 
-/** An account made before this is a beta tester. */
-export const BETA_BEFORE = '2027-01-01T00:00:00.000Z';
+/** An account made before this is a beta tester. It is 2027-01-01 00:00 in New York (EST, UTC-5). */
+export const BETA_BEFORE = '2027-01-01T05:00:00.000Z';
 
 /** A perfect run's consistency (the result screen's, 0 to 100) must be over this. */
 export const PERFECT_CONSISTENCY = 90;

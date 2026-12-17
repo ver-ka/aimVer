@@ -54,8 +54,8 @@ describe('badgesDue', () => {
   });
 
   it('reads createdAt as a time, not as text', () => {
-    expect(badgesDue('2026-12-31T23:59:59Z', []).map((a) => a.badge)).toEqual(['beta']);
-    expect(badgesDue('2027-01-01T00:00:00Z', [])).toEqual([]);
+    expect(badgesDue('2027-01-01T04:59:59Z', []).map((a) => a.badge)).toEqual(['beta']);
+    expect(badgesDue('2027-01-01T05:00:00Z', [])).toEqual([]);
   });
 
   it('never gives dev, supporter or a rank badge', () => {

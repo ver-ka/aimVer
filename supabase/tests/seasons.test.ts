@@ -251,10 +251,10 @@ describe('seasons', () => {
 });
 
 describe('privileges across 000026', () => {
-  it('create or replace keeps the grants of the three functions', async () => {
+  it('create or replace keeps the grants of the four functions', async () => {
     const db = await openDb({ through: '20261204000025_arcade.sql' });
     try {
-      const fns = ['public.profile_activity(uuid, date)', 'public.season_podiums_at(timestamptz)', 'public.award_ranks(timestamptz)'];
+      const fns = ['public.profile_activity(uuid, date)', 'public.season_podiums_at(timestamptz)', 'public.award_ranks(timestamptz)', 'public.badges_due(uuid)'];
       const read = async () => {
         const out: Record<string, unknown> = {};
         for (const fn of fns) {
@@ -273,6 +273,7 @@ describe('privileges across 000026', () => {
       expect(before['public.profile_activity(uuid, date)']).toMatchObject({ can: { anon: true, authenticated: true, service_role: true } });
       expect(before['public.season_podiums_at(timestamptz)']).toMatchObject({ can: { anon: false, authenticated: false, service_role: false } });
       expect(before['public.award_ranks(timestamptz)']).toMatchObject({ can: { anon: false, authenticated: false, service_role: true } });
+      expect(before['public.badges_due(uuid)']).toMatchObject({ can: { anon: false, authenticated: false, service_role: false } });
       await db.exec(readFileSync(new URL('../migrations/20261204000026_eastern.sql', import.meta.url), 'utf8'));
       expect(await read()).toEqual(before);
     } finally {
