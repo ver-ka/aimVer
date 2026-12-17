@@ -12,7 +12,8 @@ import { counted, ranked, shown, FIXTURE_DAILY_EPOCH, type FakeState } from '../
 import { dailyRanked, dailyStreakFor } from '../../src/account/fake/daily';
 import { dailyNumber, utcDate } from '../../src/daily/def';
 import { MINTS_BOARD_HOUR_MAX, MINTS_DAY_MAX } from '../../src/account/fake/limits';
-import { PERIODS, periodStart, utcDay } from '../../src/account/periods';
+import { PERIODS, periodStart } from '../../src/account/periods';
+import { easternDay } from '../../src/time/eastern';
 import type { RunSummary } from '../../src/store';
 import { HIDDEN_SETUP } from '../../src/account/summary';
 import { openDb, type Db } from './harness';
@@ -377,9 +378,9 @@ describe('functions', () => {
         );
         expect((await as(ANON, `select * from public.profile_bests($1)`, [uid])).map(bestRowOf)).toEqual(data(await fake.bests(uid)));
         expect((await as(ANON, `select * from public.profile_recent($1)`, [uid])).map(recentRowOf)).toEqual(data(await fake.recent(uid)));
-        for (const since of [utcDay(FIXTURE_NOW - 30 * DAY_MS), utcDay(FIXTURE_NOW - 364 * DAY_MS)]) {
+        for (const since of [easternDay(FIXTURE_NOW - 30 * DAY_MS), easternDay(FIXTURE_NOW - 364 * DAY_MS)]) {
           const got = await as<{ day: Date; runs: number }>(ANON, `select * from public.profile_activity($1, $2)`, [uid, since]);
-          expect(got.map((r) => ({ day: utcDay(r.day.getTime()), runs: r.runs }))).toEqual(data(await fake.activity(uid, since)));
+          expect(got.map((r) => ({ day: r.day.toISOString().slice(0, 10), runs: r.runs }))).toEqual(data(await fake.activity(uid, since)));
         }
         for (const board of BOARDS) {
           const got = await as<{ score: number; at: Date }>(ANON, `select * from public.profile_series($1, $2, $3)`, [uid, board.drill, board.durationMs]);
@@ -577,6 +578,36 @@ describe('functions', () => {
       expect(mine.map(recentRowOf)).toEqual(data(await fake.recent(owner)));
     });
 
+    it('activity: runs either side of an eastern midnight land on the same days in sql and the fake', async () => {
+      // Every instant is before the fixture's clock, so neither side clamps. 2026-03-08 is a 23 hour day in New York
+      // (04:59Z is still 7 Mar, 05:00Z the 8th, 2026-03-09T03:59Z still the 8th); 2026-11-01 is a 25 hour one
+      // (03:59Z is still 31 Oct, 04:00Z the 1st, 2026-11-02T04:59Z still the 1st); 2026-12-01T04:59Z is 30 Nov.
+      const quiet = byHandle('quiet');
+      const ats = ['2026-03-08T04:59:00.000Z', '2026-03-08T05:00:00.000Z', '2026-03-09T03:59:00.000Z', '2026-03-09T04:00:00.000Z', '2026-11-01T03:59:00.000Z', '2026-11-01T04:00:00.000Z', '2026-11-02T04:59:00.000Z', '2026-11-02T05:00:00.000Z', '2026-12-01T04:59:00.000Z', '2026-12-01T05:00:00.000Z'];
+      const template = state.runs[0];
+      const extra = ats.map((at, i) => {
+        const id = `00000000-0000-4000-8000-0000000e00${String(i).padStart(2, '0')}`;
+        return { ...template, userId: quiet.id, summary: { ...template.summary, id, at } };
+      });
+      for (const r of extra) {
+        await db.sql(
+          `insert into public.runs (user_id, id, at, drill, duration_ms, played_ms, score, accuracy, cm360, data)
+           values ($1, $2, $3, 'gridshot', 30000, 30000, 1, 1, 30, '{}')`,
+          [quiet.id, r.summary.id, r.summary.at],
+        );
+      }
+      const fake = fakeOf({ ...state, runs: [...state.runs, ...extra] });
+      const got = await as<{ day: Date; runs: number }>(ANON, `select * from public.profile_activity($1, '2026-03-01')`, [quiet.id]);
+      const days = got.map((r) => ({ day: r.day.toISOString().slice(0, 10), runs: r.runs }));
+      expect(days).toEqual(data(await fake.activity(quiet.id, '2026-03-01')));
+      // Not vacuous: each boundary day holds its run.
+      const on = (d: string) => days.find((x) => x.day === d)?.runs ?? 0;
+      const base = (d: string) => state.runs.filter((r) => r.userId === quiet.id && easternDay(r.summary.at) === d).length;
+      for (const [d, n] of [['2026-03-07', 1], ['2026-03-08', 2], ['2026-03-09', 1], ['2026-10-31', 1], ['2026-11-01', 2], ['2026-11-02', 1], ['2026-11-30', 1], ['2026-12-01', 1]] as const) {
+        expect(on(d) - base(d), d).toBe(n);
+      }
+    });
+
     it('logs open only for counted runs, to anyone, and clients write none', async () => {
       const fake = fakeOf(state);
       const paths = Object.keys(state.logs);
@@ -617,10 +648,10 @@ describe('functions', () => {
     }, 60_000);
   });
 
-  it('activity buckets by utc day and clamps a run\'s time to [2026-01-01, now + 1 day]', async () => {
+  it('activity buckets by eastern day and clamps a run\'s time to [2026-01-01, now + 1 day]', async () => {
     const u = await db.addUser();
     await db.sql(`insert into public.profiles (id, handle) values ($1, 'clock_test')`, [u]);
-    const ats = ['2020-05-05T00:00:00Z', '2026-03-01T23:30:00-05:00', '2026-03-01T00:30:00+02:00', '3000-01-01T00:00:00Z'];
+    const ats = ['2020-05-05T00:00:00Z', '2026-03-01T23:30:00-05:00', '2026-03-01T00:30:00+02:00', '2026-12-15T03:00:00Z', '3000-01-01T00:00:00Z'];
     for (const at of ats) {
       await db.sql(
         `insert into public.runs (user_id, id, at, drill, duration_ms, played_ms, score, accuracy, cm360, data)
@@ -628,13 +659,17 @@ describe('functions', () => {
         [u, at],
       );
     }
-    const [{ tomorrow }] = await db.sql<{ tomorrow: Date }>(`select ((now() + interval '24 hours') at time zone 'utc')::date as tomorrow`);
+    const [{ tomorrow }] = await db.sql<{ tomorrow: Date }>(`select ((now() + interval '24 hours') at time zone 'America/New_York')::date as tomorrow`);
     const got = await as<{ day: Date; runs: number }>(ANON, `select * from public.profile_activity($1, '2000-01-01')`, [u]);
-    expect(got.map((r) => [utcDay(r.day.getTime()), r.runs])).toEqual([
-      ['2026-01-01', 1],
+    expect(got.map((r) => [r.day.toISOString().slice(0, 10), r.runs])).toEqual([
+      // The clamp's floor, 2026-01-01T00:00Z, is the evening of 31 Dec in New York.
+      ['2025-12-31', 1],
       ['2026-02-28', 1],
-      ['2026-03-02', 1],
-      [utcDay(tomorrow.getTime()), 1],
+      // 23:30 in New York on 1 Mar is already 2 Mar in UTC.
+      ['2026-03-01', 1],
+      // 03:00Z on 15 Dec is 22:00 on the 14th in New York.
+      ['2026-12-14', 1],
+      [tomorrow.toISOString().slice(0, 10), 1],
     ]);
     // A player with no profile shows no activity.
     await db.sql(`delete from public.profiles where id = $1`, [u]);
@@ -1090,7 +1125,7 @@ describe('functions', () => {
   it('a board read stays cheap with 20000 players', async () => {
     // Before the fix round the board rule called counted() per run and took about 4 s here.
     // The runs fill the 12 seasons from 2026-12, the 7-day board is their last week and the podiums
-    // are read at the 12th season's end: every instant is named, so the guard measures the same work
+    // are read at the 12th season's end (05:00Z, midnight in New York): every instant is named, so the guard measures the same work
     // whatever the day it runs.
     await db.sql('begin');
     await db.sql('set local session_replication_role = replica');
@@ -1132,7 +1167,7 @@ describe('functions', () => {
     // The podiums of the 12 seasons, as the superuser (season_podiums_at is internal): 12 boards
     // without a run, and gridshot 30 s's 60000 runs a month at a time.
     const t0 = performance.now();
-    const podiums = await db.sql(`select * from public.season_podiums_at('2027-12-01 00:00:00+00')`);
+    const podiums = await db.sql(`select * from public.season_podiums_at('2027-12-01 05:00:00+00')`);
     const ms = performance.now() - t0;
     expect(podiums).toHaveLength(12 * 3);
     expect(ms, 'season_podiums_at').toBeLessThan(1500);

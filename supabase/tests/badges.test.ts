@@ -207,10 +207,11 @@ describe('badges', () => {
     // December on flicks 15 s: ps[3] alone.
     const flicks = await run(ps[3], { drill: 'flicks', durationMs: 15000, score: 5, at: '2026-12-20T10:00:00.000Z' });
 
-    await awardRanks('2026-12-31T23:59:59.000Z');
+    // December ends at midnight in New York: 05:00Z on 1 Jan.
+    await awardRanks('2027-01-01T04:59:00.000Z');
     expect(await db.sql(`select * from public.badges where badge = 'podium'`)).toEqual([]);
 
-    await awardRanks('2027-01-01T00:00:00.000Z');
+    await awardRanks('2027-01-01T05:00:00.000Z');
     const podium = await db.sql<{ user_id: string; run_id: string }>(`select user_id, run_id from public.badge_runs where badge = 'podium' order by user_id, run_id`);
     const want = [
       { user_id: ps[0], run_id: dec[0] },
@@ -239,11 +240,11 @@ describe('badges', () => {
     await run(a, { score: 500 });
     await run(a, { drill: 'gridshot', durationMs: 60000, accuracy: 1, consistency: 95, at: '2026-12-05T10:00:00.000Z' });
     // first (both boards, one badge) and podium (December): two badges.
-    expect(await awardRanks('2027-01-01T00:00:00.000Z')).toBe(2);
+    expect(await awardRanks('2027-01-01T05:00:00.000Z')).toBe(2);
     await sweep(db);
     const once = await awardsOf(db);
     expect([...once.keys()].map((k) => k.split(' ')[1]).sort()).toEqual(['beta', 'first', 'perfect', 'podium']);
-    expect(await awardRanks('2027-01-01T00:00:00.000Z')).toBe(0);
+    expect(await awardRanks('2027-01-01T05:00:00.000Z')).toBe(0);
     await sweep(db);
     expect(await awardBadges(a)).toBe(0);
     expect(await awardsOf(db)).toEqual(once);
@@ -287,7 +288,7 @@ describe('badges', () => {
   it('a ban revokes the run-bound three and keeps the rest; a banned player gets nothing new', async () => {
     const a = await player(BETA);
     const dec = await run(a, { drill: 'gridshot', durationMs: 60000, accuracy: 1, consistency: 95, at: '2026-12-05T10:00:00.000Z' });
-    await awardRanks('2027-01-01T00:00:00.000Z');
+    await awardRanks('2027-01-01T05:00:00.000Z');
     await awardBadges(a, dec, 1);
     expect(await badgesOf(a)).toEqual(['first', 'perfect', 'podium', 'beta']);
 
@@ -302,13 +303,13 @@ describe('badges', () => {
     );
     expect(await awardBadges(a, dec, 1)).toBe(0);
     expect(await sweep(db)).toEqual([]);
-    expect(await awardRanks('2027-01-01T00:00:00.000Z')).toBe(0);
+    expect(await awardRanks('2027-01-01T05:00:00.000Z')).toBe(0);
     expect(await badgesOf(a)).toEqual(['beta']);
 
     // Unbanned, the sweep and award_ranks give back what still holds.
     await db.sql(`update public.profiles set banned = false where id = $1`, [a]);
     await sweep(db);
-    await awardRanks('2027-01-01T00:00:00.000Z');
+    await awardRanks('2027-01-01T05:00:00.000Z');
     expect(await badgesOf(a)).toEqual(['first', 'perfect', 'podium', 'beta']);
   });
 

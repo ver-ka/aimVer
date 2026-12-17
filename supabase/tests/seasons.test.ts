@@ -6,7 +6,7 @@ import { afterAll, beforeAll, beforeEach, describe, expect, it } from 'vitest';
 import { BOARDS, type Board } from '../../src/account/boards';
 import { FIXTURE_NOW, fixtureState } from '../../src/account/fake/fixtures';
 import { seasonStandings, type SeasonStanding } from '../../src/account/fake/state';
-import { PERIODS, periodStart, utcDay } from '../../src/account/periods';
+import { PERIODS, periodStart } from '../../src/account/periods';
 import { openDb, type Db } from './harness';
 import { loadState } from './load';
 
@@ -15,8 +15,8 @@ const ANON = { role: 'anon' } as const;
 const GRID30: Board = { drill: 'gridshot', durationMs: 30000 };
 const GRID60: Board = { drill: 'gridshot', durationMs: 60000 };
 
-/** A season_podiums row with its month as `yyyy-mm`. */
-const podiumOf = (r: Row): Row & { month: string } => ({ ...r, month: utcDay((r.month as Date).getTime()).slice(0, 7) });
+/** A season_podiums row with its month as `yyyy-mm` (a `date` reads back as UTC midnight: no zone is involved). */
+const podiumOf = (r: Row): Row & { month: string } => ({ ...r, month: (r.month as Date).toISOString().slice(0, 7) });
 
 describe('board_ranked across 000014', () => {
   it('board_ranked answers as it did before 000014, on the fixtures', async () => {
@@ -121,11 +121,12 @@ describe('seasons', () => {
   });
 
   it('month bounds', async () => {
-    await run(await player('first_instant'), 10, '2026-12-01T00:00:00Z');
-    await run(await player('last_instant'), 20, '2026-12-31T23:59:59.999Z');
-    await run(await player('january'), 30, '2027-01-01T00:00:00Z');
-    await run(await player('november'), 40, '2026-11-30T23:59:59.999Z');
-    expect(await podiums('2027-02-01')).toEqual([
+    // The months turn at midnight in New York: 05:00Z in winter.
+    await run(await player('first_instant'), 10, '2026-12-01T05:00:00Z');
+    await run(await player('last_instant'), 20, '2027-01-01T04:59:59.999Z');
+    await run(await player('january'), 30, '2027-01-01T05:00:00Z');
+    await run(await player('november'), 40, '2026-12-01T04:59:59.999Z');
+    expect(await podiums('2027-02-02')).toEqual([
       ['2027-01', 'gridshot', 30000, 1, 'january', 30],
       ['2026-12', 'gridshot', 30000, 1, 'last_instant', 20],
       ['2026-12', 'gridshot', 30000, 2, 'first_instant', 10],
@@ -137,7 +138,7 @@ describe('seasons', () => {
     await run(await player('tie_late_b'), 100, '2026-12-10T00:00:00Z', { id: '00000000-0000-4000-8000-00000000000b' });
     await run(await player('tie_early'), 100, '2026-12-05T00:00:00Z', { id: '00000000-0000-4000-8000-00000000000c' });
     await run(await player('tie_late_a'), 100, '2026-12-10T00:00:00Z', { id: '00000000-0000-4000-8000-00000000000a' });
-    expect(await podiums('2027-01-01')).toEqual([
+    expect(await podiums('2027-01-02')).toEqual([
       ['2026-12', 'gridshot', 30000, 1, 'tie_early', 100],
       ['2026-12', 'gridshot', 30000, 2, 'tie_late_a', 100],
       ['2026-12', 'gridshot', 30000, 3, 'tie_late_b', 100],
@@ -174,14 +175,53 @@ describe('seasons', () => {
     // A run last month by the wall clock, so season_podiums() has a finished season to show once one has ended.
     await run(await player('last_month'), 700, new Date(Date.now() - 35 * 86_400_000).toISOString(), { board: GRID60 });
     const december = [['2026-12', 'gridshot', 30000, 1, 'in_december', 500]];
-    expect(await podiums('2026-12-31T23:59:59Z')).toEqual([]);
-    expect(await podiums('2027-01-01T00:00:00Z')).toEqual(december);
+    expect(await podiums('2027-01-01T04:59:00Z')).toEqual([]);
+    expect(await podiums('2027-01-01T05:00:00Z')).toEqual(december);
     expect(await podiums('2027-01-15')).toEqual(december);
-    expect(await podiums('2027-02-01')).toEqual([['2027-01', 'gridshot', 30000, 1, 'in_january', 600], ...december]);
+    expect(await podiums('2027-02-02')).toEqual([['2027-01', 'gridshot', 30000, 1, 'in_january', 600], ...december]);
 
     const asAnon = await db.as(ANON, (q) => q(`select * from public.season_podiums()`));
     expect(asAnon).toEqual(await db.sql(`select * from public.season_podiums_at(now())`));
   });
+
+  it('eastern seasons: a run at 03:00Z on 1 Dec is November there; December ends at 05:00Z on 1 Jan; sql and the fake agree', async () => {
+    // Fixture players, with only these runs: a (outside December), b and c (inside), d (January).
+    const base = fixtureState(Date.parse('2027-03-02T12:00:00.000Z'));
+    const ids = base.profiles.filter((p) => !p.banned).map((p) => p.id);
+    const template = base.runs.find((r) => r.verified && !r.held && !r.hidden && r.summary.drill === GRID30.drill && r.summary.durationMs === GRID30.durationMs)!;
+    let n = 0;
+    const runAt = (userId: string, score: number, at: string) => ({
+      ...template,
+      userId,
+      summary: { ...template.summary, id: `00000000-0000-4000-8000-${String(++n).padStart(12, '0')}`, at, score },
+    });
+    const state = {
+      ...base,
+      runs: [
+        runAt(ids[0], 900, '2026-12-01T03:00:00.000Z'),
+        runAt(ids[1], 500, '2026-12-01T05:00:00.000Z'),
+        runAt(ids[2], 400, '2027-01-01T04:59:59.000Z'),
+        runAt(ids[3], 300, '2027-01-01T05:00:00.000Z'),
+      ],
+    };
+    await loadState(db, state);
+    for (const now of ['2027-01-01T04:59:00.000Z', '2027-01-01T05:00:00.000Z', '2027-02-01T05:00:00.000Z']) {
+      const rows = (await db.sql(`select * from public.season_podiums_at($1)`, [now])).map(podiumOf);
+      const got = rows.map((r) => [r.month, r.rank, r.user_id, r.score]);
+      const want = seasonStandings(state, Date.parse(now)).map((s) => [s.month, s.rank, s.userId, s.score]);
+      expect(got).toEqual(want);
+    }
+    const december = [['2026-12', 1, ids[1], 500], ['2026-12', 2, ids[2], 400]];
+    const at = async (now: string) =>
+      (await db.sql(`select * from public.season_podiums_at($1)`, [now])).map(podiumOf).map((r) => [r.month, r.rank, r.user_id, r.score]);
+    expect(await at('2027-01-01T04:59:00.000Z')).toEqual([]);
+    expect(await at('2027-01-01T05:00:00.000Z')).toEqual(december);
+    expect(seasonStandings(state, Date.parse('2027-01-01T04:59:00.000Z'))).toEqual([]);
+    expect(seasonStandings(state, Date.parse('2027-01-01T05:00:00.000Z')).map((s) => [s.month, s.rank, s.userId, s.score])).toEqual(december);
+    // January (a DST-free month, 31 days) ends on 1 Feb at 05:00Z, February 2027 on 1 Mar at 05:00Z.
+    expect(await at('2027-02-01T04:59:00.000Z')).toEqual(december);
+    expect((await at('2027-02-01T05:00:00.000Z'))[0]).toEqual(['2027-01', 1, ids[3], 300]);
+  }, 60_000);
 
   it('sql and the fake agree', async () => {
     // The fixture's year ends on 2027-02-28: its runs fill December to February, its held, hidden and
@@ -207,5 +247,36 @@ describe('seasons', () => {
     expect([...new Set(want.map((s) => s.month))]).toEqual(['2027-02', '2027-01', '2026-12']);
     expect(want.filter((s) => s.rank === 3).length).toBeGreaterThanOrEqual(3 * 4);
     expect(new Set(want.map((s) => s.board.drill)).size).toBeGreaterThanOrEqual(4);
+  }, 60_000);
+});
+
+describe('privileges across 000026', () => {
+  it('create or replace keeps the grants of the three functions', async () => {
+    const db = await openDb({ through: '20261204000025_arcade.sql' });
+    try {
+      const fns = ['public.profile_activity(uuid, date)', 'public.season_podiums_at(timestamptz)', 'public.award_ranks(timestamptz)'];
+      const read = async () => {
+        const out: Record<string, unknown> = {};
+        for (const fn of fns) {
+          const [{ acl }] = await db.sql<{ acl: string | null }>(`select proacl::text as acl from pg_proc where oid = $1::regprocedure`, [fn]);
+          const can: Record<string, boolean> = {};
+          for (const role of ['anon', 'authenticated', 'service_role']) {
+            const [{ ok }] = await db.sql<{ ok: boolean }>(`select has_function_privilege($1, $2::regprocedure, 'execute') as ok`, [role, fn]);
+            can[role] = ok;
+          }
+          out[fn] = { acl, can };
+        }
+        return out;
+      };
+      const before = await read();
+      // What 000002, 000014 and 000020 granted: the heatmap to the API roles, the internal ones to nobody and to the service role.
+      expect(before['public.profile_activity(uuid, date)']).toMatchObject({ can: { anon: true, authenticated: true, service_role: true } });
+      expect(before['public.season_podiums_at(timestamptz)']).toMatchObject({ can: { anon: false, authenticated: false, service_role: false } });
+      expect(before['public.award_ranks(timestamptz)']).toMatchObject({ can: { anon: false, authenticated: false, service_role: true } });
+      await db.exec(readFileSync(new URL('../migrations/20261204000026_eastern.sql', import.meta.url), 'utf8'));
+      expect(await read()).toEqual(before);
+    } finally {
+      await db.close();
+    }
   }, 60_000);
 });
