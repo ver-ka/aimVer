@@ -51,6 +51,8 @@ export interface ResolvedDisplay {
   flat: boolean;
   outline: { colour: string; width: number } | null;
   hitEffect: boolean;
+  /** The miss marks' colour (the mode's miss mark), or null with miss marks off. */
+  missMark: string | null;
   map: ThemeColours;
   gridOn: boolean;
   scenery: boolean;
@@ -65,6 +67,7 @@ export function resolveDisplay(d: DisplaySettings): ResolvedDisplay {
     flat: target.shading === 'flat',
     outline: target.outline.on ? { colour: target.outline.colour, width: target.outline.width } : null,
     hitEffect: target.hitEffect,
+    missMark: target.missMarks ? MODE_MARKS[d.colourBlind].miss : null,
     map: {
       walls: map.walls ?? base.walls,
       floor: map.floor ?? base.floor,

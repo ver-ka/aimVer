@@ -42,10 +42,10 @@ function drawn(page: Page) {
 
 /** What the arena draws for the defaults and for changed(), with `targets` live targets. */
 function drawnDefaults(targets: number) {
-  return { gridVisible: true, wallGridVisible: true, sceneryVisible: true, targetMaterial: 'lit', visibleTargets: targets, visibleHulls: 0, popsVisible: 0 };
+  return { gridVisible: true, wallGridVisible: true, sceneryVisible: true, targetMaterial: 'lit', visibleTargets: targets, visibleHulls: 0, popsVisible: 0, missesVisible: 0 };
 }
 function drawnChanged(targets: number) {
-  return { gridVisible: false, wallGridVisible: false, sceneryVisible: false, targetMaterial: 'flat', visibleTargets: targets, visibleHulls: targets, popsVisible: 0 };
+  return { gridVisible: false, wallGridVisible: false, sceneryVisible: false, targetMaterial: 'flat', visibleTargets: targets, visibleHulls: targets, popsVisible: 0, missesVisible: 0 };
 }
 
 function popCount(page: Page) {
@@ -147,6 +147,30 @@ test('idle view reflects display on load', async ({ page }) => {
   await expect(page.getByTestId('overlay')).toHaveCSS('background-color', 'rgba(250, 250, 250, 0.72)');
   await expect(page.getByTestId('overlay').locator('h1')).toHaveCSS('color', await paletteColour(page, '--bg', '[data-sky]'));
 });
+
+for (const on of [true, false]) {
+  test(`miss marks ${on ? 'on' : 'off'}`, async ({ page }) => {
+    const display = structuredClone(DEFAULT_DISPLAY);
+    display.target.missMarks = on;
+    await page.goto('/settings');
+    await storeDisplay(page, display);
+    await page.goto(URL);
+    await startRun(page);
+    const down = Math.round(25 / K); // 25 degrees down: the floor, under every target
+    await page.evaluate((dy) => {
+      const input = window.__aimverInput!;
+      input.emitMove(performance.now(), 0, 0); // the sample dropped after the lock
+      input.emitMove(performance.now(), 0, dy);
+      input.emitDown(performance.now());
+    }, down);
+    // the same click as with marks on, where it is shown to be a miss
+    if (on) await expect.poll(async () => (await drawn(page))?.missesVisible).toBe(1);
+    else {
+      await page.waitForTimeout(200);
+      expect((await drawn(page))?.missesVisible).toBe(0);
+    }
+  });
+}
 
 for (const on of [true, false]) {
   test(`hit effect ${on ? 'on' : 'off'}`, async ({ page }) => {

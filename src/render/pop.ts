@@ -18,12 +18,15 @@ export function popOpacity(age: number): number {
   return POP_OPACITY * (1 - age / POP_MS);
 }
 
-/** Start times of a fixed pool of pops, claimed round-robin so the oldest is reused first. */
+/** Start times of a fixed pool of pops (or miss marks, with their own `ms`), claimed round-robin so the oldest is reused first. */
 export class PopTimes {
   private readonly start: Float64Array;
   private next = 0;
 
-  constructor(readonly size: number) {
+  constructor(
+    readonly size: number,
+    readonly ms: number = POP_MS,
+  ) {
     this.start = new Float64Array(size).fill(-Infinity);
   }
 
@@ -35,12 +38,17 @@ export class PopTimes {
     return i;
   }
 
+  /** Ends every slot at once. */
+  reset(): void {
+    this.start.fill(-Infinity);
+  }
+
   age(i: number, now: number): number {
     return now - this.start[i];
   }
 
   live(i: number, now: number): boolean {
     const a = now - this.start[i];
-    return a >= 0 && a < POP_MS;
+    return a >= 0 && a < this.ms;
   }
 }

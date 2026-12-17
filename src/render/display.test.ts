@@ -43,6 +43,7 @@ describe('resolveDisplay', () => {
       flat: false,
       outline: null,
       hitEffect: true,
+      missMark: theme.red,
       map: THEMES.aimver,
       gridOn: true,
       scenery: true,
@@ -71,7 +72,7 @@ describe('resolveDisplay', () => {
 
   it('flat, outline, hit effect, grid and scenery follow the settings', () => {
     const d: DisplaySettings = structuredClone(DEFAULT_DISPLAY);
-    d.target = { colour: '#56b6c2', shading: 'flat', outline: { on: true, colour: '#000000', width: 3 }, hitEffect: false };
+    d.target = { colour: '#56b6c2', shading: 'flat', outline: { on: true, colour: '#000000', width: 3 }, hitEffect: false, missMarks: false };
     d.map.gridOn = false;
     d.map.scenery = false;
     const r = resolveDisplay(d);
@@ -79,8 +80,22 @@ describe('resolveDisplay', () => {
     expect(r.flat).toBe(true);
     expect(r.outline).toEqual({ colour: '#000000', width: 3 });
     expect(r.hitEffect).toBe(false);
+    expect(r.missMark).toBeNull();
     expect(r.gridOn).toBe(false);
     expect(r.scenery).toBe(false);
+  });
+});
+
+describe('miss marks', () => {
+  it('are the mode\'s miss colour when on, null when off', () => {
+    expect(resolveDisplay(DEFAULT_DISPLAY).missMark).toBe(theme.red);
+    const d: DisplaySettings = structuredClone(DEFAULT_DISPLAY);
+    d.colourBlind = 'protanopia';
+    expect(resolveDisplay(d).missMark).toBe(theme.orange);
+    d.colourBlind = 'tritanopia';
+    expect(resolveDisplay(d).missMark).toBe(MODE_MARKS.tritanopia.miss);
+    d.target.missMarks = false;
+    expect(resolveDisplay(d).missMark).toBeNull();
   });
 });
 

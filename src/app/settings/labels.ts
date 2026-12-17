@@ -108,6 +108,7 @@ export const SETTING_HINTS = {
   shading: 'lit targets look round, flat ones look like discs',
   targetOutline: 'an edge around each target, in its own colour and width',
   hitEffect: 'a hit target grows and fades out',
+  missMarks: 'a missed shot leaves a mark where it landed',
   mapTheme: 'the colours of the room you shoot in',
   mapColours: 'your own colours for the walls, floor, grid and frame',
   gridLines: 'grid lines on the walls and floor',

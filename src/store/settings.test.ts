@@ -324,10 +324,17 @@ describe('settings', () => {
       expect(load({ target: { outline: { width: 1 } } }).target.outline.width).toBe(1);
     });
 
+    it('miss marks default on: missing or not a boolean reads as on, off is kept', () => {
+      expect(DEFAULT_DISPLAY.target.missMarks).toBe(true);
+      expect(load({ target: { hitEffect: false } }).target.missMarks).toBe(true);
+      expect(load({ target: { missMarks: 'no' } }).target.missMarks).toBe(true);
+      expect(load({ target: { missMarks: false } }).target.missMarks).toBe(false);
+    });
+
     it('round-trips display through save and load', () => {
       const display = {
         colourBlind: 'deuteranopia' as const,
-        target: { colour: '#112233', shading: 'flat' as const, outline: { on: true, colour: '#445566', width: 3 }, hitEffect: false },
+        target: { colour: '#112233', shading: 'flat' as const, outline: { on: true, colour: '#445566', width: 3 }, hitEffect: false, missMarks: false },
         map: { theme: 'grey' as const, walls: '#010203', floor: null, grid: '#040506', accent: null, gridOn: false, scenery: false },
       };
       saveSettings({ ...DEFAULT_SETTINGS, display });

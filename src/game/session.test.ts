@@ -81,6 +81,10 @@ function harness(
   let targets: readonly Target[] = [];
   const aims: Aim[] = [];
   const pops: [number, number, number, number][] = [];
+  /** Every miss mark's direction, copied. */
+  const marks: { x: number; y: number; z: number }[] = [];
+  /** Whether a miss mark is live in the fake arena: a miss starts one, clearMarks ends them. */
+  let marksLive = false;
   /** What the arena was told of gold and fog, in order. */
   const visual: string[] = [];
   let goldFn: ((id: number) => boolean) | null = null;
@@ -97,6 +101,15 @@ function harness(
     },
     pop(x, y, z, r) {
       pops.push([x, y, z, r]);
+    },
+    miss(dir) {
+      marks.push({ x: dir.x, y: dir.y, z: dir.z });
+      marksLive = true;
+    },
+    clearMarks() {
+      const was = marksLive;
+      marksLive = false;
+      return was;
     },
     setTargets(t) {
       calls.setTargets++;
@@ -186,6 +199,7 @@ function harness(
     calls,
     aims,
     pops,
+    marks,
     visual,
     gold: () => goldFn,
     hud,
@@ -441,6 +455,58 @@ describe('startSession', () => {
     }
   });
 
+  it('marks a miss along the aim, one per miss sound, never on a hit', () => {
+    for (const drill of ['gridshot', 'flicks', 'precision'] as const) {
+      const h = harness({ ...gridshot, drill });
+      h.input.emitMove(START + 1, 0, 0);
+      h.frame(START + 16);
+      const t = h.targets()[0];
+      const want = anglesTo(t.x, t.y, t.z);
+      h.input.emitMove(START + 20, Math.round(-want.yaw / 0.01), Math.round(-want.pitch / 0.01));
+      h.input.emitDown(START + 21);
+      expect(h.calls.hits).toBe(1);
+      expect(h.marks).toHaveLength(0);
+      h.input.emitMove(START + 22, 0, -100000); // straight up, off every target
+      h.input.emitDown(START + 23);
+      expect(h.calls.misses).toBe(1);
+      expect(h.marks).toHaveLength(1);
+      expect(h.marks[0].y).toBeGreaterThan(0.999); // straight up, as far as the pitch clamp goes
+      expect(Math.hypot(h.marks[0].x, h.marks[0].y, h.marks[0].z)).toBeCloseTo(1, 9);
+    }
+  });
+
+  it('a run that ends or aborts with a live miss mark wipes it with one more render; without one, none', () => {
+    for (const how of ['end', 'abort'] as const) {
+      for (const missed of [true, false]) {
+        const h = harness({ ...gridshot, durationMs: 1000 });
+        h.input.emitMove(START + 1, 0, 0);
+        h.frame(START + 16);
+        if (missed) {
+          h.input.emitMove(START + 20, 0, -100000); // straight up: a miss
+          h.input.emitDown(START + 21);
+        }
+        h.frame(START + 32);
+        const renders = h.calls.render;
+        if (how === 'end') h.frame(START + 1100);
+        else h.input.loseLock();
+        // the end frame renders once itself; the wipe is one more
+        const own = how === 'end' ? 1 : 0;
+        expect(h.calls.render - renders, `${how} ${missed}`).toBe(own + (missed ? 1 : 0));
+        expect(h.ends).toHaveLength(1);
+      }
+    }
+  });
+
+  it('tracking never marks a miss', () => {
+    const h = harness({ ...gridshot, drill: 'tracking', durationMs: 1000 });
+    h.input.emitMove(START + 1, 0, 0);
+    h.frame(START + 16);
+    h.input.emitMove(START + 20, 0, -100000);
+    h.input.emitDown(START + 21);
+    h.frame(START + 40);
+    expect(h.marks).toHaveLength(0);
+  });
+
   it('discards events stamped before the session started', () => {
     const h = harness(gridshot);
     h.input.emitMove(START - 5, 0, 0);
@@ -561,7 +627,7 @@ describe('startSession', () => {
       expect(h.calls.hits).toBe(1);
       expect(h.hasPending()).toBe(true);
       h.frame(START + 48);
-      expect(h.aims.length).toBe(aimAtEnd + 1);
+      expect(h.aims.length).toBe(aimAtEnd + 2); // the end frame, then the wipe of the ending miss's mark
       expect(h.aims[h.aims.length - 1].pitch).toBe(89); // the last applied move; nothing after the miss
       expect(h.ends).toHaveLength(1);
       expect(h.hasPending()).toBe(false);
@@ -1379,7 +1445,7 @@ describe('run sounds: miss and track', () => {
     const heard: string[] = [];
     const clock = { now: START };
     let pending: ((t: number) => void) | null = null;
-    const arena = { pop() {}, setTargets() {}, render() {}, resize() {}, setRenderScale() {}, setVerticalFov() {}, setMarker() {}, setDisplay() {}, drawInfo: (o: unknown) => o, needsRender: () => true, gpuMs: () => null, desynchronized: () => false, dispose() {} } as unknown as Arena;
+    const arena = { pop() {}, miss() {}, clearMarks: () => false, setTargets() {}, render() {}, resize() {}, setRenderScale() {}, setVerticalFov() {}, setMarker() {}, setDisplay() {}, drawInfo: (o: unknown) => o, needsRender: () => true, gpuMs: () => null, desynchronized: () => false, dispose() {} } as unknown as Arena;
     const deps: SessionDeps = {
       input,
       arena,

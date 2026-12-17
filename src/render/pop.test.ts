@@ -53,3 +53,22 @@ describe('PopTimes', () => {
     expect(p.live(i, 999)).toBe(false);
   });
 });
+
+describe('PopTimes with its own duration', () => {
+  it('stays live for the duration given', () => {
+    const p = new PopTimes(2, 1000);
+    const i = p.claim(0);
+    expect(p.live(i, 999)).toBe(true);
+    expect(p.live(i, 1000)).toBe(false);
+    expect(new PopTimes(1).ms).toBe(POP_MS);
+  });
+
+  it('reset ends every slot at once', () => {
+    const p = new PopTimes(2, 1000);
+    const a = p.claim(0);
+    const b = p.claim(10);
+    p.reset();
+    expect(p.live(a, 20)).toBe(false);
+    expect(p.live(b, 20)).toBe(false);
+  });
+});
