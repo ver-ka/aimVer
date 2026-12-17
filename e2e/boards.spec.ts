@@ -6,7 +6,8 @@ import { BOARDS, BOARD_LENGTHS, boardSegments, topLabel, type Board } from '../s
 import { liveIds } from '../src/account/fake/badges';
 import { FIXTURE_NOW, fixtureState } from '../src/account/fake/fixtures';
 import { counted, ranked, seasonStandings, type FakeRun, type FakeState } from '../src/account/fake/state';
-import { periodStart, utcDay, type Period } from '../src/account/periods';
+import { periodStart, type Period } from '../src/account/periods';
+import { easternDay } from '../src/time/eastern';
 import { boardText } from '../src/app/play/result/stats';
 import { CLUSTERS_CAP_MS, DRILL_IDS } from '../src/sim';
 import { SETTINGS_KEY } from '../src/store/settings';
@@ -1060,7 +1061,7 @@ test.describe('board runs', () => {
     await expect(view.locator('.rv-len')).toHaveText('30 s');
     await expect(view.getByRole('link', { name: 'demo', exact: true })).toHaveAttribute('href', '/u/demo');
     await expect(view.getByRole('img', { name: 'United States' })).toHaveAttribute('src', '/flags/us.svg');
-    await expect(view.getByTestId('run-day')).toHaveText(utcDay(run.summary.at));
+    await expect(view.getByTestId('run-day')).toHaveText(easternDay(run.summary.at));
     await expect(view.getByTestId('run-cm360')).toHaveText('31.5 cm/360');
     await expect(view.getByTestId('result-board')).toHaveText(boardText({ state: 'verified', rank: standing.rank, total: all.length }));
     await noSentences(page, 'run');

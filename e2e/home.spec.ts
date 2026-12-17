@@ -24,7 +24,8 @@ import { K, scriptFor } from './scripts';
 import { BOARD_TODAY, dailyWorld, idOf, scoreAt } from './daily';
 import { dailyRanked } from '../src/account/fake/daily';
 import { FIXTURE_DAILY_EPOCH } from '../src/account/fake/state';
-import { dailyFor, utcDate } from '../src/daily/def';
+import { dailyFor } from '../src/daily/def';
+import { easternDay } from '../src/time/eastern';
 import { TWIST_NAME } from '../src/daily/twists';
 import { runLabel } from '../src/app/play/result/stats';
 import { formatScoreFigure, scoreUnit } from '../src/game/setup';
@@ -124,7 +125,7 @@ test('signed in with no handle yet: the strip, no placements', async ({ page }) 
 });
 
 test('a page left open into Monday shows the new week', async ({ page }) => {
-  await page.clock.install({ time: Date.parse('2026-12-06T23:59:30.000Z') });
+  await page.clock.install({ time: Date.parse('2026-12-07T04:59:30.000Z') });
   await useFake(page, signedIn('player'));
   await page.goto('/');
   await seedHistory(page, { runs: [summary({ id: randomUUID(), at: '2026-12-06T10:00:00.000Z' })] });
@@ -138,8 +139,8 @@ test('a page left open into Monday shows the new week', async ({ page }) => {
 test('signed in: the local week at once with the service offline, more after a pull', async ({ page }) => {
   const me = PROVIDER_USERS.discord;
   const local = [
-    summary({ id: randomUUID(), at: '2026-11-29T23:59:00.000Z', score: 1000 }), // last week
-    summary({ id: randomUUID(), at: '2026-11-30T00:00:00.000Z', score: 900 }), // below last week's best
+    summary({ id: randomUUID(), at: '2026-11-30T04:59:00.000Z', score: 1000 }), // last week (Sunday 23:59 Eastern)
+    summary({ id: randomUUID(), at: '2026-11-30T05:00:00.000Z', score: 900 }), // Monday 00:00 Eastern, below last week's best
     summary({ id: randomUUID(), at: '2026-12-02T10:00:00.000Z', drill: 'flicks', score: 5 }), // first flicks: a new best
     summary({ id: randomUUID(), at: '2026-12-02T11:00:00.000Z', score: 2000, playlistId: 'p1' }), // a playlist step: no best
     // clusters cleared in 45 s, scored under the current rules: its first, a new best
@@ -1251,7 +1252,7 @@ test.describe('the daily card', () => {
       expect((await title.boundingBox())!.height, `${width}: the title on one line`).toBeLessThan(lineHeight * 1.5);
     }
   });
-  const today = dailyFor(utcDate(FIXTURE_NOW), FIXTURE_DAILY_EPOCH)!;
+  const today = dailyFor(easternDay(FIXTURE_NOW), FIXTURE_DAILY_EPOCH)!;
 
   test('the daily card: number, drill, twist, best, rank and streak; play opens /play/daily; board opens /daily', async ({ page }) => {
     const s = asPlayer(dailyWorld(), 'demo');

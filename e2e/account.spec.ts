@@ -2,7 +2,7 @@ import { expect, test, type Page } from '@playwright/test';
 import { readFile } from 'node:fs/promises';
 import path from 'node:path';
 import { HANDLE_COOLDOWN_MS } from '../src/account/handle';
-import { utcDay } from '../src/account/periods';
+import { easternDay } from '../src/time/eastern';
 import { badgeDef, sortBadges } from '../src/account/badges';
 import type { FakeState } from '../src/account/fake/state';
 import { RETURN_KEY } from '../src/app/account/logic';
@@ -399,7 +399,7 @@ test.describe('the editor', () => {
     await expect(account(page).getByRole('link', { name: 'new_name' })).toHaveAttribute('href', '/u/new_name');
     const changedAt = (await stored(page, 'new_name')).handleChangedAt;
     expect(changedAt).not.toBeNull();
-    const until = utcDay(Date.parse(changedAt!) + HANDLE_COOLDOWN_MS);
+    const until = easternDay(Date.parse(changedAt!) + HANDLE_COOLDOWN_MS);
     await expect(handle).toBeDisabled();
     await expect(handle).toHaveValue('new_name');
     await expect(page.getByTestId('handle-until')).toHaveText(`locked until ${until}`);
@@ -580,7 +580,7 @@ test.describe('the editor', () => {
     const downloading = page.waitForEvent('download');
     await account(page).getByRole('button', { name: 'export data', exact: true }).click();
     const download = await downloading;
-    expect(download.suggestedFilename()).toBe(`aimVer-player-${utcDay(Date.now())}.json`);
+    expect(download.suggestedFilename()).toBe(`aimVer-player-${easternDay(Date.now())}.json`);
     const text = await readFile((await download.path())!, 'utf8');
     const data = JSON.parse(text) as Record<string, unknown>;
     expect(Object.keys(data).sort()).toEqual(['docs', 'profile', 'runs', 'submissions']);

@@ -1,7 +1,8 @@
 import { expect, type Page } from '@playwright/test';
 import { FAKE_DAILY_SECRET } from '../src/account/fake/server';
 import type { FakeState } from '../src/account/fake/state';
-import { dailyConfig, dailyDate, dailyFor, dailyNumber, utcDate, type DailyDef, type DailyToday } from '../src/daily/def';
+import { addDays, dailyConfig, dailyDate, dailyFor, dailyNumber, type DailyDef, type DailyToday } from '../src/daily/def';
+import { easternDay, easternMidnight, nextEasternMidnight } from '../src/time/eastern';
 import { randomUUID } from 'node:crypto';
 import { FIXTURE_NOW, fixtureState } from '../src/account/fake/fixtures';
 import { FIXTURE_DAILY_EPOCH, type FakeDaily, type FakeRun } from '../src/account/fake/state';
@@ -24,11 +25,11 @@ export const DAILY_PLAY = '/play/daily?e2e=1';
 /** Twists a scripted clicking run plays as written (mirrored flips the aim; one miss would end it). */
 const CLICK_TWISTS: readonly TwistId[] = ['tiny', 'shrinking', 'short', 'moving'];
 
-/** The first day from today on (UTC) whose daily is gridshot 15 s with a click twist. */
+/** The first day from today on (Eastern) whose daily is gridshot 15 s with a click twist. */
 function pickDay(): DailyDef {
-  const now = Date.now();
+  const today = easternDay(Date.now());
   for (let i = 0; i < 2000; i++) {
-    const d = dailyFor(utcDate(now + i * DAY_MS), EPOCH);
+    const d = dailyFor(addDays(today, i)!, EPOCH);
     if (d && d.drill === 'gridshot' && d.durationMs === 15000 && CLICK_TWISTS.includes(d.twist)) return d;
   }
   throw new Error('no gridshot 15 s daily with a click twist');
@@ -36,8 +37,11 @@ function pickDay(): DailyDef {
 
 export const DEF = pickDay();
 
-/** The fake's clock at `hh:mm:ss` UTC on the picked day, as a skew from now. */
-export const skewTo = (hms: string) => Date.parse(`${DEF.date}T${hms}.000Z`) - Date.now();
+/** The fake's clock at `hh:mm:ss` Eastern on the picked day (counted from its midnight; fine for times well inside the day), as a skew from now. */
+export const skewTo = (hms: string) => easternMidnight(DEF.date) + Date.parse(`1970-01-01T${hms}.000Z`) - Date.now();
+
+/** The fake's clock `ms` before the picked day ends (Eastern midnight, 23 or 25 h days included), as a skew from now. */
+export const skewBeforeEnd = (ms: number) => nextEasternMidnight(easternMidnight(DEF.date)) - ms - Date.now();
 
 /** The picked daily with the fake's seed. */
 export async function dailyToday(): Promise<DailyToday> {
@@ -110,13 +114,13 @@ export async function playUnrankedDaily(page: Page): Promise<void> {
 }
 
 /**
- * Signed in, a start held on its ticket past 00:00 UTC: the overlay comes back with the next daily and
+ * Signed in, a start held on its ticket past Eastern midnight: the overlay comes back with the next daily and
  * `a new daily is up`. Answers the state it started from.
  */
 export async function newDailyUp(page: Page): Promise<FakeState> {
   await countdownSettings(page);
   // the mint held from the start: the pool never fills before the click
-  const before = asPlayer(dailyState({ ticketsHeld: true }, '23:59:00'), 'empty');
+  const before = asPlayer(dailyState({ ticketsHeld: true, skewMs: skewBeforeEnd(60_000) }), 'empty');
   await fakeBackend(page, before);
   await page.goto(DAILY_PLAY);
   await expect(page.getByTestId('overlay').getByRole('heading', { level: 1 })).toHaveText(`daily #${DEF.number}`);
@@ -139,7 +143,7 @@ export async function newDailyUp(page: Page): Promise<FakeState> {
 // the ten days before) with today's board filled.
 
 /** Today's daily number at FIXTURE_NOW. */
-export const BOARD_TODAY = dailyNumber(utcDate(FIXTURE_NOW), FIXTURE_DAILY_EPOCH);
+export const BOARD_TODAY = dailyNumber(easternDay(FIXTURE_NOW), FIXTURE_DAILY_EPOCH);
 const TODAY = BOARD_TODAY;
 
 /** A score of `drill` at `k` of its usual range (0 to 1, more is over it). */

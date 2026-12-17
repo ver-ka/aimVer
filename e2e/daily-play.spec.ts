@@ -1,7 +1,8 @@
 import { expect, test, type Page } from '@playwright/test';
 import { dailyShareMessage, dailyShareUrl } from '../src/app/play/result/share';
 import { counted, ranked, type FakeState } from '../src/account/fake/state';
-import { dailyFor, utcDate } from '../src/daily/def';
+import { addDays, dailyFor } from '../src/daily/def';
+import { easternDay } from '../src/time/eastern';
 import { dailyNote } from '../src/daily/label';
 import { formatScore } from '../src/game/setup';
 import type { RunSummary } from '../src/store';
@@ -133,10 +134,10 @@ test.describe('the daily play page', () => {
     expect(run.durationMs).toBe(15000);
   });
 
-  test('across midnight: a start held past 00:00 UTC offers the new daily', async ({ page }) => {
+  test('across midnight: a start held past Eastern midnight offers the new daily', async ({ page }) => {
     const before = await newDailyUp(page);
     await expect(page.getByTestId('overlay').getByRole('heading', { level: 1 })).toHaveText(`daily #${DEF.number + 1}`);
-    const next = dailyFor(utcDate(Date.parse(DEF.date) + DAY_MS), EPOCH)!;
+    const next = dailyFor(addDays(DEF.date, 1)!, EPOCH)!;
     await expect(page.getByTestId('overlay-note')).toHaveText(dailyNote(next));
     await noSentences(page, 'overlay');
     // no run was played, nor saved
@@ -146,10 +147,10 @@ test.describe('the daily play page', () => {
 
   test('signed out, past the day\'s end by the device\'s clock: a start offers the new daily', async ({ page }) => {
     await storeSettings(page);
-    // the fake's day is yesterday's (UTC): this device is past its end
+    // the fake's day is yesterday's (Eastern): this device is past its end
     await useFake(page, { ...state(), skewMs: -DAY_MS });
     await page.goto(PLAY);
-    const shown = dailyFor(utcDate(Date.now() - DAY_MS), EPOCH)!;
+    const shown = dailyFor(easternDay(Date.now() - DAY_MS), EPOCH)!;
     await expect(page.getByTestId('overlay').getByRole('heading', { level: 1 })).toHaveText(`daily #${shown.number}`);
     // the server turns over too
     await fake(page, { set: { skewMs: 0 } });
@@ -163,7 +164,7 @@ test.describe('the daily play page', () => {
     await storeSettings(page);
     await useFake(page, { ...state(), skewMs: -DAY_MS });
     await page.goto(PLAY);
-    const shown = dailyFor(utcDate(Date.now() - DAY_MS), EPOCH)!;
+    const shown = dailyFor(easternDay(Date.now() - DAY_MS), EPOCH)!;
     await expect(page.getByTestId('overlay').getByRole('heading', { level: 1 })).toHaveText(`daily #${shown.number}`);
     await page.getByTestId('overlay').click();
     // the server still answers the old day: a click never does nothing

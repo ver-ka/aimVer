@@ -14,6 +14,7 @@ import type { Platform } from '../src/account/socials';
 import { formatCm360 } from '../src/app/settings/logic';
 import { boardName } from '../src/app/leaderboards/logic';
 import { badgeLines, badgeTip, bestPlacement, heatmapCells, playedLabel, profileSeasons, setupRows } from '../src/app/u/logic';
+import { easternDay } from '../src/time/eastern';
 import { SEASONS_NOW, asPlayer, fakeState, fixture, signedIn, useFake, withJanuaryRuns, withLoggedRun } from './account';
 import { SHEET_THEMES, expectPng, noSentences, paletteColour, withTheme, withoutDevIndicator } from './helpers';
 
@@ -161,7 +162,7 @@ test.describe('profile', () => {
     await expect(page.getByTestId('profile-time')).toHaveText(playedLabel(playedMs));
     expect(playedLabel(playedMs)).toMatch(/^\d+:\d{2}:\d{2}$/);
     await expect(page.getByTestId('profile-drills')).toHaveText(String(new Set(mine.map((r) => r.summary.drill)).size));
-    await expect(page.getByTestId('profile-joined')).toHaveText(`joined ${demo.createdAt.slice(0, 10)}`);
+    await expect(page.getByTestId('profile-joined')).toHaveText(`joined ${easternDay(demo.createdAt)}`);
     await expect(page.getByTestId('profile-bio')).toHaveText('low sens tracking main');
     // demo is 3rd or better on gridshot 30 s: the head names a placement at least that good.
     await expect(page.getByTestId('profile-placement')).toHaveText(/^#[123] [a-z]+ (\d+ s|150 kills)( top \d+%)?$/);

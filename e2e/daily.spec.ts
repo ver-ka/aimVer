@@ -3,7 +3,8 @@ import { randomUUID } from 'node:crypto';
 import { FIXTURE_NOW } from '../src/account/fake/fixtures';
 import { dailyRanked, dailyStreakFor } from '../src/account/fake/daily';
 import { FIXTURE_DAILY_EPOCH, PROVIDER_USERS, type FakeState } from '../src/account/fake/state';
-import { dailyFor, utcDate } from '../src/daily/def';
+import { dailyFor } from '../src/daily/def';
+import { easternDay, nextEasternMidnight } from '../src/time/eastern';
 import { TWIST_NAME } from '../src/daily/twists';
 import { drillName } from '../src/app/copy';
 import { runLabel } from '../src/app/play/result/stats';
@@ -33,7 +34,7 @@ test.describe('the daily page', () => {
     const s = asPlayer(world(), 'demo');
     await open(page, s);
     await expect(title(page)).toHaveText(`daily #${TODAY}`);
-    const def = dailyFor(utcDate(FIXTURE_NOW), FIXTURE_DAILY_EPOCH)!;
+    const def = dailyFor(easternDay(FIXTURE_NOW), FIXTURE_DAILY_EPOCH)!;
     await expect(page.getByTestId('dl-tags').locator('li')).toHaveText([drillName(def.drill), runLabel(def.drill, def.durationMs), TWIST_NAME[def.twist]]);
     await expect(page.getByTestId('dl-play')).toHaveAttribute('href', '/play/daily');
     const want = dailyRanked(s, TODAY);
@@ -93,7 +94,7 @@ test.describe('the daily page', () => {
     await expect(page.getByRole('link', { name: 'next day' })).toHaveCount(0);
     await page.getByRole('link', { name: 'previous day' }).click();
     await expect(page).toHaveURL(`/daily?day=${TODAY - 1}`);
-    const y = dailyFor(utcDate(FIXTURE_NOW - DAY_MS), FIXTURE_DAILY_EPOCH)!;
+    const y = dailyFor(easternDay(FIXTURE_NOW - DAY_MS), FIXTURE_DAILY_EPOCH)!;
     await expect(title(page)).toHaveText(`daily #${y.number}`);
     await expect(page.getByTestId('dl-tags').locator('li')).toHaveText([drillName(y.drill), runLabel(y.drill, y.durationMs), TWIST_NAME[y.twist]]);
     await expect(page.getByTestId('dl-date')).toHaveText('dec 3');
@@ -117,7 +118,7 @@ test.describe('the daily page', () => {
   });
 
   test('left open past midnight: today is read again, so yesterday is no longer called today', async ({ page }) => {
-    const end = Date.parse(`${utcDate(FIXTURE_NOW)}T00:00:00Z`) + DAY_MS;
+    const end = nextEasternMidnight(FIXTURE_NOW);
     await fakeBackend(page, world());
     await page.clock.install({ time: end - 10_000 });
     await page.goto(`/daily?day=${TODAY}`);
@@ -187,7 +188,7 @@ test.describe('the daily page', () => {
   test('a verified daily run re-reads the board in place', async ({ page }) => {
     const s = world();
     const climber = s.profiles.find((p) => p.handle === 'quiet')!.id;
-    const def = dailyFor(utcDate(FIXTURE_NOW), FIXTURE_DAILY_EPOCH)!;
+    const def = dailyFor(easternDay(FIXTURE_NOW), FIXTURE_DAILY_EPOCH)!;
     const run = summary({ id: randomUUID(), at: new Date(FIXTURE_NOW).toISOString(), drill: def.drill, durationMs: def.durationMs, score: 9000, daily: TODAY, twist: def.twist });
     await open(page, { ...s, reads: {} });
     await seedHistory(page, { runs: [run] });

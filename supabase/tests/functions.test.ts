@@ -10,7 +10,7 @@ import { FakeBackend } from '../../src/account/fake/backend';
 import { FIXTURE_NOW, fixtureState } from '../../src/account/fake/fixtures';
 import { counted, ranked, shown, FIXTURE_DAILY_EPOCH, type FakeState } from '../../src/account/fake/state';
 import { dailyRanked, dailyStreakFor } from '../../src/account/fake/daily';
-import { dailyNumber, utcDate } from '../../src/daily/def';
+import { dailyNumber } from '../../src/daily/def';
 import { MINTS_BOARD_HOUR_MAX, MINTS_DAY_MAX } from '../../src/account/fake/limits';
 import { PERIODS, periodStart } from '../../src/account/periods';
 import { easternDay } from '../../src/time/eastern';
@@ -494,7 +494,7 @@ describe('functions', () => {
     it('the fake and SQL agree on the daily', async () => {
       // Boards and streak facts only: fixture daily runs carry drawn seeds, which neither side reads here.
       const fake = fakeOf(state);
-      const today = dailyNumber(utcDate(FIXTURE_NOW), state.dailyEpoch ?? FIXTURE_DAILY_EPOCH);
+      const today = dailyNumber(easternDay(FIXTURE_NOW), state.dailyEpoch ?? FIXTURE_DAILY_EPOCH);
       const days = Array.from({ length: 11 }, (_, i) => today - 10 + i);
       const sizes: number[] = [];
       for (const day of days) {
