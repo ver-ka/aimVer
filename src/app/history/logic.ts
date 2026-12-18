@@ -183,27 +183,28 @@ export function buildModel(runs: readonly RunSummary[], playlists: readonly Play
 
   const totals = new Map<string, number | null>();
   for (const p of playlists) totals.set(p.id, totalOf(p));
-  const byHash = new Map<string, { series: Series; name: string; player: boolean; at: string; routine: boolean }>();
+  const byHash = new Map<string, { series: Series; name: string; player: boolean; at: string; routine: boolean; hash: string }>();
   for (const p of [...playlists].sort(oldestFirst)) {
     const total = totals.get(p.id);
     if (!isCurrentPlaylist(p) || typeof p.presetHash !== 'string' || total === null || total === undefined) continue;
-    let g = byHash.get(p.presetHash);
-    if (!g) byHash.set(p.presetHash, (g = { series: { ids: [], values: [] }, name: '', player: true, at: '', routine: false }));
+    const routine = routineOf(p.presetId) !== null;
+    const key = `${routine ? 'r' : 'c'}:${p.presetHash}`;
+    let g = byHash.get(key);
+    if (!g) byHash.set(key, (g = { series: { ids: [], values: [] }, name: '', player: true, at: '', routine, hash: p.presetHash }));
     g.series.ids.push(p.id);
     g.series.values.push(total);
     ({ name: g.name, player: g.player } = presetNameOf(p));
     g.at = p.at;
-    g.routine = routineOf(p.presetId) !== null;
   }
   const sorted = [...byHash.entries()].sort((a, b) => (a[1].at < b[1].at ? 1 : a[1].at > b[1].at ? -1 : 0));
   const seen = new Map<string, number>();
   const routineGroups: PlaylistGroup[] = sorted
     .filter(([, g]) => g.routine)
-    .map(([hash, g]) => ({ hash, name: g.name, player: false, series: g.series }));
-  const groups: PlaylistGroup[] = sorted.filter(([, g]) => !g.routine).map(([hash, g]) => {
+    .map(([, g]) => ({ hash: g.hash, name: g.name, player: false, series: g.series }));
+  const groups: PlaylistGroup[] = sorted.filter(([, g]) => !g.routine).map(([, g]) => {
     const k = (seen.get(g.name) ?? 0) + 1;
     seen.set(g.name, k);
-    return { hash, name: k === 1 ? g.name : `${g.name} ${k}`, player: g.player, series: g.series };
+    return { hash: g.hash, name: k === 1 ? g.name : `${g.name} ${k}`, player: g.player, series: g.series };
   });
 
   const played = new Map<string, PlayedEntry>();

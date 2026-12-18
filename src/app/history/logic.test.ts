@@ -516,6 +516,15 @@ describe('routine results', () => {
     expect(m.played.get('a')?.pb).toBe(true);
   });
 
+  it('a copy of a routine level (same hash) groups apart from the routine', () => {
+    const r = rt('r', 'routine-core-1', 'same', 1);
+    const c = playlist({ id: 'c', at: at(2), presetId: 'custom-1', presetHash: 'same', presetName: 'my core' });
+    const m = buildModel([], newest([r, c]));
+    expect(m.routineGroups.map((g) => [g.name, g.series.ids])).toEqual([['core \u00b7 level 1', ['r']]]);
+    expect(m.groups.map((g) => [g.name, g.series.ids])).toEqual([['my core', ['c']]]);
+    expect(m.played.get('c')?.pb).toBe(true);
+  });
+
   it('the routines tab label', () => {
     expect(historyTabLabel('routines')).toBe('routines');
   });
