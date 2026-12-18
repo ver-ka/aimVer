@@ -6,6 +6,7 @@ import { loadRoutineLevels, saveRoutineLevel, type PlaylistResult, type RunSumma
 import { ButtonLink } from '../components/Button';
 import { cardStyle } from '../components/DrillCard';
 import { PlayIcon } from '../components/icons';
+import { pickAt, routineResults } from '../routines/logic';
 import { routinesView, type RoutineCardView } from './routinesView';
 import { STILLS } from './stills';
 
@@ -61,7 +62,8 @@ export function RoutinesSection({ playlists, runs, now }: { playlists: readonly 
   const [picks, setPicks] = useState(() => loadRoutineLevels());
   const views = routinesView(playlists, runs, picks, now);
   const pick = (id: RoutineId, level: number): void => {
-    const at = new Date().toISOString();
+    // after every run of the routine, even one a fast clock stamped ahead, so the pick shows
+    const at = pickAt(routineResults(playlists, id), Date.now());
     saveRoutineLevel(id, level, at);
     setPicks((p) => ({ ...p, [id]: { level, at } }));
   };

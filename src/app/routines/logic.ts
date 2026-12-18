@@ -86,6 +86,19 @@ export function currentLevel(results: readonly PlaylistResult[], pick: { level: 
   return Math.min(count, Math.max(1, level));
 }
 
+/**
+ * When a level pick is stamped: now, or just past the newest of `results` (that routine's) if a fast clock stamped it
+ * ahead, so the pick is newer than every run and shows.
+ */
+export function pickAt(results: readonly PlaylistResult[], now: number): string {
+  let at = now;
+  for (const r of results) {
+    const t = Date.parse(r?.at);
+    if (Number.isFinite(t) && t + 1 > at) at = t + 1;
+  }
+  return new Date(at).toISOString();
+}
+
 export type LevelHint = { kind: 'up' | 'down'; to: number };
 
 /** A result's judged steps: not warm-ups, and of a drill with thresholds (a corrupt step or an unknown drill is not judged). */

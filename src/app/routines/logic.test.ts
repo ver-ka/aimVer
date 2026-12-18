@@ -9,6 +9,7 @@ import {
   lastResult,
   levelOf,
   levelSuggestion,
+  pickAt,
   routineResults,
   stepAccuracy,
   stepLine,
@@ -175,6 +176,23 @@ describe('currentLevel', () => {
     const pg = result('routine-pre-game', T(0), [{}]);
     expect(currentLevel([pg], { level: 3, at: '2000-01-01T00:00:00.000Z' })).toBe(1);
     expect(currentLevel([], { level: 9, at: T(0) })).toBe(3);
+  });
+});
+
+describe('pickAt', () => {
+  const now = Date.parse('2026-12-18T12:00:00.000Z');
+  it('is now when every result is older', () => {
+    expect(pickAt([result(core(2), '2026-12-18T11:00:00.000Z', [{}])], now)).toBe('2026-12-18T12:00:00.000Z');
+    expect(pickAt([], now)).toBe('2026-12-18T12:00:00.000Z');
+  });
+  it('is just past a result stamped ahead by a fast clock, so the pick shows', () => {
+    const future = result(core(1), '2026-12-18T12:05:00.000Z', [{}]);
+    const at = pickAt([future, result(core(1), '2026-12-17T12:00:00.000Z', [{}])], now);
+    expect(at).toBe('2026-12-18T12:05:00.001Z');
+    expect(currentLevel([future], { level: 3, at })).toBe(3);
+  });
+  it('skips a result whose at does not parse', () => {
+    expect(pickAt([result(core(1), 'nope', [{}])], now)).toBe('2026-12-18T12:00:00.000Z');
   });
 });
 

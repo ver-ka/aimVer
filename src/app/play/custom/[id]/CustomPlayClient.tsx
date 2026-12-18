@@ -8,7 +8,7 @@ import { bestAfterSave, formatRating, playlistRecord, ratePlaylist, runVerticalF
 import { presetHash, routineOf, stepConfig, stepTotal, type Preset } from '../../../../preset';
 import { canAdd, presetLabel, upsertPreset } from '../../../custom/logic';
 import { newId, nowIso, updatePresets, usePresets } from '../../../custom/components/usePresets';
-import { lastResult, levelSuggestion, routineResults, stepLine, type LevelHint } from '../../../routines/logic';
+import { lastResult, levelSuggestion, pickAt, routineResults, stepLine, type LevelHint } from '../../../routines/logic';
 import type { Arena } from '../../../../render/arena';
 import { degPerCount } from '../../../../sens';
 import { Run, type ClustersParams, type RunLog } from '../../../../sim';
@@ -89,10 +89,11 @@ function RoutineFoot({ routine, hint }: { routine: NonNullable<ReturnType<typeof
   const presets = usePresets();
   const room = presets !== null && canAdd(presets);
   const { routine: r, level } = routine;
-  const goTo = (to: number) => {
+  const goTo = async (to: number) => {
     const target = r.levels[to - 1];
     if (!target) return;
-    saveRoutineLevel(r.id, to, new Date().toISOString());
+    // after every run of the routine (this one included), even one a fast clock stamped ahead, so the pick shows
+    saveRoutineLevel(r.id, to, pickAt(routineResults(await listPlaylists(), r.id), Date.now()));
     router.push(`/play/custom/${target.id}`);
   };
   const copy = () => {
@@ -103,7 +104,7 @@ function RoutineFoot({ routine, hint }: { routine: NonNullable<ReturnType<typeof
   return (
     <>
       {hint && (
-        <Button data-testid="level-hint" onClick={() => goTo(hint.to)}>
+        <Button data-testid="level-hint" onClick={() => void goTo(hint.to)}>
           {levelHintText(hint)}
         </Button>
       )}
