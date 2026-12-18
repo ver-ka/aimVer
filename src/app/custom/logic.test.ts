@@ -1,6 +1,7 @@
 import { describe, expect, it } from 'vitest';
 import {
   BUILTIN_PRESETS,
+  RETIRED_PRESETS,
   MAX_PRESETS,
   MAX_STEPS,
   NAME_MAX,
@@ -57,10 +58,10 @@ describe('presetLabel', () => {
 });
 
 describe('listedPresets', () => {
-  it('lists the built-ins, then the player\'s own, so a new player has the built-ins to count', () => {
-    expect(listedPresets([])).toEqual(BUILTIN_PRESETS);
+  it('lists only the player\'s own presets', () => {
+    expect(listedPresets([])).toEqual([]);
     const mine = [newPreset('a', T0), newPreset('b', T1)];
-    expect(listedPresets(mine).map((p) => p.id)).toEqual([...BUILTIN_PRESETS.map((p) => p.id), 'a', 'b']);
+    expect(listedPresets(mine)).toEqual(mine);
   });
 });
 
@@ -73,7 +74,7 @@ describe('newPreset', () => {
 
 describe('duplicatePreset', () => {
   it('copies a built-in as an editable preset with the same steps', () => {
-    const src = BUILTIN_PRESETS[2];
+    const src = RETIRED_PRESETS[2];
     const before = snapshot(src);
     const d = duplicatePreset(src, 'b', T1);
     expect(snapshot(src)).toBe(before);

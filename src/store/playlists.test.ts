@@ -1,14 +1,14 @@
 import 'fake-indexeddb/auto';
 import { IDBFactory } from 'fake-indexeddb';
 import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest';
-import { BUILTIN_PRESETS, playlistTotal, presetHash, stepRating } from '../preset';
+import { RETIRED_PRESETS, playlistTotal, presetHash, stepRating } from '../preset';
 import { DEFAULT_PARAMS, NO_MODIFIERS, RULES_VERSION, type RunLog } from '../sim';
 import { setStatus } from '../sync/db';
 import { OPEN_ATTEMPTS } from './db';
 import { OPEN_TIMEOUT_MS, bestScore, getLog, listRuns, putSummaries, type RunSummary } from './history';
 import { bestPlaylistTotal, bestPlaylistTotals, isCurrentPlaylist, listPlaylists, putPlaylists, savePlaylist, type PlaylistResult } from './playlists';
 
-const preset = BUILTIN_PRESETS[1]; // precision 45 s, flicks 45 s
+const preset = RETIRED_PRESETS[1]; // precision 45 s, flicks 45 s
 const hash = presetHash(preset);
 
 function log(n: number): RunLog {

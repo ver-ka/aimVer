@@ -2,6 +2,7 @@
 
 import { useCallback, useEffect, useMemo, useState } from 'react';
 import { runLengthMs } from '../game/setup';
+import { routineOf } from '../preset';
 import { DRILL_IDS, type DrillId } from '../sim';
 import { bestOf, dailyBestOf, listFinderSessions, listPlaylists, listRuns, type FinderSession, type RunSummary, type Settings } from '../store';
 import { onLocal } from '../sync/hooks';
@@ -95,7 +96,7 @@ export default function Home() {
       .then((runs) => alive && setHistory({ runs, at: Date.now() }))
       .catch(() => undefined); // the cards and the strip keep their dashes
     listPlaylists()
-      .then((list) => alive && setPlaylists(list.length))
+      .then((list) => alive && setPlaylists(list.filter((p) => routineOf(p.presetId) === null).length))
       .catch(() => undefined);
     listFinderSessions()
       .then((list) => alive && setFinder(list))

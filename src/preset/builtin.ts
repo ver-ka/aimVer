@@ -1,4 +1,5 @@
 import { repairStep } from './repair';
+import { ROUTINE_PRESETS } from './routines';
 import type { Preset } from './types';
 
 const DATE = '2026-12-01T00:00:00.000Z';
@@ -12,7 +13,8 @@ function deepFreeze<T extends object>(o: T): T {
   return Object.freeze(o);
 }
 
-export const BUILTIN_PRESETS: readonly Preset[] = deepFreeze([
+/** The three built-ins from before routines: no longer listed, but they keep their ids and names for history and bests. */
+const RETIRED: Preset[] = [
   builtin('builtin-warmup', 'warm-up', [
     { drill: 'gridshot', durationMs: 30000 },
     { drill: 'flicks', durationMs: 30000 },
@@ -26,4 +28,8 @@ export const BUILTIN_PRESETS: readonly Preset[] = deepFreeze([
     { drill: 'gridshot', durationMs: 30000, modifiers: { lifetimeMs: 900 } },
     { drill: 'flicks', durationMs: 30000, modifiers: { shrinkTo: 0.4 } },
   ]),
-]);
+];
+
+export const RETIRED_PRESETS: readonly Preset[] = deepFreeze(RETIRED);
+
+export const BUILTIN_PRESETS: readonly Preset[] = deepFreeze([...ROUTINE_PRESETS, ...RETIRED_PRESETS]);

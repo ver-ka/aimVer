@@ -1,5 +1,5 @@
 import { describe, expect, it } from 'vitest';
-import { BUILTIN_PRESETS } from './builtin';
+import { RETIRED_PRESETS } from './builtin';
 import { stepConfig, stepSeed } from './playlist';
 
 describe('stepSeed', () => {
@@ -33,7 +33,7 @@ describe('stepSeed distinctness', () => {
 });
 
 describe('stepConfig', () => {
-  const p = BUILTIN_PRESETS[2];
+  const p = RETIRED_PRESETS[2];
   it('builds the run config', () => {
     const c = stepConfig(p, 1, 42, 0.05);
     expect(c).toEqual({ drill: 'flicks', seed: stepSeed(42, 1), durationMs: 30000, degPerCount: 0.05, params: p.steps[1].params, modifiers: p.steps[1].modifiers });
