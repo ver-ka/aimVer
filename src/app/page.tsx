@@ -4,7 +4,7 @@ import { useCallback, useEffect, useMemo, useState } from 'react';
 import { runLengthMs } from '../game/setup';
 import { routineOf } from '../preset';
 import { DRILL_IDS, type DrillId } from '../sim';
-import { bestOf, dailyBestOf, listFinderSessions, listPlaylists, listRuns, type FinderSession, type RunSummary, type Settings } from '../store';
+import { bestOf, dailyBestOf, listFinderSessions, listPlaylists, listRuns, type FinderSession, type PlaylistResult, type RunSummary, type Settings } from '../store';
 import { onLocal } from '../sync/hooks';
 import { DrillCard } from './components/DrillCard';
 import { ranksAt, useBestRows } from './components/useRanks';
@@ -19,6 +19,7 @@ import { finderCardView } from './home/finder';
 import { FunboxCard } from './home/FunboxCard';
 import { FinderCard } from './home/FinderCard';
 import { RoomsCard } from './home/RoomsCard';
+import { RoutinesSection } from './home/RoutinesSection';
 import { SKILLS } from './home/skills';
 import { STILLS } from './home/stills';
 import { useShowDelay } from './home/useShowDelay';
@@ -43,7 +44,8 @@ export default function Home() {
   /** Bumped when the sync engine has pulled rows in or a run is saved, so the history is read again. */
   const [reads, setReads] = useState(0);
   /** The tools cards' reads: playlists played and the finder's sessions; null until read. */
-  const [playlists, setPlaylists] = useState<number | null>(null);
+  const [playlistList, setPlaylistList] = useState<{ list: PlaylistResult[]; at: number } | null>(null);
+  const playlists = useMemo(() => (playlistList ? playlistList.list.filter((p) => routineOf(p.presetId) === null).length : null), [playlistList]);
   const [finder, setFinder] = useState<FinderSession[] | null>(null);
   const presets = usePresets();
 
@@ -96,7 +98,7 @@ export default function Home() {
       .then((runs) => alive && setHistory({ runs, at: Date.now() }))
       .catch(() => undefined); // the cards and the strip keep their dashes
     listPlaylists()
-      .then((list) => alive && setPlaylists(list.filter((p) => routineOf(p.presetId) === null).length))
+      .then((list) => alive && setPlaylistList({ list, at: Date.now() }))
       .catch(() => undefined);
     listFinderSessions()
       .then((list) => alive && setFinder(list))
@@ -134,6 +136,7 @@ export default function Home() {
           <DailyCard view={dailyView} previewing={preview.shown === 'daily'} onPreview={(on) => preview.show(on ? 'daily' : null)} />
         </section>
       )}
+      {history !== null && playlistList !== null && <RoutinesSection playlists={playlistList.list} runs={history.runs} now={playlistList.at} />}
       {SKILLS.map((skill, i) => (
         <section key={skill.label} className="home-sec">
           <div className="home-line">
