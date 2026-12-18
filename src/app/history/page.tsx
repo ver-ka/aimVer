@@ -31,7 +31,7 @@ import { drillName } from '../copy';
 // and the recent runs, each opening its result view again. One read of each store on mount; a run's
 // log only when its row opens. Styles: `.hs-*` in ui.css.
 
-const TABS: readonly Tab[] = [...DRILL_IDS, 'playlists'];
+const TABS: readonly Tab[] = [...DRILL_IDS, 'playlists', 'routines'];
 
 const GRAPH_LABEL: Record<DrillId, string> = { gridshot: 'score', flicks: 'bits/s', precision: 'score', tracking: 'on target %', clusters: 'score', switchtrack: 'kills', switchflick: 'score' };
 
@@ -105,8 +105,10 @@ export default function HistoryPage() {
   let values: readonly number[] = [];
   let label = 'total';
   let fmt: (v: number) => { figure: string; unit: string } = (v) => ({ figure: formatRating(v), unit: '' });
-  if (s.tab === 'playlists') {
-    values = m.groups.find((g) => g.hash === s.hash)?.series.values ?? [];
+  const presetTab = s.tab === 'playlists' || s.tab === 'routines';
+  const tabGroups = s.tab === 'routines' ? m.routineGroups : m.groups;
+  if (s.tab === 'playlists' || s.tab === 'routines') {
+    values = tabGroups.find((g) => g.hash === s.hash)?.series.values ?? [];
   } else {
     const drill = s.tab;
     values = m.byKey.get(keyOf(drill, s.ms))?.values ?? [];
@@ -123,7 +125,7 @@ export default function HistoryPage() {
     <main className="page hs" data-testid="history">
       <header className="hs-head">
         <div className="tabs hs-tabs" role="tablist">
-          {TABS.map((t) => (
+          {TABS.filter((t) => t !== 'routines' || m.routineGroups.length > 0).map((t) => (
             <button
               key={t}
               type="button"
@@ -131,7 +133,10 @@ export default function HistoryPage() {
               aria-selected={s.tab === t}
               className={s.tab === t ? 'on' : undefined}
               onClick={() => {
-                if (t === 'playlists' || lengthOptions(m, t).includes(s.ms)) select({ tab: t });
+                if (t === 'playlists' || t === 'routines') {
+                  const gs = t === 'routines' ? m.routineGroups : m.groups;
+                  select({ tab: t, hash: gs.some((g) => g.hash === s.hash) ? s.hash : (gs[0]?.hash ?? null) });
+                } else if (lengthOptions(m, t).includes(s.ms)) select({ tab: t });
                 else select({ tab: t, ms: runLengthMs(t, getSettings().durationMs) });
               }}
             >
@@ -149,20 +154,20 @@ export default function HistoryPage() {
         </div>
       </header>
 
-      <div className="seg hs-bar" role="group" aria-label={s.tab === 'playlists' ? 'preset' : 'length'} data-testid="hist-options">
-        {s.tab === 'playlists'
-          ? m.groups.map((g) => (
+      <div className="seg hs-bar" role="group" aria-label={presetTab ? 'preset' : 'length'} data-testid="hist-options">
+        {presetTab
+          ? tabGroups.map((g) => (
               <button key={g.hash} type="button" className={g.hash === s.hash ? 'on' : undefined} aria-pressed={g.hash === s.hash} onClick={() => select({ hash: g.hash })}>
                 <span {...(g.player ? { 'data-player': '' } : {})}>{g.name}</span>
               </button>
             ))
-          : lengthOptions(m, s.tab).map((ms) => (
+          : lengthOptions(m, s.tab as DrillId).map((ms) => (
               <button key={ms} type="button" className={ms === s.ms ? 'on' : undefined} aria-pressed={ms === s.ms} onClick={() => select({ ms })}>
                 {lengthOptionLabel(s.tab as DrillId, ms)}
               </button>
             ))}
-        {s.tab === 'playlists' &&
-          m.groups.length === 0 &&
+        {presetTab &&
+          tabGroups.length === 0 &&
           (model ? (
             <span className="hs-nopreset state-empty" data-testid="hist-nopreset">
               no presets
@@ -178,7 +183,7 @@ export default function HistoryPage() {
           <Big label="average of 10" figure={avgText?.figure ?? DASH} unit={avgText?.unit} testId="hist-avg" />
           <Big label="runs" figure={String(values.length)} testId="hist-count" />
         </div>
-        <ProgressGraph values={values} label={label} minSpan={s.tab === 'playlists' || s.tab === 'tracking' ? 10 : 0} />
+        <ProgressGraph values={values} label={label} minSpan={presetTab || s.tab === 'tracking' ? 10 : 0} />
       </div>
 
       <table className="hs-bests" data-testid="hist-bests">

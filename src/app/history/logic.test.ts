@@ -1,6 +1,7 @@
 import { describe, expect, it } from 'vitest';
 import { DEFAULT_PARAMS, NO_MODIFIERS, RULES_VERSION, type DrillId } from '../../sim';
 import type { PlaylistResult, RunSummary } from '../../store';
+import type { Step } from '../../preset';
 import { TWIST_IDS, type TwistId } from '../../daily/twists';
 import { labelCaseOk } from '../copy';
 import {
@@ -476,5 +477,46 @@ describe('historyTabLabel', () => {
   it('a drill by its name, the presets tab as custom', () => {
     expect(historyTabLabel('gridshot')).toBe('gridshot');
     expect(historyTabLabel('playlists')).toBe('custom');
+  });
+});
+
+describe('routine results', () => {
+  const rt = (id: string, presetId: string, presetHash: string, m: number) =>
+    playlist({ id, at: at(m), presetId, presetHash, presetName: 'stale name' });
+
+  it('routine results land in routineGroups under the preset name, not in groups', () => {
+    const m = buildModel([], newest([rt('r1', 'routine-core-2', 'hc2', 1), playlist({ id: 'c1', at: at(2), presetHash: 'hx' })]));
+    expect(m.routineGroups.map((g) => [g.hash, g.name, g.player])).toEqual([['hc2', 'core \u00b7 level 2', false]]);
+    expect(m.groups.map((g) => g.hash)).toEqual(['hx']);
+  });
+
+  it('a retired built-in stays in groups under its name', () => {
+    const m = buildModel([], [playlist({ id: 'w1', at: at(1), presetId: 'builtin-warmup', presetHash: 'hw' })]);
+    expect(m.routineGroups).toEqual([]);
+    expect(m.groups.map((g) => g.name)).toEqual(['warm-up']);
+  });
+
+  it('two levels of core make two groups, newest first, with no numbering suffix', () => {
+    const m = buildModel([], newest([rt('a', 'routine-core-1', 'h1', 1), rt('b', 'routine-core-2', 'h2', 2), rt('c', 'routine-core-1', 'h1', 3)]));
+    expect(m.routineGroups.map((g) => g.name)).toEqual(['core \u00b7 level 1', 'core \u00b7 level 2']);
+    expect(m.routineGroups[0].series.ids).toEqual(['a', 'c']);
+  });
+
+  it('a total ignores the warm-up step score', () => {
+    const base = playlist({ id: 'p', at: at(1) });
+    const pstep = (drill: DrillId) => ({ drill, durationMs: 30000, params: { ...DEFAULT_PARAMS }, modifiers: { ...NO_MODIFIERS } }) as unknown as Step;
+    const preset = { ...base.preset, steps: [{ ...pstep('gridshot'), warmup: true as const }, pstep('tracking')] };
+    const warm = { ...base, preset, steps: [{ ...base.steps[0], score: 99999 }, base.steps[1]] };
+    const without = { ...base, preset: { ...base.preset, steps: [pstep('tracking')] }, steps: [base.steps[1]] };
+    expect(totalOf(warm)).toBe(totalOf(without));
+  });
+
+  it('bests at the time of play cover routine groups', () => {
+    const m = buildModel([], newest([rt('a', 'routine-core-1', 'h1', 1), rt('b', 'routine-core-1', 'h1', 2)]));
+    expect(m.played.get('a')?.pb).toBe(true);
+  });
+
+  it('the routines tab label', () => {
+    expect(historyTabLabel('routines')).toBe('routines');
   });
 });

@@ -9,6 +9,7 @@ import { playedLabel } from '../u/logic';
 import { drillName } from '../copy';
 import { BUILTIN_PRESETS } from '../../preset/builtin';
 import { presetLabel } from '../custom/logic';
+import { routineOf } from '../../preset/routines';
 
 // The history page's numbers, from the stored summaries alone: series for the progress graph, bests,
 // totals and the recent rows. Pure; no DOM, no store access.
@@ -22,10 +23,10 @@ export const MAX_GRAPH_POINTS = 200;
 /** Recent rows shown at first, and added by `more`. */
 export const PAGE_ROWS = 20;
 
-export type Tab = DrillId | 'playlists';
+export type Tab = DrillId | 'playlists' | 'routines';
 
-/** A tab as shown: a drill's name, or `custom` for the presets' tab (its id stays `playlists`). */
-export const historyTabLabel = (t: Tab): string => (t === 'playlists' ? 'custom' : drillName(t));
+/** A tab as shown: a drill's name, `custom` for the presets' tab (its id stays `playlists`), or `routines`. */
+export const historyTabLabel = (t: Tab): string => (t === 'playlists' ? 'custom' : t === 'routines' ? 'routines' : drillName(t));
 
 /** Oldest first: by time, then id (the reverse of the store's newest-first order). */
 function oldestFirst<T extends { at: string; id: string }>(a: T, b: T): number {
@@ -137,8 +138,10 @@ export interface HistoryModel {
   playedMs: number;
   /** Current-rules plain runs (isPlainRun) per drill and length (keyOf), oldest first. */
   byKey: Map<string, Series>;
-  /** Current-rules playlist totals per preset hash, newest played first. */
+  /** Current-rules totals per preset hash of the player's own presets and the retired built-ins, newest played first. */
   groups: PlaylistGroup[];
+  /** The same for routines: a group per routine level, named by the preset (`core \u00b7 level 2`), newest played first. */
+  routineGroups: PlaylistGroup[];
   /** Best at the time of play, per run or playlist id. */
   played: Map<string, PlayedEntry>;
   /** Current-rules funbox runs (isFunboxRun) per drill, length and twist (bestKey with the twist), oldest first: apart from the plain series. */
@@ -180,27 +183,31 @@ export function buildModel(runs: readonly RunSummary[], playlists: readonly Play
 
   const totals = new Map<string, number | null>();
   for (const p of playlists) totals.set(p.id, totalOf(p));
-  const byHash = new Map<string, { series: Series; name: string; player: boolean; at: string }>();
+  const byHash = new Map<string, { series: Series; name: string; player: boolean; at: string; routine: boolean }>();
   for (const p of [...playlists].sort(oldestFirst)) {
     const total = totals.get(p.id);
     if (!isCurrentPlaylist(p) || typeof p.presetHash !== 'string' || total === null || total === undefined) continue;
     let g = byHash.get(p.presetHash);
-    if (!g) byHash.set(p.presetHash, (g = { series: { ids: [], values: [] }, name: '', player: true, at: '' }));
+    if (!g) byHash.set(p.presetHash, (g = { series: { ids: [], values: [] }, name: '', player: true, at: '', routine: false }));
     g.series.ids.push(p.id);
     g.series.values.push(total);
     ({ name: g.name, player: g.player } = presetNameOf(p));
     g.at = p.at;
+    g.routine = routineOf(p.presetId) !== null;
   }
   const sorted = [...byHash.entries()].sort((a, b) => (a[1].at < b[1].at ? 1 : a[1].at > b[1].at ? -1 : 0));
   const seen = new Map<string, number>();
-  const groups: PlaylistGroup[] = sorted.map(([hash, g]) => {
+  const routineGroups: PlaylistGroup[] = sorted
+    .filter(([, g]) => g.routine)
+    .map(([hash, g]) => ({ hash, name: g.name, player: false, series: g.series }));
+  const groups: PlaylistGroup[] = sorted.filter(([, g]) => !g.routine).map(([hash, g]) => {
     const k = (seen.get(g.name) ?? 0) + 1;
     seen.set(g.name, k);
     return { hash, name: k === 1 ? g.name : `${g.name} ${k}`, player: g.player, series: g.series };
   });
 
   const played = new Map<string, PlayedEntry>();
-  for (const s of [...byKey.values(), ...groups.map((g) => g.series)]) {
+  for (const s of [...byKey.values(), ...groups.map((g) => g.series), ...routineGroups.map((g) => g.series)]) {
     const { previous, pb } = bestsAtTime(s.values);
     s.ids.forEach((id, i) => played.set(id, { previous: previous[i], pb: pb[i] }));
   }
@@ -230,7 +237,7 @@ export function buildModel(runs: readonly RunSummary[], playlists: readonly Play
   }
 
   const latest = plain.find((r) => isCurrentRun(r)) ?? null;
-  return { runCount: runs.length, playedMs, byKey, groups, played, funbox, funboxPlayed, recent, latest };
+  return { runCount: runs.length, playedMs, byKey, groups, routineGroups, played, funbox, funboxPlayed, recent, latest };
 }
 
 /**

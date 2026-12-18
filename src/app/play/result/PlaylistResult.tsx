@@ -29,6 +29,9 @@ export interface StepRow {
   last: { score: number; scoreText: string; accuracy: number } | null;
 }
 
+/** The `last` column shows only when some row has a last time to compare with; warm-up rows are labelled without it. */
+export const showLastColumn = (rows: readonly { last: unknown }[]): boolean => rows.some((r) => r.last !== null);
+
 const SPARK_W = 80;
 const SPARK_H = 20;
 
@@ -96,8 +99,7 @@ export function PlaylistResult(props: {
   const buttons = useRef<(HTMLButtonElement | null)[]>([]);
   const diff = bestDiff(props.previous, props.total);
   const row = rows[Math.min(selected, rows.length - 1)];
-  // The `last` column shows once any row has a last time or is a warm-up (which it labels).
-  const lastColumn = rows.some((r) => r.last !== null || r.warmup);
+  const lastColumn = showLastColumn(rows);
 
   // Up and down select the previous or next step from anywhere on the page (Tab restarts, so the
   // rows cannot be tabbed to). Focus follows only if it was on a row.
@@ -165,7 +167,7 @@ export function PlaylistResult(props: {
               <span className="pr-score">{r.scoreText}</span>
               {lastColumn && <LastCell row={r} />}
               <span className="pr-rating" data-testid="result-rating">
-                {r.warmup ? '' : formatRating(r.rating)}
+                {r.warmup ? (lastColumn ? '' : 'warm-up') : formatRating(r.rating)}
               </span>
             </button>
           ))}

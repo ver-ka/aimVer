@@ -156,7 +156,7 @@ function PlaylistOpen({ result, total, model, cache }: { result: PlaylistRecord;
     warmup: rated[i]?.warmup === true,
     last: null,
   }));
-  const best = bestOf(model.groups.find((g) => g.hash === result.presetHash)?.series.values);
+  const best = bestOf([...model.groups, ...model.routineGroups].find((g) => g.hash === result.presetHash)?.series.values);
   const played = model.played.get(result.id);
   const newBest = (played?.pb ?? false) && best === total;
   return <PlaylistResult rows={rows} total={total ?? 0} best={best} previous={played?.previous ?? null} newBest={newBest} arrowKeys={false} />;
