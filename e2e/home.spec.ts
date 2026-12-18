@@ -7,7 +7,7 @@ import { PROVIDER_USERS, counted, ranked, type FakeRun } from '../src/account/fa
 import { boardHref } from '../src/app/leaderboards/logic';
 import { boardName } from '../src/app/leaderboards/logic';
 import { fmtCm, inGameSens, roundCm, sessionRecord, type FinderEstimate } from '../src/finder';
-import { BUILTIN_PRESETS } from '../src/preset';
+import { RETIRED_PRESETS, ROUTINES } from '../src/preset';
 import { CLUSTERS_CAP_MS, DRILL_IDS, clustersScore, resolveParams, type RunConfig } from '../src/sim';
 import { SKILLS } from '../src/app/home/skills';
 import { DEFAULT_SETTINGS, PRESETS_KEY, SETTINGS_KEY, type FinderSession, type RunSummary } from '../src/store';
@@ -260,6 +260,8 @@ test('a run saved and home again: the strip counts it', async ({ page }) => {
 // The cards: the drills, then the tools (the finder, custom and convert). The drills, finder and custom wear a still; convert has none.
 
 const CARDS = '[data-testid="drill-card"], [data-testid="finder-card"], [data-testid="custom-card"]';
+/** The tools section's cards: the routines section lays its cards out in the same grid (`.tools`, `.tool`), so they are left out. */
+const TOOL_CARDS = '.tools > .tool:not(.routine)';
 const finderCard = (page: Page) => page.getByTestId('finder-card');
 const customCard = (page: Page) => page.getByTestId('custom-card');
 
@@ -314,7 +316,7 @@ test('the convert card shows cm/360 and the in-game sens and opens /convert', as
 
 test('the funbox card sits after custom and opens /funbox', async ({ page }) => {
   await page.goto('/');
-  const tools = page.locator('.tools > .tool');
+  const tools = page.locator(TOOL_CARDS);
   await expect(tools).toHaveCount(5);
   const ids = await tools.evaluateAll((els) => els.map((e) => e.getAttribute('data-testid')));
   expect(ids).toEqual(['finder-card', 'custom-card', 'funbox-card', 'rooms-card', 'convert-card']);
@@ -339,7 +341,7 @@ test('the funbox card sits after custom and opens /funbox', async ({ page }) => 
 
 test('the rooms card sits after funbox and opens /rooms', async ({ page }) => {
   await page.goto('/');
-  const ids = await page.locator('.tools > .tool').evaluateAll((els) => els.map((e) => e.getAttribute('data-testid')));
+  const ids = await page.locator(TOOL_CARDS).evaluateAll((els) => els.map((e) => e.getAttribute('data-testid')));
   expect(ids.indexOf('rooms-card')).toBe(ids.indexOf('funbox-card') + 1);
   const card = page.getByTestId('rooms-card');
   await expect(card.getByRole('heading', { level: 3 })).toHaveText('rooms');
@@ -360,9 +362,10 @@ test('home: the skills then tools; each drill, finder and custom card with its s
   // The convert card has no still: nothing set, and nothing drawn behind it.
   await expect(page.getByTestId('convert-card')).toBeVisible();
   expect(await page.getByTestId('convert-card').evaluate((e) => [getComputedStyle(e).getPropertyValue('--still').trim(), getComputedStyle(e, '::before').backgroundImage])).toEqual(['', 'none']);
-  await expect(page.getByRole('heading', { level: 2 })).toHaveText([...SKILLS.map((k) => k.label), 'tools']);
-  // The length bar sits on the drills line.
-  await expect(page.locator('.home-line').first().getByRole('group', { name: 'duration' })).toBeVisible();
+  await expect(page.getByRole('heading', { level: 2 })).toHaveText(['routines', ...SKILLS.map((k) => k.label), 'tools']);
+  // The length bar sits on the drills line: the first skill's (the routines line above it has none).
+  await expect(page.locator('.home-line').filter({ hasText: SKILLS[0].label }).getByRole('group', { name: 'duration' })).toBeVisible();
+  await expect(page.getByTestId('routines').getByRole('group', { name: 'duration' })).toHaveCount(0);
   // Each card's still, its own: a statically imported WebP drawn on the card's ::before layer.
   const names = [...HOME_ORDER, 'finder', 'custom'];
   const stills = await page.locator(CARDS).evaluateAll((els) => els.map((e) => ({ v: getComputedStyle(e).getPropertyValue('--still').trim(), bg: getComputedStyle(e, '::before').backgroundImage })));
@@ -378,8 +381,8 @@ test('home: the skills then tools; each drill, finder and custom card with its s
   await expect(page.getByTestId('finder-card-state')).toHaveCount(0);
   await expect(page.getByTestId('finder-card-ingame')).toHaveCount(0);
   await expect(page.getByTestId('finder-card-sessions')).toHaveText('0');
-  // The built-ins are presets /custom lists: counted from the first visit.
-  await expect(page.getByTestId('custom-card-presets')).toHaveText(String(BUILTIN_PRESETS.length));
+  // /custom lists only the player's own presets (routines have their own section): none yet.
+  await expect(page.getByTestId('custom-card-presets')).toHaveText('0');
   await expect(page.getByTestId('custom-card-playlists')).toHaveText('0');
   await noSentences(page, 'finder-card');
   await noSentences(page, 'custom-card');
@@ -406,21 +409,23 @@ test('the finder card shows the estimate and opens /finder', async ({ page }) =>
   await expect(page.getByTestId('finder-estimate')).toHaveText(`${value} cm/360`);
 });
 
-test('the custom card counts the presets /custom lists and the playlists, and opens /custom', async ({ page }) => {
+test('the custom card counts the presets /custom lists and the playlists not played as a routine, and opens /custom', async ({ page }) => {
   const mine = [newPreset('a0000000-0000-4000-8000-000000000001', '2026-12-01T10:00:00.000Z'), newPreset('a0000000-0000-4000-8000-000000000002', '2026-12-01T10:00:00.000Z')];
   await page.addInitScript(([key, v]) => localStorage.setItem(key, v), [PRESETS_KEY, JSON.stringify(mine)] as const);
   await page.goto('/');
-  await expect(page.getByTestId('custom-card-presets')).toHaveText(String(BUILTIN_PRESETS.length + mine.length));
+  await expect(page.getByTestId('custom-card-presets')).toHaveText(String(mine.length));
   await expect(page.getByTestId('custom-card-playlists')).toHaveText('0');
-  const pl = playlistWithLogs('pl-1', '2026-12-02T10:00:00.000Z', BUILTIN_PRESETS[0]);
-  await seedHistory(page, { runs: pl.runs, logs: pl.logs, playlists: [pl.result] });
+  // a retired built-in's playlist counts; a routine's does not (it is the routines section's)
+  const pl = playlistWithLogs('pl-1', '2026-12-02T10:00:00.000Z', RETIRED_PRESETS[0]);
+  const routine = playlistWithLogs('pl-2', '2026-12-02T11:00:00.000Z', ROUTINES.find((r) => r.id === 'pre-game')!.levels[0]);
+  await seedHistory(page, { runs: [...pl.runs, ...routine.runs], logs: [...pl.logs, ...routine.logs], playlists: [pl.result, routine.result] });
   await page.reload();
   await expect(page.getByTestId('custom-card-playlists')).toHaveText('1');
   await noSentences(page, 'custom-card');
   await customCard(page).getByRole('link', { name: 'open' }).click();
   await expect(page).toHaveURL(/\/custom$/);
   // The card's count is the list's length.
-  await expect(page.getByTestId('preset-row')).toHaveCount(BUILTIN_PRESETS.length + mine.length);
+  await expect(page.getByTestId('preset-row')).toHaveCount(mine.length);
 });
 
 test('at 1440 and 390 no still puts a target under its card\'s text, nor an outline along a card\'s edge', async ({ page }) => {
@@ -630,7 +635,7 @@ test.describe('screens, previewing', () => {
 
 test('home groups drills under clicking, tracking, switching', async ({ page }) => {
   await page.goto('/');
-  await expect(page.getByRole('heading', { level: 2 })).toHaveText(['clicking', 'tracking', 'switching', 'tools']);
+  await expect(page.getByRole('heading', { level: 2 })).toHaveText(['routines', 'clicking', 'tracking', 'switching', 'tools']);
   const under = async (label: string) => {
     const sec = page.locator('.home-sec').filter({ has: page.getByRole('heading', { level: 2, name: label, exact: true }) });
     return sec.locator('.modes [data-testid="drill-card"]').evaluateAll((els) => els.map((e) => e.getAttribute('data-drill')));
@@ -642,7 +647,7 @@ test('home groups drills under clicking, tracking, switching', async ({ page }) 
 
 test('home: sectioned by skill, then tools; each drill card is named for its drill and plays by a button link with the play icon', async ({ page }) => {
   await page.goto('/');
-  await expect(page.getByRole('heading', { level: 2 })).toHaveText([...SKILLS.map((k) => k.label), 'tools']);
+  await expect(page.getByRole('heading', { level: 2 })).toHaveText(['routines', ...SKILLS.map((k) => k.label), 'tools']);
   // one grid of cards under each skill's label
   for (const k of SKILLS) {
     const sec = page.locator('.home-sec').filter({ has: page.getByRole('heading', { level: 2, name: k.label, exact: true }) });
@@ -752,19 +757,19 @@ test("the tool cards: one row of five at 1440, each the theme's second colour on
   await page.setViewportSize({ width: 1440, height: 900 });
   await page.addInitScript(([key, v]) => localStorage.setItem(key, v), [SETTINGS_KEY, JSON.stringify({ ...DEFAULT_SETTINGS, gameId: 'valorant', cm360: 34 })] as const);
   await page.goto('/');
-  const tools = page.locator('.tools > .tool');
+  const tools = page.locator(TOOL_CARDS);
   await expect(tools).toHaveCount(5);
   expect(await tools.evaluateAll((els) => els.map((e) => e.getAttribute('data-testid')))).toEqual(TOOLS.map(([id]) => id));
-  const boxes = await boxesOf(page, '.tools > .tool');
+  const boxes = await boxesOf(page, TOOL_CARDS);
   expect(new Set(boxes.map((b) => b.y)).size, 'one row').toBe(1);
   expect(Math.max(...boxes.map((b) => b.w)) - Math.min(...boxes.map((b) => b.w)), 'one width').toBeLessThan(0.5);
   expect(Math.max(...boxes.map((b) => b.h)) - Math.min(...boxes.map((b) => b.h)), 'one height').toBeLessThan(0.5);
-  const opens = await boxesOf(page, '.tools > .tool .go');
+  const opens = await boxesOf(page, `${TOOL_CARDS} .go`);
   expect(Math.max(...opens.map((b) => b.bottom)) - Math.min(...opens.map((b) => b.bottom)), 'open links level').toBeLessThanOrEqual(1);
   // today's figures, each with its label under it
   await expect(page.getByTestId('finder-card-value')).toHaveText('-');
   await expect(page.getByTestId('finder-card-sessions')).toHaveText('0');
-  await expect(page.getByTestId('custom-card-presets')).toHaveText(String(BUILTIN_PRESETS.length));
+  await expect(page.getByTestId('custom-card-presets')).toHaveText('0');
   await expect(page.getByTestId('custom-card-playlists')).toHaveText('0');
   await expect(page.getByTestId('funbox-card-twists')).toHaveText('7');
   await expect(page.getByTestId('rooms-card-players')).toHaveText('2–8');
@@ -919,9 +924,9 @@ async function rest(page: Page, drill: string, ms = 400): Promise<void> {
   await page.waitForTimeout(ms);
 }
 
-/** The pointer off every card: on the page's heading line, beside the first skill's label. */
-async function away(page: Page): Promise<void> {
-  const line = page.locator('.home-line').filter({ hasText: SKILLS[0].label });
+/** The pointer off every card: on a section's heading line (the first skill's by default), scrolled into view, beside its label. */
+async function away(page: Page, label: string = SKILLS[0].label): Promise<void> {
+  const line = page.locator('.home-line').filter({ hasText: label });
   await line.scrollIntoViewIfNeeded();
   const b = (await line.boundingBox())!;
   await page.mouse.move(b.x + b.width / 2, b.y + b.height / 2);
@@ -1222,7 +1227,8 @@ for (const t of THEMES) {
     const low: string[] = [];
     for (const width of [1440, 800, 390]) {
       await page.setViewportSize({ width, height: 900 });
-      await away(page);
+      // the daily's own line: the routines section now sits between the daily and the first skill, which can scroll the card out of view
+      await away(page, 'daily');
       await expect(page.getByTestId('clip')).toHaveCount(0);
       for (const [drill, image] of stills) {
         await daily.evaluate((c, [d, img]) => {
@@ -1299,7 +1305,8 @@ test.describe('the daily card', () => {
     await useFake(page, s);
     await open(page);
     // between the week strip and the drills, in its own section
-    await expect(page.getByRole('heading', { level: 2 })).toHaveText(['daily', ...SKILLS.map((k) => k.label), 'tools']);
+    // signed in: the week strip, then the daily and the routines over the skills
+    await expect(page.getByRole('heading', { level: 2 })).toHaveText(['this week', 'daily', 'routines', ...SKILLS.map((k) => k.label), 'tools']);
     await expect(page.getByTestId('daily-card-title')).toHaveText(`daily #${BOARD_TODAY}`);
     await expect(card(page).locator('.dc-tags li')).toHaveText([drillName(today.drill), runLabel(today.drill, today.durationMs), TWIST_NAME[today.twist]]);
     await expect(card(page)).toHaveAttribute('data-drill', today.drill);
@@ -1384,13 +1391,13 @@ test.describe('the daily card', () => {
     await useFake(page, { ...dailyWorld(), dailyEpoch: '2099-01-01' });
     await open(page);
     await expect(page.getByTestId('drill-card')).toHaveCount(DRILL_IDS.length);
-    await expect(page.getByRole('heading', { level: 2 })).toHaveText([...SKILLS.map((k) => k.label), 'tools']);
+    await expect(page.getByRole('heading', { level: 2 })).toHaveText(['routines', ...SKILLS.map((k) => k.label), 'tools']);
     await expect(card(page)).toHaveCount(0);
     await fake(page, { dailyEpoch: undefined, failing: ['daily'] });
     await page.reload();
     await expect(page.getByTestId('drill-card')).toHaveCount(DRILL_IDS.length);
     await page.waitForTimeout(500);
     await expect(card(page)).toHaveCount(0);
-    await expect(page.getByRole('heading', { level: 2 })).toHaveText([...SKILLS.map((k) => k.label), 'tools']);
+    await expect(page.getByRole('heading', { level: 2 })).toHaveText(['routines', ...SKILLS.map((k) => k.label), 'tools']);
   });
 });

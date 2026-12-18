@@ -1,5 +1,5 @@
 import { expect, test, type Locator, type Page } from '@playwright/test';
-import { BUILTIN_PRESETS, MAX_PRESETS, encodePreset, type Preset } from '../src/preset';
+import { MAX_PRESETS, RETIRED_PRESETS, encodePreset, type Preset } from '../src/preset';
 import { clustersFieldMax, newPreset } from '../src/app/custom/logic';
 import { DEFAULT_PARAMS, type ClustersParams } from '../src/sim';
 import { CLICK_TO_START, firstStepHits, noSentences as sentences, paletteColour, pastLockGuard } from './helpers';
@@ -16,6 +16,29 @@ const row = (page: Page, name: string): Locator => page.getByTestId('preset-row'
 const step = (page: Page, i: number): Locator => page.getByTestId('step').nth(i);
 const drills = (page: Page): Promise<string[]> => page.getByTestId('steps').locator('select').evaluateAll((s) => s.map((e) => (e as HTMLSelectElement).value));
 
+/**
+ * The player's own copies of the retired built-ins (warm-up, precision, reflex: same names and steps, their
+ * own ids, no built-in mark), stored by `withMine`. /custom lists only the player's presets
+ * since routines, so these stand in for the built-ins the list used to open with.
+ */
+const MINE: Preset[] = RETIRED_PRESETS.map((p, i) => {
+  const own: Preset = { ...structuredClone(p), id: `b0000000-0000-4000-8000-00000000000${i + 1}` };
+  delete own.builtin;
+  return own;
+});
+const warmupOf = (list: readonly Preset[]) => list.find((p) => p.name === 'warm-up')!;
+/** Stores MINE once, at the test's next page load (a session mark keeps later loads from overwriting what the test saves). */
+async function withMine(page: Page): Promise<void> {
+  await page.addInitScript(
+    ([key, v]) => {
+      if (sessionStorage.getItem('e2e.mine') !== null) return;
+      sessionStorage.setItem('e2e.mine', '1');
+      localStorage.setItem(key, v);
+    },
+    [PRESETS_KEY, JSON.stringify(MINE)] as const,
+  );
+}
+
 async function newOne(page: Page): Promise<string> {
   await page.goto('/custom');
   await page.getByRole('button', { name: 'new', exact: true }).click();
@@ -24,18 +47,24 @@ async function newOne(page: Page): Promise<string> {
   return page.url().split('/').pop()!;
 }
 
-test('the list shows the three built-ins without edit or delete', async ({ page }) => {
+test('the list holds no built-ins: empty for a new player; the player\'s own presets with their steps, time, best and play', async ({ page }) => {
   await page.goto('/custom');
+  await expect(page.getByTestId('preset-head')).toBeVisible();
+  await expect(page.getByTestId('preset-row')).toHaveCount(0);
+  await noSentences(page);
+  await withMine(page);
+  await page.reload();
   await expect(page.getByTestId('preset-row')).toHaveCount(3);
   await expect(page.getByTestId('preset-name')).toHaveText(['warm-up', 'precision', 'reflex']);
   await expect(row(page, 'warm-up').getByTestId('preset-steps')).toHaveText('3');
   await expect(row(page, 'warm-up').getByTestId('preset-time')).toHaveText('1:30');
   await expect(row(page, 'precision').getByTestId('preset-time')).toHaveText('1:30');
   await expect(page.getByTestId('preset-best')).toHaveText(['-', '-', '-']);
-  await expect(page.getByRole('link', { name: 'edit' })).toHaveCount(0);
-  await expect(page.getByRole('button', { name: 'delete' })).toHaveCount(0);
+  // the player's own: each can be edited and deleted
+  await expect(page.getByRole('link', { name: 'edit' })).toHaveCount(3);
+  await expect(page.getByRole('button', { name: 'delete' })).toHaveCount(3);
   await expect(page.getByRole('link', { name: 'play' })).toHaveCount(3);
-  await expect(row(page, 'warm-up').getByRole('link', { name: 'play' })).toHaveAttribute('href', '/play/custom/builtin-warmup');
+  await expect(row(page, 'warm-up').getByRole('link', { name: 'play' })).toHaveAttribute('href', `/play/custom/${MINE[0].id}`);
   // one primary: New filled in the blue; Import plain; a row's icons are the blue ink, no fill
   const blue = await paletteColour(page, '--blue');
   await expect(page.getByRole('button', { name: 'new', exact: true })).toHaveCSS('background-color', blue);
@@ -44,7 +73,8 @@ test('the list shows the three built-ins without edit or delete', async ({ page 
   await noSentences(page);
 });
 
-test('a custom row has four icon actions in the blue, each named with a tooltip; a built-in has two', async ({ page }) => {
+test('a custom row has four icon actions in the blue, each named with a tooltip; no row is a built-in\'s', async ({ page }) => {
+  await withMine(page);
   await newOne(page);
   await page.getByTestId('name').fill('Warmup B');
   await page.goto('/custom');
@@ -72,13 +102,14 @@ test('a custom row has four icon actions in the blue, each named with a tooltip;
   // the player's own name is marked, and shown as typed, past the strict guard
   await expect(mine.getByTestId('preset-name')).toHaveAttribute('data-player', '');
   await noSentences(page);
-  // a built-in: play and duplicate, and its name is not player text
+  // no built-in is listed: every row is the player's, with all four actions and its name marked as theirs
   const warm = row(page, 'warm-up');
-  await expect(warm.locator('.btn-icon:not([aria-hidden])')).toHaveCount(2);
-  await expect(warm.getByRole('link', { name: 'play', exact: true })).toHaveCSS('color', blue);
-  await expect(warm.getByRole('button', { name: 'duplicate', exact: true })).toHaveCSS('color', blue);
-  await expect(warm.getByTestId('preset-name')).not.toHaveAttribute('data-player', '');
-  // the icon columns line up between a built-in and a custom row
+  await expect(page.getByTestId('preset-row')).toHaveCount(4);
+  for (const r of await page.getByTestId('preset-row').all()) {
+    await expect(r.locator('.btn-icon:not([aria-hidden])')).toHaveCount(4);
+    await expect(r.getByTestId('preset-name')).toHaveAttribute('data-player', '');
+  }
+  // the icon columns line up between rows
   const xs = (r: Locator) => Promise.all(['play', 'duplicate', 'copy code'].map((n) => r.getByRole(n === 'play' ? 'link' : 'button', { name: n, exact: true }).evaluate((e) => Math.round(e.getBoundingClientRect().left))));
   expect(await xs(warm)).toEqual(await xs(mine));
 });
@@ -92,6 +123,7 @@ test('a stored name exactly `preset` shows as Preset', async ({ page }) => {
 
 test('Copy code and Copied take the same room, and removing a step is a delete icon', async ({ page, context }) => {
   await context.grantPermissions(['clipboard-read', 'clipboard-write']);
+  await withMine(page);
   await page.goto('/custom');
   const warm = row(page, 'warm-up');
   const b = warm.getByRole('button', { name: 'copy code' });
@@ -117,8 +149,10 @@ test('the editor shows its labels and step cards in lowercase', async ({ page })
   await noSentences(page);
 });
 
-test('a built-in id or an unknown id shows not found in the editor', async ({ page }) => {
+test('a built-in id, a routine id or an unknown id shows not found in the editor', async ({ page }) => {
   await page.goto('/custom/builtin-warmup');
+  await expect(page.getByText('not found')).toBeVisible();
+  await page.goto('/custom/routine-core-1');
   await expect(page.getByText('not found')).toBeVisible();
   await page.goto('/custom/nope');
   await expect(page.getByText('not found')).toBeVisible();
@@ -327,7 +361,8 @@ test('typing a number digit by digit never resets the field paired with it', asy
   await expect(page.getByTestId('step-0-maxDeg')).toHaveValue('35');
 });
 
-test('duplicate a built-in, then edit the copy', async ({ page }) => {
+test('duplicate a preset, then edit the copy', async ({ page }) => {
+  await withMine(page);
   await page.goto('/custom');
   await row(page, 'reflex').getByRole('button', { name: 'duplicate' }).click();
   await expect(page).toHaveURL(/\/custom\/[0-9a-f-]{36}$/);
@@ -345,6 +380,7 @@ test('duplicate a built-in, then edit the copy', async ({ page }) => {
 
 test('copy code then paste code creates an equal preset; bad codes mark the field and create nothing', async ({ page, context }) => {
   await context.grantPermissions(['clipboard-read', 'clipboard-write']);
+  await withMine(page);
   await page.goto('/custom');
   const warm = row(page, 'warm-up');
   await warm.getByRole('button', { name: 'copy code' }).click();
@@ -359,8 +395,8 @@ test('copy code then paste code creates an equal preset; bad codes mark the fiel
   await expect(page.getByTestId('name')).toHaveValue('warm-up');
   expect(await drills(page)).toEqual(['gridshot', 'flicks', 'tracking']);
   await expect(page.getByTestId('total')).toHaveText('1:30');
-  // every parameter and modifier of the copy is the built-in's
-  const warmup = BUILTIN_PRESETS.find((p) => p.id === 'builtin-warmup')!;
+  // every parameter and modifier of the copy is the copied preset's
+  const warmup = warmupOf(MINE);
   for (const [i, s] of warmup.steps.entries()) {
     await expect(page.getByTestId(`step-${i}-seconds`)).toHaveValue(shown(s.durationMs / 1000));
     for (const [key, v] of Object.entries(s.params)) await expect(page.getByTestId(`step-${i}-${key}`)).toHaveValue(shown(v as number));
@@ -370,7 +406,7 @@ test('copy code then paste code creates an equal preset; bad codes mark the fiel
     await expect(page.getByTestId(`step-${i}-moving-on`)).toBeChecked({ checked: s.modifiers.moveDegPerSec !== null });
     await expect(page.getByTestId(`step-${i}-sudden-on`)).toBeChecked({ checked: s.modifiers.suddenDeath });
   }
-  expect((await stored(page))[0].steps).toEqual(JSON.parse(JSON.stringify(warmup.steps)));
+  expect((await stored(page))[3].steps).toEqual(JSON.parse(JSON.stringify(warmup.steps)));
 
   await page.goto('/custom');
   await expect(page.getByTestId('preset-row')).toHaveCount(4);
@@ -392,6 +428,7 @@ test('copy code falls back to a read-only field when the clipboard fails', async
   await page.addInitScript(() => {
     Object.defineProperty(navigator, 'clipboard', { configurable: true, get: () => ({ writeText: () => Promise.reject(new Error('denied')) }) });
   });
+  await withMine(page);
   await page.goto('/custom');
   await row(page, 'reflex').getByRole('button', { name: 'copy code' }).click();
   const out = page.getByTestId('code-out');
@@ -404,6 +441,8 @@ test('copy code falls back to a read-only field when the clipboard fails', async
 });
 
 test('a refused save creates nothing and does not mark a good code invalid', async ({ page }) => {
+  // stored before the refusal is installed
+  await withMine(page);
   await page.addInitScript((key) => {
     const set = Storage.prototype.setItem;
     Storage.prototype.setItem = function (k: string, v: string) {
@@ -413,7 +452,7 @@ test('a refused save creates nothing and does not mark a good code invalid', asy
   }, PRESETS_KEY);
   await page.goto('/custom');
   await expect(page.getByTestId('preset-row')).toHaveCount(3);
-  await page.getByTestId('code').fill(encodePreset(BUILTIN_PRESETS[0]));
+  await page.getByTestId('code').fill(encodePreset(MINE[0]));
   await page.getByRole('button', { name: 'import' }).click();
   await page.getByRole('button', { name: 'new', exact: true }).click();
   await row(page, 'reflex').getByRole('button', { name: 'duplicate' }).click();
@@ -426,6 +465,7 @@ test('copy code with no clipboard at all falls back too', async ({ page }) => {
   await page.addInitScript(() => {
     Object.defineProperty(navigator, 'clipboard', { configurable: true, get: () => undefined });
   });
+  await withMine(page);
   await page.goto('/custom');
   await row(page, 'warm-up').getByRole('button', { name: 'copy code' }).click();
   await expect(page.getByTestId('code-out')).toBeVisible();
@@ -486,19 +526,19 @@ test('play a custom preset to a result, see its best, edit a step to clear it, r
   await expect(r.getByTestId('preset-ask')).toHaveCSS('color', await paletteColour(page, '--red'));
   await noSentences(page);
   await r.getByRole('button', { name: 'no' }).click();
-  await expect(page.getByTestId('preset-row')).toHaveCount(4);
+  await expect(page.getByTestId('preset-row')).toHaveCount(1);
   await r.getByRole('button', { name: 'delete', exact: true }).click();
   await r.getByRole('button', { name: 'yes' }).click();
-  await expect(page.getByTestId('preset-row')).toHaveCount(3);
+  await expect(page.getByTestId('preset-row')).toHaveCount(0);
   await page.reload();
-  await expect(page.getByTestId('preset-row')).toHaveCount(3);
+  await expect(page.getByTestId('preset-row')).toHaveCount(0);
 });
 
 test('at 50 presets new, duplicate and import are disabled and do nothing', async ({ page }) => {
   const list = Array.from({ length: MAX_PRESETS }, (_, i) => newPreset(`p${i}`, '2026-12-01T10:00:00.000Z'));
   await page.addInitScript((json) => localStorage.setItem('aimver.presets.v1', json), JSON.stringify(list));
   await page.goto('/custom');
-  await expect(page.getByTestId('preset-row')).toHaveCount(MAX_PRESETS + 3);
+  await expect(page.getByTestId('preset-row')).toHaveCount(MAX_PRESETS);
   const add = page.getByRole('button', { name: 'new', exact: true });
   await expect(add).toBeDisabled();
   // the disabled primary keeps its disabled look under the pointer: the quiet ink and edge, no fill

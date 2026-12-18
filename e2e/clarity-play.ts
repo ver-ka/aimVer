@@ -76,12 +76,12 @@ export async function readyPlaylistResult(page: Page): Promise<void> {
 
 const PRESETS_KEY = 'aimver.presets.v1';
 
-/** The custom list with one preset of the player's own beside the three built-ins. */
+/** The custom list with one preset of the player's own (it lists only the player's: the built-ins left it for routines). */
 export async function readyCustomList(page: Page): Promise<void> {
   const mine = { ...newPreset('mine', '2026-12-01T10:00:00.000Z'), name: 'Warmup B' };
   await page.evaluate(([key, json]) => localStorage.setItem(key, json), [PRESETS_KEY, JSON.stringify([mine])]);
   await page.goto('/custom');
-  await expect(page.getByTestId('preset-row')).toHaveCount(4);
+  await expect(page.getByTestId('preset-row')).toHaveCount(1);
 }
 
 /** The editor of a custom preset (its steps: gridshot and tracking, so a step with no modifiers shows too). */

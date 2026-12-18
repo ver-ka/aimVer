@@ -227,7 +227,7 @@ test('a playlist with a clusters step: its count on the HUD, the step ends on it
   expect(await storeCount(page, 'runs')).toBe(2);
 });
 
-test('esc during a countdown returns to the overlay with the settings open and saves nothing; esc closes them, the next goes home', async ({ page }) => {
+test('esc during a countdown pauses the playlist at the next step, with no settings and nothing saved; esc quits to the start, the next goes home', async ({ page }) => {
   await page.goto(`/play/custom/builtin-warmup?e2e=1&seed=${SEED}&ms=1000&cd=20000`);
   await startPlaylist(page);
   await firstShot(page);
@@ -246,14 +246,24 @@ test('esc during a countdown returns to the overlay with the settings open and s
   });
   await expect(page.getByTestId('overlay')).toBeVisible();
   await expect(page.getByTestId('countdown')).toBeHidden();
+  // paused before step 2 (the press that released the lock does not also quit), its settings frozen
+  const heading = page.getByTestId('overlay').getByRole('heading', { level: 1 });
+  await expect(heading).toHaveText('paused · step 2 of 3');
   await page.waitForTimeout(500);
+  await expect(heading).toHaveText('paused · step 2 of 3');
   await expect(page).toHaveURL(/\/play\/custom\/builtin-warmup/);
   expect(await storeCount(page, 'playlists')).toBe(0);
   expect(await storeCount(page, 'runs')).toBe(0);
-  await expect(page.getByTestId('pause-settings')).toBeVisible();
+  await expect(page.getByTestId('pause-settings')).toHaveCount(0);
+  await expect(page.getByTestId('overlay-settings')).toHaveCount(0);
+  await expect(page.getByTestId('overlay-quit')).toBeVisible();
+  // esc on the paused overlay quits it: the start overlay again, nothing saved
   await page.keyboard.press('Escape');
-  await expect(page.getByTestId('pause-settings')).toBeHidden();
+  await expect(heading).toHaveText('warm-up');
+  await expect(page.getByTestId('overlay-settings')).toBeVisible();
   await expect(page).toHaveURL(/\/play\/custom\/builtin-warmup/);
+  expect(await storeCount(page, 'playlists')).toBe(0);
+  expect(await storeCount(page, 'runs')).toBe(0);
   await page.keyboard.press('Escape');
   await expect(page).toHaveURL(/\/$/);
 });
@@ -314,8 +324,9 @@ test('countdown: the first step counts down; each later one at once, over its ta
   await expect(page.getByTestId('start-note')).toBeHidden();
   await expect(page.getByTestId('hud-time')).toHaveText('1.0');
   await expect(page.getByTestId('start-cue')).toBeHidden({ timeout: 4000 });
-  // The next step's countdown is the only pause: no separate one before it.
-  await expect(page.getByTestId('start-note')).toHaveText('next flicks', { timeout: 5000 });
+  // The next step's countdown is the only pause: no separate one before it. It names the next step after
+  // the finished one's score and accuracy (no last time on a first run).
+  await expect(page.getByTestId('start-note')).toHaveText(/^gridshot \d+ · \d+% · next flicks$/, { timeout: 5000 });
   await expect(page.getByTestId('hud-step')).toHaveText('2 / 3');
   await expect(page.getByTestId('start-cue')).toHaveText(/^[12]$/);
   await expect(page.getByTestId('countdown')).toBeHidden();
@@ -331,7 +342,7 @@ test('countdown: the first step counts down; each later one at once, over its ta
   await expect(page.getByTestId('start-cue')).toHaveText(/^[12]$/);
   await expect(page.getByTestId('start-cue')).toBeHidden({ timeout: 4000 });
   await expect(page.getByTestId('start-note')).toBeHidden();
-  await expect(page.getByTestId('start-note')).toHaveText('next tracking', { timeout: 5000 });
+  await expect(page.getByTestId('start-note')).toHaveText(/^flicks \d+\.\d\d · \d+% · next tracking$/, { timeout: 5000 });
   await expect(page.getByTestId('countdown')).toBeHidden();
   await expect(page.getByTestId('result')).toBeVisible({ timeout: PLAYLIST_TIMEOUT + 6000 });
   await expect(page.getByTestId('result-row')).toHaveCount(3);

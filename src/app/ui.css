@@ -543,7 +543,7 @@ input[aria-invalid='true']:focus, input[aria-invalid='true']:focus-visible { out
 .pr-stepnums .rv-big b { font-size: 40px; line-height: 1; }
 .pr-stepnums .rv-acc b { font-size: 26px; }
 /* the last column (a step's previous result, coloured by the change with rv-up/rv-down) and its label row; warm-up rows dimmed */
-.pr-haslast .pr-row { grid-template-columns: 18px 112px 80px 150px 96px 48px; }
+.pr-haslast .pr-row { grid-template-columns: 18px 112px 80px 120px 112px 48px; }
 .pr-head { padding-top: 0; padding-bottom: 0; cursor: default; }
 .pr-head:hover { background: transparent; }
 .pr-head .pr-last { color: var(--dim); font-size: 13px; }
@@ -574,9 +574,14 @@ input[aria-invalid='true']:focus, input[aria-invalid='true']:focus-visible { out
   .pr-table { justify-self: stretch; margin: 0 -8px; }
   .pr-row { grid-template-columns: 14px minmax(0, 1fr) 60px auto 34px; gap: 10px; padding: 8px; font-size: 14px; }
   .pr-spark { width: 60px; }
-  .pr-haslast .pr-row { grid-template-columns: 14px minmax(0, 1fr) auto auto 34px; }
+  .pr-haslast .pr-row { grid-template-columns: 14px minmax(0, 1fr) auto 104px 34px; }
   .pr-haslast .pr-spark { display: none; }
   .pr-stepnums .rv-big b { font-size: 34px; }
+}
+/* a narrow desktop: the last column takes the sparkline's room, so the table still fits beside the total */
+@media (min-width: 821px) and (max-width: 1000px) {
+  .pr-haslast .pr-row { grid-template-columns: 18px 112px 120px 112px 48px; }
+  .pr-haslast .pr-spark { display: none; }
 }
 @media (min-width: 821px) and (max-height: 780px) {
   .rv { padding-top: 28px; padding-bottom: 40px; }
