@@ -1,5 +1,5 @@
 import { degPerCount } from '../src/sens';
-import { EV_UP, EYE, LogWriter, Run, anglesTo, angularRadiusDeg, mulberry32, replay, trackingAim, type Aim, type RunConfig, type RunLog, type RunResult, type Target } from '../src/sim';
+import { EYE, LogWriter, Run, anglesTo, angularRadiusDeg, mulberry32, replay, trackingAim, type Aim, type RunConfig, type RunLog, type RunResult, type Target } from '../src/sim';
 import { DEFAULT_SETTINGS } from '../src/store';
 
 // Realistic scripted input for whole runs, built ahead of time from a local mirror of the run (same
