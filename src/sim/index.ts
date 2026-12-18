@@ -32,6 +32,7 @@ export {
   type TrackingParams,
 } from './params';
 export { createTracking, trackingAim } from './drills/tracking';
+export { StrafeLine, SPAWN_GAP_DEG, strafeFits, type StrafeParams } from './strafe';
 // The drill factories, for building a Run with an observing factory (stats); the same ones Run registers.
 export { createGridshot } from './drills/gridshot';
 export { createFlicks } from './drills/flicks';
