@@ -3,7 +3,7 @@ import { CLASSIC_DRILLS, DRILL_IDS, resolveParams } from '../sim';
 import pinned from './dailies-pinned.json';
 import { isBoard } from '../account/boards';
 import { DAILY_TWISTS, twistsFor } from './twists';
-import { DAILY_EPOCH, addDays, dailyConfig, dailyDate, dailyFor, dailyNumber, dayIndex, easternDate, epochOf } from './def';
+import { addDays, dailyConfig, dailyDate, dailyFor, dailyNumber, dayIndex, easternDate, epochOf } from './def';
 
 // Every test passes its epoch: none depends on DAILY_EPOCH's value (it moves to the go-live day).
 const EPOCH = '2026-12-01';
@@ -94,11 +94,11 @@ describe('dailyFor', () => {
   });
 
   it('dailies 1..2000 are unchanged', () => {
-    // Captured from the code before DRILL_IDS grew (dailies-pinned.json); never regenerate.
-    expect(pinned.epoch).toBe(DAILY_EPOCH);
+    // Captured from the code before DRILL_IDS grew (dailies-pinned.json); never regenerate. The fixture's
+    // own epoch numbers them: a pick depends only on the absolute day.
     expect(pinned.dailies.length).toBe(2000);
     const got = [];
-    for (let n = 1; n <= 2000; n++) got.push(dailyFor(dailyDate(n, DAILY_EPOCH)!, DAILY_EPOCH));
+    for (let n = 1; n <= 2000; n++) got.push(dailyFor(dailyDate(n, pinned.epoch)!, pinned.epoch));
     expect(got).toEqual(pinned.dailies);
     expect(DRILL_IDS.length).toBe(7);
   });
