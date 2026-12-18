@@ -1,5 +1,4 @@
-import { ratePlaylist, ratedSteps } from '../game/setup';
-import { firstClustersParams, type Preset } from '../preset';
+import { firstClustersParams, playlistTotal, stepRating, stepTotal, type Preset } from '../preset';
 import { RULES_VERSION, type DrillId, type RunLog } from '../sim';
 import { LOGS, PLAYLISTS, RUNS, done, wrap, withDb } from './db';
 import { pruneLogs, putRun, verifiedLogs, type RunSummary } from './history';
@@ -131,7 +130,14 @@ export async function bestPlaylistTotals(): Promise<Map<string, number>> {
   for (const r of all) {
     try {
       if (!isCurrentPlaylist(r) || typeof r.presetHash !== 'string') continue;
-      const total = ratePlaylist(ratedSteps(r)).total;
+      const played = Array.isArray(r.preset?.steps) ? r.preset.steps : [];
+      const total = playlistTotal(
+        r.steps.map((s, i) => ({
+          rating: stepRating(s.drill, s.score, s.plannedMs, stepTotal(s.drill, played[i]?.params)),
+          plannedMs: s.plannedMs,
+          warmup: played[i]?.warmup === true,
+        })),
+      );
       const best = bests.get(r.presetHash);
       if (best === undefined || total > best) bests.set(r.presetHash, total);
     } catch {
