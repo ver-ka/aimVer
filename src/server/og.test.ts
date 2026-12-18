@@ -1,7 +1,7 @@
 import { ImageResponse } from 'next/og';
 import { createElement } from 'react';
 import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest';
-import type { Board } from '../account/boards';
+import { BOARDS, type Board } from '../account/boards';
 import { FIXTURE_NOW, fixtureState } from '../account/fake/fixtures';
 import { counted, ranked } from '../account/fake/state';
 import { JPEG_SCANS_MAX, avatarSrc, jpegSize, loadOgData, loadRunOgData, memoized, ogStorageOrigin } from './og';
@@ -27,7 +27,7 @@ describe('loadOgData without keys', () => {
     expect(d!.handle).toBe('demo');
     expect(d!.country).toBe('us');
     expect(d!.cm360).toBe(demo.setup!.cm360);
-    expect(d!.bests).toHaveLength(13);
+    expect(d!.bests).toHaveLength(BOARDS.length);
     const grid30 = d!.bests.find((b) => b.board.drill === 'gridshot' && b.board.durationMs === 30_000)!;
     expect(grid30.rank).toBeLessThanOrEqual(3);
   });

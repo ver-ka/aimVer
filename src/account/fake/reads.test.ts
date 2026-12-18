@@ -32,7 +32,7 @@ function data<T>(r: Res<T, string>): T {
 
 const GRID30: Board = { drill: 'gridshot', durationMs: 30000 };
 const GRID60: Board = { drill: 'gridshot', durationMs: 60000 };
-const CLUSTERS = BOARDS[BOARDS.length - 1];
+const CLUSTERS = BOARDS[12];
 const now = new Date(FIXTURE_NOW);
 const WEEK = periodStart('week', now);
 const TODAY = periodStart('today', now);
@@ -115,7 +115,7 @@ describe('fixture world', () => {
     expect(new TextEncoder().encode(JSON.stringify(state)).length).toBeLessThan(1_000_000);
   });
 
-  it('demo has every social, a bio, setup, finder, country us and runs on all 13 boards', () => {
+  it('demo has every social, a bio, setup, finder, country us and runs on all 19 boards', () => {
     expect(Object.keys(demo.socials).sort()).toEqual(['discord', 'kovaaks', 'tiktok', 'twitch', 'website', 'x', 'youtube']);
     expect(repairSocials(demo.socials)).toEqual(demo.socials);
     expect(demo.country).toBe('us');

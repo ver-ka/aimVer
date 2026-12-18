@@ -181,6 +181,9 @@ function draftOf(p: Player, board: Board, rand: () => number, perf = clamp01(p.s
   };
 }
 
+/** The boards before the switching ones (BOARDS' first 13): the crowd plays only these, so the fixture world is as it was. */
+const CLASSIC_BOARDS = 13;
+
 const onBoard = (d: Draft, b: Board) => d.summary.drill === b.drill && d.summary.durationMs === b.durationMs;
 
 /** Each player's best score on `b`, highest first, leaving out the players in `except`. */
@@ -275,7 +278,7 @@ function dailyRuns(players: readonly Player[], now: number): { runs: FakeRun[]; 
 /**
  * Deterministic (mulberry32(7)): 120 players (handles and countries set, no avatar URLs; every id
  * UUID-shaped, drawn from the same generator), each also a user, none signed in. Among them `demo`
- * (every social, country 'us', a bio, setup, finder, runs on all 13 boards, ranked 3rd or better on
+ * (every social, country 'us', a bio, setup, finder, runs on all 19 boards, ranked 3rd or better on
  * gridshot 30 s and 11th or worse on gridshot 60 s), `empty` (a profile, no runs) and `quiet`
  * (setup and finder set, show_setup and show_finder off).
  * Every player has a run on gridshot 30 s but `empty`, so 118 are counted there (all time) and rank 105 exists. Verified runs are spread
@@ -311,7 +314,7 @@ export function fixtureState(now: number): FakeState {
   const [grid30, grid60] = [BOARDS[1], BOARDS[2]];
   for (const p of players) {
     if (p === empty) continue;
-    for (const b of BOARDS) {
+    for (const b of BOARDS.slice(0, CLASSIC_BOARDS)) {
       const plays = p === demo || b === grid30 || rand() < 0.35;
       if (!plays) continue;
       const count = b === grid30 ? 1 + Math.floor(rand() * 6) : 1 + Math.floor(rand() * 3);
@@ -337,6 +340,11 @@ export function fixtureState(now: number): FakeState {
   special(crowd[HELD_OWNER], 500, { held: true });
   special(crowd[HIDDEN_OWNER], 400, { hidden: true });
   special(crowd[BANNED], 300, {});
+
+  // demo on the six switching boards, from a generator of its own: the draws above, and so every other
+  // player and board, are as they were before those boards. Two runs each, the first the best.
+  const switching = mulberry32(9);
+  for (const b of BOARDS.slice(CLASSIC_BOARDS)) for (let i = 0; i < 2; i++) drafts.push(draftOf(demo, b, switching));
 
   // Logs: every other player's all-time best per board (by score, then the order drawn).
   const logs: Record<string, string> = {};

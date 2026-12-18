@@ -14,7 +14,7 @@ import { FIXTURE_NOW, fixtureState } from '../../src/account/fake/fixtures';
 import type { FakeState } from '../../src/account/fake/state';
 import { PERIODS, periodStart } from '../../src/account/periods';
 import { openDb, type Db } from './harness';
-import { loadState } from './load';
+import { loadState, withoutSwitching } from './load';
 
 type Who = Parameters<Db['as']>[0];
 const user = (uid: string): Who => ({ role: 'authenticated', uid });
@@ -588,7 +588,7 @@ describe('the launch backfill', () => {
       // Podiums depend on the day the migration runs (December's from 2027): left out here, and
       // held to the TS rules in the test above at FIXTURE_NOW.
       const got = withoutPodium(await awardsOf(db));
-      expect(sorted(got)).toEqual(sorted(withoutPodium(expectedAwards(state))));
+      expect(sorted(got)).toEqual(sorted(withoutPodium(expectedAwards(withoutSwitching(state)))));
       expect(got.size).toBeGreaterThan(100);
       expect(await db.sql(`select backfill, count(*)::int as n from public.badges group by backfill`)).toEqual([
         { backfill: true, n: (await db.sql<{ n: number }>(`select count(*)::int as n from public.badges`))[0].n },

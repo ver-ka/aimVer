@@ -7,10 +7,16 @@ const run = (o: Partial<RankableRun>): RankableRun => ({
 });
 
 describe('boards', () => {
-  it('has 13 boards', () => {
-    expect(BOARDS.length).toBe(13);
+  it('has 19 boards', () => {
+    expect(BOARDS.length).toBe(19);
     expect(PAGE_SIZE).toBe(100);
     expect(BOARDS[12]).toEqual({ drill: 'clusters', durationMs: CLUSTERS_CAP_MS });
+  });
+  it('BOARDS has the six new boards after clusters', () => {
+    expect(BOARDS.slice(13)).toEqual([15000, 30000, 60000].flatMap((durationMs) => [{ drill: 'switchtrack', durationMs }]).concat([15000, 30000, 60000].map((durationMs) => ({ drill: 'switchflick', durationMs }))));
+    expect(parseBoard(['switchtrack', '30'], 60000)).toEqual({ drill: 'switchtrack', durationMs: 30000 });
+    expect(parseBoard(['switchflick'], 15000)).toEqual({ drill: 'switchflick', durationMs: 15000 });
+    expect(parseBoard(['switchflick', '45'], 60000)).toBeNull();
   });
   it('isBoard', () => {
     expect(isBoard({ drill: 'gridshot', durationMs: 30000 })).toBe(true);

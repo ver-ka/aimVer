@@ -96,7 +96,7 @@ describe('fake badges', () => {
     const base = { ...fixtureState(FIXTURE_NOW), badges: [] };
     const live = counted(base);
     let checked = 0;
-    for (const board of [GRID30, GRID60, BOARDS[BOARDS.length - 1]]) {
+    for (const board of [GRID30, GRID60, BOARDS[12]]) {
       for (const r of ranked(live, board, null).slice(0, 12)) {
         const p = shown(base).get(r.userId)!;
         const got = awardFor(base, r.userId, { runId: r.runId, rank: r.rank }, FIXTURE_NOW);

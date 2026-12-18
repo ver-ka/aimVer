@@ -4,6 +4,18 @@ import { revoked } from '../../src/account/fake/badges';
 import type { FakeState } from '../../src/account/fake/state';
 import type { Db } from './harness';
 
+const SWITCHING = new Set(['switchtrack', 'switchflick']);
+
+/** `state` without the runs of the switching drills, and the awards that rest on them. */
+export function withoutSwitching(state: FakeState): FakeState {
+  const gone = new Set(state.runs.filter((r) => SWITCHING.has(r.summary.drill)).map((r) => r.summary.id));
+  return {
+    ...state,
+    runs: state.runs.filter((r) => !gone.has(r.summary.id)),
+    badges: state.badges?.filter((b) => !b.runs.some((r) => gone.has(r.runId))),
+  };
+}
+
 /**
  * Users, profiles, runs, docs and daily verdicts (daily_runs) of `state` into the tables, as the superuser, plus a row in
  * storage.objects for each stored log (bucket `logs`). Triggers are off while it loads
@@ -20,7 +32,13 @@ import type { Db } from './harness';
  * From 20261204000024_supporter.sql on (profiles.name_colour exists), also each profile's supporter_until,
  * supporter_months and name_colour as the fake holds them (no grant rows: the reads take the cached columns).
  */
-export async function loadState(db: Db, state: FakeState): Promise<void> {
+export async function loadState(db: Db, full: FakeState): Promise<void> {
+  // A database before 20261204000027_switching.sql refuses the switching drills (runs_drill_check), so it
+  // loads the world without their runs and without the awards on them, as it stood before those drills.
+  const [{ takes }] = await db.sql<{ takes: boolean }>(
+    `select coalesce(bool_or(pg_get_constraintdef(oid) like '%switchtrack%'), false) as takes from pg_constraint where conrelid = 'public.runs'::regclass and contype = 'c'`,
+  );
+  const state: FakeState = takes ? full : withoutSwitching(full);
   const users = state.users.map((u) => ({ id: u.id }));
   const profiles = state.profiles.map((p) => ({
     id: p.id,

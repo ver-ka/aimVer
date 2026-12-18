@@ -31,7 +31,7 @@ const DAY_MS = 86_400_000;
 const GRID30: Board = { drill: 'gridshot', durationMs: 30000 };
 const GRID60: Board = { drill: 'gridshot', durationMs: 60000 };
 const FLICKS60: Board = { drill: 'flicks', durationMs: 60000 };
-const CLUSTERS = BOARDS[BOARDS.length - 1];
+const CLUSTERS = BOARDS[12];
 
 /** The public reads, called with a valid argument each: what anon and authenticated may execute. */
 const PUBLIC_CALLS = [

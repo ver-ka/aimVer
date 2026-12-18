@@ -1,4 +1,4 @@
-import { describe, expect, it, vi } from 'vitest';
+import { describe, expect, it } from 'vitest';
 import { analyzeRun } from '../stats';
 import { degPerCount } from '../sens';
 import { mulberry32, packIncoming, replay, resolveParams, resolveVariant, Run, type ArcadeConfig, type DrillId, type Incoming, type RunConfig, type RunLog, type RunResult } from '../sim';
@@ -11,13 +11,6 @@ import { badShape, ineligible, roomTiming, verifyDailyRun, verifyRoomRun, verify
 import { TICKET_EARLY_MS } from './ticket';
 import { resolveRoomSettings, roundRunConfig, type RoundConfig } from '../rooms/settings';
 import { arcadeRun, arcadeRunCfg, humanRun, humanRuns, perfectRun, runCfg, scriptedSwitchTrackRun, summaryFor, underTop } from './testing';
-
-// The switching drills have no boards yet (Task 6 adds boards 14..19): until then, a board's own length of
-// either counts as a board here, so their runs reach the replay. Drop this once BOARDS lists them.
-vi.mock('./boards', async (importOriginal) => {
-  const mod = await importOriginal<typeof import('./boards')>();
-  return { ...mod, isBoard: (b: { drill: string; durationMs: number }) => mod.isBoard(b) || ((b.drill === 'switchtrack' || b.drill === 'switchflick') && [15000, 30000, 60000].includes(b.durationMs)) };
-});
 
 /** A log of `times` under cfg: moves of no counts, or clicks where `click(i)`. */
 function logAt(cfg: RunConfig, times: ArrayLike<number>, click: (i: number) => boolean = () => false): RunLog {

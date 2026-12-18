@@ -9,9 +9,13 @@ export const BOARD_LENGTHS = [15000, 30000, 60000] as const;
 
 const TIMED_DRILLS = ['gridshot', 'flicks', 'precision', 'tracking'] as const;
 
+/** The switching drills have the three timed lengths and come after clusters (boards 14..19). */
+const SWITCHING_DRILLS = ['switchtrack', 'switchflick'] as const;
+
 export const BOARDS: readonly Board[] = [
   ...TIMED_DRILLS.flatMap((drill) => BOARD_LENGTHS.map((durationMs) => ({ drill, durationMs }))),
   { drill: 'clusters', durationMs: CLUSTERS_CAP_MS },
+  ...SWITCHING_DRILLS.flatMap((drill) => BOARD_LENGTHS.map((durationMs) => ({ drill, durationMs }))),
 ];
 
 export function isBoard(b: { drill: string; durationMs: number }): b is Board {

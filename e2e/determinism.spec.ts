@@ -174,7 +174,7 @@ test.describe('determinism', () => {
         expect(r.shots, name).toBeGreaterThan(r.hits);
       }
     }
-    const clusters = replay(FIXTURES[BOARDS.length - 1].log);
+    const clusters = replay(FIXTURES[BOARDS.findIndex((b) => b.drill === 'clusters')].log);
     expect(clusters.drill).toBe('clusters');
     expect(clusters.endedAtMs).toBeLessThan(clusters.durationMs);
     expect(FIXTURES[FIXTURES.length - 1].log.n).toBeGreaterThan(400_000);

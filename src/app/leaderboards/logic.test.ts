@@ -127,9 +127,9 @@ describe('the switching boards', () => {
 describe('prerenderedBoards', () => {
   it('is the bare path, each drill alone and each board, every one a board the page shows', () => {
     const paths = prerenderedBoards().map((p) => `/leaderboards/${p.board.join('/')}`.replace(/\/$/, ''));
-    expect(paths.slice(0, 6)).toEqual(['/leaderboards', '/leaderboards/gridshot', '/leaderboards/flicks', '/leaderboards/precision', '/leaderboards/tracking', '/leaderboards/clusters']);
+    expect(paths.slice(0, 8)).toEqual(['/leaderboards', '/leaderboards/gridshot', '/leaderboards/flicks', '/leaderboards/precision', '/leaderboards/tracking', '/leaderboards/clusters', '/leaderboards/switchtrack', '/leaderboards/switchflick']);
     for (const b of BOARDS) expect(paths).toContain(boardHref(b, 'all'));
-    expect(paths).toHaveLength(6 + BOARDS.length);
+    expect(paths).toHaveLength(8 + BOARDS.length);
     for (const p of prerenderedBoards()) expect(parseBoard(p.board, 30000)).not.toBeNull();
   });
 });
