@@ -17,16 +17,17 @@ aimVer keeps its own names and look; no scenario names, art or branding from Kov
 ### Shared target motion (both drills)
 
 - `count` targets live at once (default 3). Owner: "multiple targets on screen".
-- Each target moves in a straight horizontal line at a constant angular speed, left and right (owner: "going in straight lines left and right"): along yaw at a fixed pitch, reversing at the edges of its range. No spontaneous direction changes, no vertical motion.
+- Each target moves in a straight horizontal line at a constant angular speed, left and right (owner: "going in straight lines left and right"): along yaw, reversing at the edges of its range. No spontaneous direction changes, no vertical motion.
 - Each target's speed is drawn per spawn, seeded, in `[minSpeedDegPerSec, maxSpeedDegPerSec]`, so live targets move at different speeds (builder's call: default 10..26 deg/s). Its starting direction is seeded.
-- Each target is on its own height: a live target's pitch is drawn so that no two live targets' paths overlap (their pitches differ by at least the sum of their angular radii plus a gap, builder's call). Paths never cross, so the aim is never on two targets at once.
-- Range: yaw within `+-rangeYawDeg` (default 22), pitch within `+-spreadPitchDeg` (default 9) and above the floor clearance the other drills use. Every target stays wholly inside the reference view.
-- When a target dies a new one spawns at once, at a seeded height clear of the live ones, at least `minSpawnDeg` (default 10, builder's call) from the aim at that moment, so each kill is followed by a real move. Placement takes a bounded number of seeded attempts and then a deterministic fallback; never an unbounded loop.
+- All targets are at one height, eye level (pitch 0), on the same line and at the same distance (owner: "no up or down just left or right"). The aim never has to move up or down.
+- Targets never overlap: when two meet on the line they bounce off each other (both reverse at the moment their edges touch), like they do at the range's edges. So the aim is never on two targets at once.
+- Range: yaw within `+-rangeYawDeg` (default 22). Every target stays wholly inside the reference view.
+- When a target dies a new one spawns at once, at a seeded yaw on the line, clear of the live ones (not touching any), at least `minSpawnDeg` (default 10, builder's call) from the aim at that moment, so each kill is followed by a real move. Placement takes a bounded number of seeded attempts and then a deterministic fallback; never an unbounded loop.
 - Deterministic by seed: the same config and input log give the same run, as every drill does today. No allocation per tick or per frame after setup.
 
 ### switch tracking
 
-- Damage uses tracking's hit test (the aim ray hits the target's sphere). Paths never overlap; if two targets were ever hit at once, only the first in list order takes damage.
+- Damage uses tracking's hit test (the aim ray hits the target's sphere). Targets never overlap; if two were ever hit at once, only the first in list order takes damage.
 - Each target has health equal to `killMs` of damage (default 500 ms, builder's call). A target takes `TICK_MS` of damage on every tick where the mouse button is held **and** the aim is on it. Nothing else damages it; health does not come back.
 - No penalty for holding off target beyond the accuracy figure below.
 - Score: kills (whole number), higher is better. Result and HUD also show accuracy: ticks held on a target ÷ ticks held (0 when never held), and the HUD shows kills and accuracy live.
@@ -58,7 +59,7 @@ aimVer keeps its own names and look; no scenario names, art or branding from Kov
 - Names in the interface: `switch tracking`, `switch flicking`. Labels and numbers only, lowercase.
 - Lengths: 15, 30 and 60 s like the other timed drills, with leaderboards for all six (boards 14..19, after clusters).
 - Playlists: each new drill rates a step on the 0..100 scale the others use (builder's call: a reference score for 100, set from playtesting so a strong run is in the 80s, as the other drills' ratings were set).
-- Custom drills can change `count` (1..6), radius, distance, the speed range, `rangeYawDeg`, `spreadPitchDeg` and, for switch tracking, `killMs`, bounded like the other drills (builder's call on the bounds; every allowed combination must still fit `count` non-overlapping paths in view).
+- Custom drills can change `count` (1..6), radius, distance, the speed range, `rangeYawDeg` and, for switch tracking, `killMs`, bounded like the other drills (builder's call on the bounds; every allowed combination must still fit `count` targets on the line with room for each to move and for a spawn clear of the others).
 - Variants (tiny, mirrored) apply as they do to tracking. Modifiers (lifetime, shrink, move, sudden death) do not apply to either drill; funbox offers the drills with the twists tracking takes.
 
 ### Database (one live update)
@@ -94,7 +95,7 @@ Exact defaults where marked as the builder's call, the spawn-placement algorithm
 ## Review focus
 
 - A release that never arrives (blur, pointer-lock loss, pause, tab hidden, the run ending while held): the run must not keep damaging.
-- Two targets' paths overlapping after a respawn, or a target leaving the view, at the bounds of the custom editor.
+- Two targets overlapping after a respawn or a bounce (several meeting at once, a spawn next to a moving target), or a target leaving the view, at the bounds of the custom editor.
 - The daily, arcade and rooms not picking up the new drills through `DRILL_IDS`.
 - The other drills' logs staying AVL1 and byte-identical; old logs still verifying.
 - The migration's drill and board lists matching TypeScript exactly, and applied before the push.
