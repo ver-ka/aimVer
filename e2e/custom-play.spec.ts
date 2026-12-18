@@ -268,6 +268,19 @@ test('esc during a countdown pauses the playlist at the next step, with no setti
   await expect(page).toHaveURL(/\/$/);
 });
 
+test('the keys line: esc home at the start, esc pause while the playlist plays, esc quit when paused', async ({ page }) => {
+  await page.goto(URL);
+  await expect(page.getByText(CLICK_TO_START)).toBeVisible();
+  const keys = page.locator('.keys');
+  await expect(keys).toHaveText(/^R restart\s+F fullscreen\s+esc home$/);
+  await startPlaylist(page);
+  await expect(keys).toHaveText(/^R restart\s+F fullscreen\s+esc pause$/);
+  await expect(keys.locator('b')).toHaveText(['R', 'F', 'esc']);
+  await page.evaluate(() => window.__aimverInput!.loseLock());
+  await expect(page.getByTestId('overlay').getByRole('heading', { level: 1 })).toHaveText('paused · step 1 of 3');
+  await expect(keys).toHaveText(/^R restart\s+F fullscreen\s+esc quit$/);
+});
+
 test('an unknown preset id shows not found', async ({ page }) => {
   await page.goto('/play/custom/nope');
   await expect(page.getByText('not found')).toBeVisible();

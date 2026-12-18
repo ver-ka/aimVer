@@ -367,7 +367,8 @@ function PresetPlayer({ preset, mode }: { preset: Preset; mode: Mode }) {
       rawMissing={rawMissing}
       debug={debug}
       readDebug={readDebug}
-      escKey={view === 'playing' ? undefined : paused ? 'quit' : pauseOpen ? 'close settings' : undefined}
+      // Esc while playing releases the lock, which pauses the playlist
+      escKey={view === 'playing' ? 'pause' : paused ? 'quit' : pauseOpen ? 'close settings' : undefined}
       hud={
         <>
           <Hud
