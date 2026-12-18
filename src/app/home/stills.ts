@@ -7,6 +7,8 @@ import flicks from './stills/flicks.webp';
 import gridshot from './stills/gridshot.webp';
 import map from './stills/map.webp';
 import precision from './stills/precision.webp';
+import switchflick from './stills/switchflick.webp';
+import switchtrack from './stills/switchtrack.webp';
 import tracking from './stills/tracking.webp';
 
 /**
@@ -20,9 +22,8 @@ export const STILLS: Readonly<Record<StillName, StaticImageData>> = {
   precision,
   tracking,
   clusters,
-  // Task 5 replaces: the switch drills show the tracking still until their own are made.
-  switchtrack: tracking,
-  switchflick: tracking,
+  switchtrack,
+  switchflick,
   finder,
   custom,
 };

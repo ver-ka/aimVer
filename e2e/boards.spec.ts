@@ -1254,7 +1254,7 @@ test.describe('board runs', () => {
     await page.evaluate(() => window.__aimverFake!.set({ session: null }));
     await page.reload();
     await expect(page.getByRole('link', { name: 'sign in', exact: true })).toBeVisible();
-    await expect(page.getByTestId('drill-card')).toHaveCount(5);
+    await expect(page.getByTestId('drill-card')).toHaveCount(7);
     await expect(page.locator('[data-testid^="rank-"]')).toHaveCount(0);
   });
 });

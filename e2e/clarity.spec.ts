@@ -75,7 +75,7 @@ const CLARITY_SCREENS: { name: string; path: string; ready: (page: Page) => Prom
     name: 'home',
     path: '/',
     ready: async (page) => {
-      await expect(page.getByTestId('drill-card')).toHaveCount(5);
+      await expect(page.getByTestId('drill-card')).toHaveCount(7);
       await expect(page.getByTestId('convert-card')).toBeVisible();
     },
     selector: 'main.page',

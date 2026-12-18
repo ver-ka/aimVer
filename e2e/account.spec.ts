@@ -774,7 +774,7 @@ test.describe('without a backend', () => {
     await expect(nav(page).getByRole('link', { name: 'sign in', exact: true })).toHaveCount(0);
     await expect(nav(page).getByRole('link', { name: 'account', exact: true })).toHaveCount(0);
     await page.goto('/');
-    await expect(page.getByTestId('drill-card')).toHaveCount(5);
+    await expect(page.getByTestId('drill-card')).toHaveCount(7);
     await expect(nav(page).getByRole('link', { name: 'sign in', exact: true })).toHaveCount(0);
   });
 });

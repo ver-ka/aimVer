@@ -18,6 +18,7 @@ import { finderCardView } from './home/finder';
 import { FunboxCard } from './home/FunboxCard';
 import { FinderCard } from './home/FinderCard';
 import { RoomsCard } from './home/RoomsCard';
+import { SKILLS } from './home/skills';
 import { STILLS } from './home/stills';
 import { useShowDelay } from './home/useShowDelay';
 import { DailyCard } from './home/DailyCard';
@@ -132,38 +133,43 @@ export default function Home() {
           <DailyCard view={dailyView} previewing={preview.shown === 'daily'} onPreview={(on) => preview.show(on ? 'daily' : null)} />
         </section>
       )}
-      <section className="home-sec">
-        <div className="home-line">
-          <h2 className="home-h">drills</h2>
-          <div className="seg" role="group" aria-label="duration">
-            {DURATIONS.map((d) => (
-              <button
+      {SKILLS.map((skill, i) => (
+        <section key={skill.label} className="home-sec">
+          <div className="home-line">
+            <h2 className="home-h">{skill.label}</h2>
+            {/* The length bar sits on the first skill's line, over all of them. */}
+            {i === 0 && (
+              <div className="seg" role="group" aria-label="duration">
+                {DURATIONS.map((d) => (
+                  <button
+                    key={d}
+                    type="button"
+                    className={d === durationMs ? 'on' : undefined}
+                    aria-pressed={d === durationMs}
+                    onClick={() => updateSettings((cur) => ({ ...cur, durationMs: d }))}
+                  >
+                    {d / 1000}
+                  </button>
+                ))}
+              </div>
+            )}
+          </div>
+          <div className="modes">
+            {skill.drills.map((d) => (
+              <DrillCard
                 key={d}
-                type="button"
-                className={d === durationMs ? 'on' : undefined}
-                aria-pressed={d === durationMs}
-                onClick={() => updateSettings((cur) => ({ ...cur, durationMs: d }))}
-              >
-                {d / 1000}
-              </button>
+                drill={d}
+                best={bests ? bests[d] : undefined}
+                rank={ranks?.[d] ?? null}
+                durationMs={durationMs}
+                still={STILLS[d]}
+                previewing={preview.shown === d}
+                onPreview={preview.show}
+              />
             ))}
           </div>
-        </div>
-        <div className="modes">
-          {DRILL_IDS.map((d) => (
-            <DrillCard
-              key={d}
-              drill={d}
-              best={bests ? bests[d] : undefined}
-              rank={ranks?.[d] ?? null}
-              durationMs={durationMs}
-              still={STILLS[d]}
-              previewing={preview.shown === d}
-              onPreview={preview.show}
-            />
-          ))}
-        </div>
-      </section>
+        </section>
+      ))}
       <section className="home-sec">
         <div className="home-line">
           <h2 className="home-h">tools</h2>

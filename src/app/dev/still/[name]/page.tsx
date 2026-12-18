@@ -41,7 +41,7 @@ function Still({ name }: { name: StillName }) {
     canvas.style.width = `${STILL_WIDTH}px`;
     canvas.style.height = `${STILL_HEIGHT}px`;
     el.append(canvas);
-    const { targets, aim, fov } = stillScene(name);
+    const { targets, aim, fov, health } = stillScene(name);
     const query = new URLSearchParams(location.search);
     const look = query.get('look');
     const extra = extraStill(query.get('extra'));
@@ -50,6 +50,8 @@ function Still({ name }: { name: StillName }) {
     const arena = createArena(canvas, { fullDetail: query.get('detail') === 'full', ...(extra ? { clock: () => clockMs } : {}) });
     arena.setDisplay(resolveDisplay(extra && extra.scene === name ? extraDisplay(extra) : look === null ? cardDisplay() : lookDisplay(isStillLook(look) ? look : 'default')));
     arena.setVerticalFov(fov);
+    // A switchtrack still's targets shaded by their health, as play draws them (read at setTargets).
+    if (health) arena.setHealth((i) => health[i] ?? 1);
     arena.setTargets(targets);
     arena.resize();
     if (extra && extra.scene === name && extra.ringAge !== undefined) {

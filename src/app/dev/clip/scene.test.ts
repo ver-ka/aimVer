@@ -3,9 +3,10 @@ import { describe, expect, test } from 'vitest';
 import { DRILL_IDS, anglesTo, type Target } from '../../../sim';
 import { POP_MS } from '../../../render/pop';
 import { stillScene } from '../still/scene';
-import { CLIP_BYTES_MAX, CLIP_FPS, CLIP_HEIGHT, CLIP_WIDTH, clipAimEnds, clipFov, clipFrames, clipInput, clipMs, clipPlayer, trackingSeamError, type ClipFrame } from './scene';
+import { CLIP_BYTES_MAX, CLIP_FPS, CLIP_HEIGHT, CLIP_WIDTH, STRAFE_CLIPS, clipAimEnds, clipFov, clipFrames, clipInput, clipMs, clipPlayer, strafeClip, trackingSeamError, type ClipFrame } from './scene';
 
-const CLICKERS = DRILL_IDS.filter((d) => d !== 'tracking');
+// Switchtrack holds rather than clicks: its kills are tested on their own below.
+const CLICKERS = DRILL_IDS.filter((d) => d !== 'tracking' && d !== 'switchtrack');
 const FRAME_MS = 1000 / CLIP_FPS;
 
 const places = (l: readonly Target[]) => l.map(({ x, y, z, r }) => ({ x, y, z, r })).sort((a, b) => a.x - b.x || a.y - b.y || a.z - b.z);
@@ -118,6 +119,45 @@ describe('clip scenes', () => {
     const out = { yaw: second.yaw - first.yaw, pitch: second.pitch - first.pitch };
     expect(Math.hypot(into.yaw - out.yaw, into.pitch - out.pitch)).toBeLessThanOrEqual(0.2);
     expect(Math.hypot(last.yaw - before.yaw, last.pitch - before.pitch)).toBeGreaterThan(0);
+  });
+
+  test.each(['switchtrack', 'switchflick'] as const)('%s: the aim ends within half a degree of where it began, stepping as it began', (d) => {
+    const { seed, fromMs } = STRAFE_CLIPS[d];
+    const r = strafeClip(d, seed, fromMs);
+    expect(r.input).toEqual(clipInput(d));
+    expect(r.seamErr).toBeLessThanOrEqual(0.5);
+    // a run of its own, past the still's (and none of the still's clicks before it)
+    expect(r.input.cfg.seed).not.toBe(0x5717);
+    expect(r.input.evs.every(([t]) => t >= fromMs)).toBe(true);
+    // every frame shows the whole line
+    for (const f of frames(d)) expect(f.targets).toHaveLength(3);
+  });
+
+  test("switchtrack: the button pressed at the first frame and never let go; several kills, each popping its target, none ringing at the seam; health drawn as it drains", () => {
+    const input = clipInput('switchtrack');
+    const end = input.fromMs + clipMs('switchtrack');
+    const downs = input.evs.filter(([, kind]) => kind === 1);
+    expect(downs.map(([t]) => t)).toEqual([input.fromMs]);
+    const all = frames('switchtrack');
+    expect(all[0].pops).toEqual([]);
+    const pops = all.flatMap((f) => f.pops.map((p) => ({ ...p, frame: f.t })));
+    expect(pops.length).toBeGreaterThanOrEqual(4);
+    // each pop is where a target was drawn on the frame before, and that target is gone
+    for (const p of pops) {
+      const i = all.findIndex((f) => f.t === p.frame);
+      const before = all[i - 1].targets.find((t) => t.x === p.x && t.y === p.y && t.z === p.z);
+      expect(before).toBeDefined();
+      expect(all[i].targets.some((t) => t.id === before!.id)).toBe(false);
+    }
+    expect(Math.max(...pops.map((p) => p.t))).toBeLessThanOrEqual(end - FRAME_MS - POP_MS);
+    for (const f of all) {
+      expect(f.health).toHaveLength(f.targets.length);
+      for (const h of f.health!) expect(h > 0 && h <= 1).toBe(true);
+    }
+    // some target is part drained on some frame
+    expect(all.some((f) => f.health!.some((h) => h < 0.5))).toBe(true);
+    // the other drills draw no health
+    expect(frames('switchflick')[0].health).toBeNull();
   });
 
   // Node runs scripts/clips.mts by type stripping, so it imports nothing from the app and writes the

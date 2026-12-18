@@ -340,6 +340,9 @@ html[data-session] .wk-slot:empty { height: 85px; margin: 0 0 16px; background: 
   .modes > .mode[data-drill='tracking'] > .clip { object-position: 25% 50%; }
   /* an odd card out takes the whole last row */
   .mode:last-child:nth-child(odd) { grid-column: 1 / -1; }
+  /* clicking's last two, precision and clusters, a row each: beside clusters (its count on a line of its own makes
+     its card taller) precision's crop narrows and puts a target under its rank */
+  .modes > .mode[data-drill='precision'], .modes > .mode[data-drill='clusters'] { grid-column: 1 / -1; }
   .tools { grid-template-columns: minmax(0, 1fr); gap: 10px; }
   .wk { display: grid; gap: 14px; margin-bottom: 12px; padding: 16px; }
   html[data-session] .wk-slot:empty { height: 161px; margin-bottom: 12px; }

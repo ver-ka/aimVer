@@ -22,11 +22,15 @@ export const STILL_QUALITY = 0.6;
 /** Most bytes a still file may have: 24 KiB. */
 export const STILL_BYTES_MAX = 24_576;
 
-/** What one still draws: these targets, seen along `aim` with a vertical fov of `fov` degrees. */
+/**
+ * What one still draws: these targets, seen along `aim` with a vertical fov of `fov` degrees. `health`
+ * (switchtrack): each target's health, 0..1 in list order, drawn shaded as in play; absent, all whole.
+ */
 export interface StillScene {
   targets: readonly Target[];
   aim: Aim;
   fov: number;
+  health?: readonly number[];
 }
 
 const SEED = 0x5717;
@@ -71,6 +75,41 @@ export function stillRun<D extends DrillId>(drill: D, params?: Partial<DrillPara
  */
 export const STILL_HITS = { gridshot: 54, flicks: 7, precision: 24, clusters: 0 } as const;
 export const STILL_TRACKING_MS = 1200;
+/**
+ * The switching drills' stills: the line this many ms in, where its three targets are about five
+ * degrees apart and close together (6708: yaw -3.9, 1.0 and 6.4; 16948: -1.1, 4.3 and 9.9).
+ * Switchtrack's has been held on its middle target for its last STILL_HELD_MS, so that target is part
+ * drained.
+ */
+export const STILL_STRAFE_MS = { switchtrack: 6708, switchflick: 16948 } as const;
+export const STILL_HELD_MS = 300;
+
+/** A target's yaw, degrees. */
+const yawOf = (t: Target): number => anglesTo(t.x, t.y, t.z).yaw;
+
+/**
+ * Switchtrack: the button pressed at `from` and held to `to`, the aim put on the centre of the target
+ * with id `id` every tick with whole mouse counts (from under 500 ms of it, so it is not killed); then
+ * each target's health in list order.
+ */
+export function stillHold(r: Run, id: number, from: number, to: number): number[] {
+  for (let t = from; t <= to; t += 2) {
+    r.advance(t);
+    const tg = r.targets().find((x) => x.id === id)!;
+    const a = anglesTo(tg.x, tg.y, tg.z);
+    r.move(t, Math.round((r.aim.yaw - a.yaw) / DEG_PER_COUNT), Math.round((r.aim.pitch - a.pitch) / DEG_PER_COUNT));
+    if (t === from) r.down(t);
+  }
+  r.advance(to);
+  return r.targets().map((_, i) => r.liveHealth(i));
+}
+
+/**
+ * The switching stills' cameras: the line's three targets centred about 65% across the frame and
+ * two thirds down, under the card's figures and beside its play link, at 1440 and at 390.
+ */
+const STRAFE_AIM: Record<'switchtrack' | 'switchflick', Aim> = { switchtrack: { yaw: 8.85, pitch: 4.5 }, switchflick: { yaw: 12.8, pitch: 4.5 } };
+const STRAFE_FOV = 30;
 
 const finderBlock = () => new FinderBlock(blockConfig(SEED, DEG_PER_COUNT));
 
@@ -99,10 +138,21 @@ export function stillScene(name: StillName): StillScene {
       r.advance(STILL_TRACKING_MS);
       return { targets: stillPlay(r, 0), aim: { yaw: 25.7, pitch: -1.2 }, fov: 14 };
     }
-    // Task 5 replaces: the opening line, framed whole, until the switch drills' stills are made.
-    case 'switchtrack':
-    case 'switchflick':
-      return { targets: stillPlay(stillRun(name), 0), aim: { yaw: 0, pitch: 0 }, fov: 28 };
+    // The line STILL_STRAFE_MS in: its three targets low across the middle and the right of the card,
+    // below its figures; switchtrack's middle one part drained by a hold.
+    case 'switchflick': {
+      const r = stillRun('switchflick');
+      r.advance(STILL_STRAFE_MS.switchflick);
+      return { targets: stillPlay(r, 0), aim: STRAFE_AIM.switchflick, fov: STRAFE_FOV };
+    }
+    case 'switchtrack': {
+      const r = stillRun('switchtrack');
+      const at = STILL_STRAFE_MS.switchtrack;
+      r.advance(at - STILL_HELD_MS);
+      const middle = [...r.targets()].sort((p, q) => yawOf(p) - yawOf(q))[1];
+      const health = stillHold(r, middle.id, at - STILL_HELD_MS, at);
+      return { targets: stillPlay(r, 0), aim: STRAFE_AIM.switchtrack, fov: STRAFE_FOV, health };
+    }
     // The whole first wave.
     case 'clusters':
       return { targets: stillPlay(stillRun('clusters'), STILL_HITS.clusters), aim: { yaw: 0.3, pitch: 3.2 }, fov: 28 };

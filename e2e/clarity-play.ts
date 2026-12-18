@@ -374,5 +374,5 @@ export async function readyHomeDaily(page: Page, out = false): Promise<void> {
   await expect(page.getByTestId('daily-card-title')).toHaveText(/^daily #\d+$/);
   if (out) await expect(page.getByTestId('daily-card-prompt')).toBeVisible();
   else await expect(page.getByTestId('daily-card-rank')).toBeVisible();
-  await expect(page.getByTestId('drill-card')).toHaveCount(5);
+  await expect(page.getByTestId('drill-card')).toHaveCount(7);
 }

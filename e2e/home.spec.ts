@@ -9,6 +9,7 @@ import { boardName } from '../src/app/leaderboards/logic';
 import { fmtCm, inGameSens, roundCm, sessionRecord, type FinderEstimate } from '../src/finder';
 import { BUILTIN_PRESETS } from '../src/preset';
 import { CLUSTERS_CAP_MS, DRILL_IDS, clustersScore, resolveParams, type RunConfig } from '../src/sim';
+import { SKILLS } from '../src/app/home/skills';
 import { DEFAULT_SETTINGS, PRESETS_KEY, SETTINGS_KEY, type FinderSession, type RunSummary } from '../src/store';
 import { SESSION_HINT_KEY } from '../src/account/sessionHint';
 import { newPreset } from '../src/app/custom/logic';
@@ -36,6 +37,13 @@ import { formatScoreFigure, scoreUnit } from '../src/game/setup';
 // where a run is played.
 
 const week = (page: Page) => page.getByTestId('week');
+/** The drill cards in the page's order: by skill (SKILLS), each skill's in its own grid. */
+const HOME_ORDER = SKILLS.flatMap((k) => k.drills);
+/** The drills with boards, whose bests the fake's demo player has (its runs are made board by board). */
+const BOARDED = new Set<string>(BOARDS.map((b) => b.drill));
+/** The best figures of the boarded drills' cards. */
+const boardedBests = (page: Page) =>
+  page.locator('[data-testid="drill-card"]').evaluateAll((els, on) => els.filter((e) => on.includes(e.getAttribute('data-drill')!)).map((e) => e.querySelector('.n')!.textContent), [...BOARDED]);
 const slotHeight = (page: Page) => page.locator('.wk-slot').evaluate((e) => e.getBoundingClientRect().height);
 const marked = (page: Page) => page.evaluate(() => document.documentElement.hasAttribute('data-session'));
 
@@ -56,7 +64,7 @@ function accountRun(userId: string, s: RunSummary): FakeRun {
 
 test('signed out, or with no account service, home has no strip', async ({ page }) => {
   await open(page);
-  await expect(page.getByTestId('drill-card')).toHaveCount(5);
+  await expect(page.getByTestId('drill-card')).toHaveCount(DRILL_IDS.length);
   await expect(page.getByTestId('best-gridshot')).toHaveText('-');
   await expect(week(page)).toHaveCount(0);
   expect(await slotHeight(page)).toBe(0);
@@ -72,7 +80,7 @@ test('signed out, or with no account service, home has no strip', async ({ page 
   await fake(page, { session: null });
   await page.reload();
   await expect(page.getByRole('link', { name: 'sign in', exact: true })).toBeVisible();
-  await expect(page.getByTestId('drill-card')).toHaveCount(5);
+  await expect(page.getByTestId('drill-card')).toHaveCount(DRILL_IDS.length);
   await expect(week(page)).toHaveCount(0);
   // The session read cleared the hint: no room is held.
   expect(await marked(page)).toBe(false);
@@ -344,19 +352,19 @@ test('the rooms card sits after funbox and opens /rooms', async ({ page }) => {
   await expect(page).toHaveURL('/rooms');
 });
 
-test('home: drills then tools; each drill, finder and custom card with its still', async ({ page }) => {
+test('home: the skills then tools; each drill, finder and custom card with its still', async ({ page }) => {
   await page.goto('/');
-  await expect(page.getByTestId('drill-card')).toHaveCount(5);
+  await expect(page.getByTestId('drill-card')).toHaveCount(DRILL_IDS.length);
   await expect(finderCard(page)).toBeVisible();
   await expect(customCard(page)).toBeVisible();
   // The convert card has no still: nothing set, and nothing drawn behind it.
   await expect(page.getByTestId('convert-card')).toBeVisible();
   expect(await page.getByTestId('convert-card').evaluate((e) => [getComputedStyle(e).getPropertyValue('--still').trim(), getComputedStyle(e, '::before').backgroundImage])).toEqual(['', 'none']);
-  await expect(page.getByRole('heading', { level: 2 })).toHaveText(['drills', 'tools']);
+  await expect(page.getByRole('heading', { level: 2 })).toHaveText([...SKILLS.map((k) => k.label), 'tools']);
   // The length bar sits on the drills line.
   await expect(page.locator('.home-line').first().getByRole('group', { name: 'duration' })).toBeVisible();
   // Each card's still, its own: a statically imported WebP drawn on the card's ::before layer.
-  const names = [...DRILL_IDS, 'finder', 'custom'];
+  const names = [...HOME_ORDER, 'finder', 'custom'];
   const stills = await page.locator(CARDS).evaluateAll((els) => els.map((e) => ({ v: getComputedStyle(e).getPropertyValue('--still').trim(), bg: getComputedStyle(e, '::before').backgroundImage })));
   expect(stills).toHaveLength(names.length);
   stills.forEach((s, i) => {
@@ -430,7 +438,7 @@ test('at 1440 and 390 no still puts a target under its card\'s text, nor an outl
     await expect(page.getByTestId('week-place')).toHaveCount(3);
     for (const d of ['gridshot', 'flicks', 'precision', 'tracking']) await expect(page.getByTestId(`rank-${d}`)).toBeVisible();
     // the bests read: every drill's figure, not its dash
-    await expect.poll(() => page.locator('[data-testid="drill-card"] .n').allTextContents()).not.toContain('-');
+    await expect.poll(() => boardedBests(page)).not.toContain('-');
     const found = await page.locator(CARDS).evaluateAll(async (cards, [og, gg]) => {
       const out: string[] = [];
       for (const card of cards) {
@@ -506,7 +514,7 @@ test('the stills do not hold up first paint', async ({ page }) => {
   await expect(first.getByRole('link', { name: 'play' })).toBeVisible({ timeout: 1000 });
   await expect.poll(() => held.length).toBeGreaterThan(0);
   // A still asked for and still held, the cards' text is on screen.
-  await expect(page.getByTestId('drill-card')).toHaveCount(5);
+  await expect(page.getByTestId('drill-card')).toHaveCount(DRILL_IDS.length);
   for (const card of await page.locator(CARDS).all()) await expect(card.getByRole('heading', { level: 3 })).toBeVisible();
   expect(held.length).toBeGreaterThan(0);
   for (const r of held) await r.continue();
@@ -594,12 +602,12 @@ test.describe('screens, previewing', () => {
       await page.setViewportSize({ width: 1440, height: 900 });
       await open(page);
       await expect(page.getByTestId('week-place')).toHaveCount(3);
-      await expect.poll(() => page.locator('[data-testid="drill-card"] .n').allTextContents()).not.toContain('-');
+      await expect.poll(() => boardedBests(page)).not.toContain('-');
       await page.waitForLoadState('load');
       await away(page);
       await page.waitForTimeout(200);
       await page.screenshot({ path: path.join(DIR!, `home-a2-${t.theme}-rest.png`) });
-      await page.locator('.modes').screenshot({ path: path.join(DIR!, `home-a2-${t.theme}-cards-rest.png`) });
+      await page.locator('main').screenshot({ path: path.join(DIR!, `home-a2-${t.theme}-cards-rest.png`) });
       for (const d of DRILL_IDS) {
         await rest(page, d);
         const clip = page.getByTestId('clip');
@@ -612,7 +620,7 @@ test.describe('screens, previewing', () => {
         });
         await page.waitForTimeout(250);
         if (d === 'flicks') await page.screenshot({ path: path.join(DIR!, `home-a2-${t.theme}-previewing-${d}.png`) });
-        await page.locator('.modes').screenshot({ path: path.join(DIR!, `home-a2-${t.theme}-cards-${d}.png`) });
+        await page.locator('.modes').filter({ has: page.locator(`[data-drill="${d}"]`) }).screenshot({ path: path.join(DIR!, `home-a2-${t.theme}-cards-${d}.png`) });
         await away(page);
         await expect(clip).toHaveCount(0);
       }
@@ -620,12 +628,17 @@ test.describe('screens, previewing', () => {
   }
 });
 
-test('home: sectioned Drills and Tools; each drill card is named for its drill and plays by a button link with the play icon', async ({ page }) => {
+test('home: sectioned by skill, then tools; each drill card is named for its drill and plays by a button link with the play icon', async ({ page }) => {
   await page.goto('/');
-  await expect(page.getByRole('heading', { level: 2 })).toHaveText(['drills', 'tools']);
+  await expect(page.getByRole('heading', { level: 2 })).toHaveText([...SKILLS.map((k) => k.label), 'tools']);
+  // one grid of cards under each skill's label
+  for (const k of SKILLS) {
+    const sec = page.locator('.home-sec').filter({ has: page.getByRole('heading', { level: 2, name: k.label, exact: true }) });
+    expect(await sec.locator('.modes [data-testid="drill-card"]').evaluateAll((els) => els.map((e) => e.getAttribute('data-drill')))).toEqual([...k.drills]);
+  }
   const cards = page.getByTestId('drill-card');
-  await expect(cards).toHaveCount(5);
-  for (const [i, d] of DRILL_IDS.entries()) {
+  await expect(cards).toHaveCount(DRILL_IDS.length);
+  for (const [i, d] of HOME_ORDER.entries()) {
     const card = cards.nth(i);
     await expect(card.getByRole('heading', { level: 3 })).toHaveText(drillName(d));
     const play = card.getByRole('link', { name: 'play' });
@@ -663,30 +676,43 @@ const boxesOf = (page: Page, selector: string) =>
     }),
   );
 
-/** The five drill cards: one row in DRILL_IDS order, one height (186 or more), their play links level; each card's text and play link. */
+/**
+ * The drill cards: a row per skill in SKILLS order, each in its own grid of five columns (the cards one
+ * width), one height (186 or more), each row's play links level; each card's text and play link.
+ */
 async function drillRow(page: Page, ranked: boolean): Promise<void> {
   const cards = page.getByTestId('drill-card');
-  await expect(cards).toHaveCount(5);
-  expect(await cards.evaluateAll((els) => els.map((e) => e.getAttribute('data-drill')))).toEqual([...DRILL_IDS]);
+  await expect(cards).toHaveCount(DRILL_IDS.length);
+  expect(await cards.evaluateAll((els) => els.map((e) => e.getAttribute('data-drill')))).toEqual(HOME_ORDER);
   const boxes = await boxesOf(page, '[data-testid="drill-card"]');
-  expect(new Set(boxes.map((b) => b.y)).size, 'one row').toBe(1);
-  expect(Math.max(...boxes.map((b) => b.h)) - Math.min(...boxes.map((b) => b.h)), 'one height').toBeLessThan(0.5);
-  expect(boxes[0].h).toBeGreaterThanOrEqual(186);
   const plays = await boxesOf(page, '[data-testid="drill-card"] .go');
-  expect(plays).toHaveLength(5);
-  expect(Math.max(...plays.map((b) => b.bottom)) - Math.min(...plays.map((b) => b.bottom)), 'play links level').toBeLessThanOrEqual(1);
-  for (const [i, d] of DRILL_IDS.entries()) {
+  expect(plays).toHaveLength(DRILL_IDS.length);
+  let at = 0;
+  for (const k of SKILLS) {
+    const row = boxes.slice(at, at + k.drills.length);
+    expect(new Set(row.map((b) => b.y)).size, `${k.label}: one row`).toBe(1);
+    const level = plays.slice(at, at + k.drills.length);
+    expect(Math.max(...level.map((b) => b.bottom)) - Math.min(...level.map((b) => b.bottom)), `${k.label}: play links level`).toBeLessThanOrEqual(1);
+    at += k.drills.length;
+  }
+  expect(new Set(boxes.map((b) => b.y)).size, 'a row per skill').toBe(SKILLS.length);
+  expect(Math.max(...boxes.map((b) => b.h)) - Math.min(...boxes.map((b) => b.h)), 'one height').toBeLessThan(0.5);
+  expect(Math.max(...boxes.map((b) => b.w)) - Math.min(...boxes.map((b) => b.w)), 'one width').toBeLessThan(0.5);
+  expect(boxes[0].h).toBeGreaterThanOrEqual(186);
+  for (const [i, d] of HOME_ORDER.entries()) {
     const card = cards.nth(i);
-    await expect(card.getByRole('heading', { level: 3 })).toHaveText(d);
+    await expect(card.getByRole('heading', { level: 3 })).toHaveText(drillName(d));
     const best = card.getByTestId(`best-${d}`);
-    if (ranked) await expect(best).not.toHaveText('-');
+    // ranked: the demo player's best on every drill with boards
+    const has = ranked && BOARDED.has(d);
+    if (has) await expect(best).not.toHaveText('-');
     else await expect(best).toHaveText('-');
     await expect(card.locator('.u')).toHaveText(`best ${scoreUnit(d)}`);
     if (d === 'clusters') await expect(card.getByTestId('card-count')).toHaveText('150 kills');
     else await expect(card.getByTestId('card-count')).toHaveCount(0);
     // ranked: the board tag beside the best
-    if (ranked) await expect(card.getByTestId(`rank-${d}`)).toHaveText(/^#\d+$/);
-    if (!ranked) await expect(card.locator('.rank')).toHaveCount(0);
+    if (has) await expect(card.getByTestId(`rank-${d}`)).toHaveText(/^#\d+$/);
+    else await expect(card.locator('.rank')).toHaveCount(0);
     const play = card.getByRole('link', { name: 'play' });
     await expect(play).toHaveAttribute('href', `/play/${d}`);
     await expect(play).toHaveClass(/\bbtn\b/);
@@ -698,7 +724,7 @@ async function drillRow(page: Page, ranked: boolean): Promise<void> {
   }
 }
 
-test('the drill cards: one row of five at 1440, one height, play level; with no runs and ranked', async ({ page }) => {
+test('the drill cards: a row per skill at 1440, one size, play level; with no runs and ranked', async ({ page }) => {
   await page.setViewportSize({ width: 1440, height: 900 });
   await open(page);
   await drillRow(page, false);
@@ -706,7 +732,7 @@ test('the drill cards: one row of five at 1440, one height, play level; with no 
   await useFake(page, asPlayer(fixtureState(FIXTURE_NOW), 'demo'));
   await page.reload();
   await expect(page.getByTestId('week-place')).toHaveCount(3);
-  await expect.poll(() => page.locator('[data-testid="drill-card"] .n').allTextContents()).not.toContain('-');
+  await expect.poll(() => boardedBests(page)).not.toContain('-');
   await drillRow(page, true);
 });
 
@@ -824,7 +850,7 @@ for (const t of THEMES) {
     const light = t.mode === 'light';
     const daily = page.getByTestId('daily-card');
     await expect(daily).toHaveAttribute('data-drill', /.+/);
-    await expect(page.getByTestId('drill-card')).toHaveCount(5);
+    await expect(page.getByTestId('drill-card')).toHaveCount(DRILL_IDS.length);
     for (const card of [...(await page.getByTestId('drill-card').all()), daily]) await expect(card).toHaveCSS('border-top-color', rgbOfHex(accent));
     await expect(page.locator('.nav .logo')).toHaveCSS('color', rgbOfHex(accent));
     await expect(page.locator('.nav .logo-v')).toHaveCSS('color', rgbOfHex(accent));
@@ -881,9 +907,9 @@ async function rest(page: Page, drill: string, ms = 400): Promise<void> {
   await page.waitForTimeout(ms);
 }
 
-/** The pointer off every card: on the page's heading line, beside the drills label. */
+/** The pointer off every card: on the page's heading line, beside the first skill's label. */
 async function away(page: Page): Promise<void> {
-  const line = page.locator('.home-line').filter({ hasText: 'drills' });
+  const line = page.locator('.home-line').filter({ hasText: SKILLS[0].label });
   await line.scrollIntoViewIfNeeded();
   const b = (await line.boundingBox())!;
   await page.mouse.move(b.x + b.width / 2, b.y + b.height / 2);
@@ -910,7 +936,7 @@ test('no clip is fetched on load, nor while the pointer sweeps across the cards'
   });
   await page.setViewportSize({ width: 1440, height: 900 });
   await page.goto('/');
-  await expect(page.getByTestId('drill-card')).toHaveCount(5);
+  await expect(page.getByTestId('drill-card')).toHaveCount(DRILL_IDS.length);
   // the settings read on the client: the page is live
   await expect(page.getByRole('group', { name: 'duration' }).locator('[aria-pressed="true"]')).toHaveCount(1);
   await page.waitForLoadState('load');
@@ -918,11 +944,13 @@ test('no clip is fetched on load, nor while the pointer sweeps across the cards'
   const y = boxes[0].y + boxes[0].h / 2;
   await page.mouse.move(boxes[0].x - 20, y);
   await page.evaluate(() => ((window as unknown as { __entered: [string, number][] }).__entered = []));
-  await page.mouse.move(boxes[4].x + boxes[4].w + 20, y, { steps: 15 });
+  // across the first skill's row
+  const last = boxes[SKILLS[0].drills.length - 1];
+  await page.mouse.move(last.x + last.w + 20, y, { steps: 15 });
   const left = await page.evaluate(() => performance.now());
   const entered = await page.evaluate(() => (window as unknown as { __entered: [string, number][] }).__entered);
-  // the sweep crossed every card, under 100 ms on each
-  expect(entered.map(([d]) => d)).toEqual([...DRILL_IDS]);
+  // the sweep crossed every card of the row, under 100 ms on each
+  expect(entered.map(([d]) => d)).toEqual([...SKILLS[0].drills]);
   const spent = entered.map(([, t], i) => (entered[i + 1]?.[1] ?? left) - t);
   for (const ms of spent) expect(ms, `on a card for ${Math.round(ms)} ms`).toBeLessThan(100);
   await page.waitForTimeout(400);
@@ -1133,7 +1161,7 @@ for (const t of SHEET_THEMES) {
     if (t.mode === 'light') await expect(page.locator('html')).toHaveAttribute('data-mode', 'light');
     else await expect(page.locator('html')).not.toHaveAttribute('data-mode', 'light');
     await expect(page.getByTestId('week-place')).toHaveCount(3);
-    await expect.poll(() => page.locator('[data-testid="drill-card"] .n').allTextContents()).not.toContain('-');
+    await expect.poll(() => boardedBests(page)).not.toContain('-');
     for (const d of ['gridshot', 'flicks', 'precision', 'tracking']) await expect(page.getByTestId(`rank-${d}`)).toBeVisible();
     const low: string[] = [];
     // two to a row at 800 and on a phone (390): the cards lose their height, so the text sits lower under the scrim
@@ -1148,7 +1176,7 @@ for (const t of SHEET_THEMES) {
         expect(clipFilter).toBe(stillFilter);
         expect(clipFilter).toBe(`url("#${tintId('accent', t.mode === 'light')}")`);
         // 2 s, and a frame either side of it
-        for (const at of [1, 2, 3]) low.push(...(await clipContrasts(page, `[data-testid="drill-card"][data-drill="${d}"]`, d, at)));
+        for (const at of [1, 2, 3]) low.push(...(await clipContrasts(page, `[data-testid="drill-card"][data-drill="${d}"]`, drillName(d), at)));
         await away(page);
         await expect(page.getByTestId('clip')).toHaveCount(0);
       }
@@ -1178,7 +1206,7 @@ for (const t of THEMES) {
     const stills = await page.getByTestId('drill-card').evaluateAll((cards) =>
       cards.map((c) => [c.getAttribute('data-drill')!, getComputedStyle(c, '::before').backgroundImage] as const),
     );
-    expect(stills.map(([d]) => d)).toEqual([...DRILL_IDS]);
+    expect(stills.map(([d]) => d)).toEqual(HOME_ORDER);
     const low: string[] = [];
     for (const width of [1440, 800, 390]) {
       await page.setViewportSize({ width, height: 900 });
@@ -1259,7 +1287,7 @@ test.describe('the daily card', () => {
     await useFake(page, s);
     await open(page);
     // between the week strip and the drills, in its own section
-    await expect(page.getByRole('heading', { level: 2 })).toHaveText(['daily', 'drills', 'tools']);
+    await expect(page.getByRole('heading', { level: 2 })).toHaveText(['daily', ...SKILLS.map((k) => k.label), 'tools']);
     await expect(page.getByTestId('daily-card-title')).toHaveText(`daily #${BOARD_TODAY}`);
     await expect(card(page).locator('.dc-tags li')).toHaveText([drillName(today.drill), runLabel(today.drill, today.durationMs), TWIST_NAME[today.twist]]);
     await expect(card(page)).toHaveAttribute('data-drill', today.drill);
@@ -1343,14 +1371,14 @@ test.describe('the daily card', () => {
   test('no daily (epoch in the future) or a failed read: no card, and the drills still show', async ({ page }) => {
     await useFake(page, { ...dailyWorld(), dailyEpoch: '2099-01-01' });
     await open(page);
-    await expect(page.getByTestId('drill-card')).toHaveCount(5);
-    await expect(page.getByRole('heading', { level: 2 })).toHaveText(['drills', 'tools']);
+    await expect(page.getByTestId('drill-card')).toHaveCount(DRILL_IDS.length);
+    await expect(page.getByRole('heading', { level: 2 })).toHaveText([...SKILLS.map((k) => k.label), 'tools']);
     await expect(card(page)).toHaveCount(0);
     await fake(page, { dailyEpoch: undefined, failing: ['daily'] });
     await page.reload();
-    await expect(page.getByTestId('drill-card')).toHaveCount(5);
+    await expect(page.getByTestId('drill-card')).toHaveCount(DRILL_IDS.length);
     await page.waitForTimeout(500);
     await expect(card(page)).toHaveCount(0);
-    await expect(page.getByRole('heading', { level: 2 })).toHaveText(['drills', 'tools']);
+    await expect(page.getByRole('heading', { level: 2 })).toHaveText([...SKILLS.map((k) => k.label), 'tools']);
   });
 });

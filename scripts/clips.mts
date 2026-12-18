@@ -6,11 +6,12 @@
 //                                      every frame to ffmpeg (H.264, BT.709 and tagged so), then stops
 //                                      the server. Fails if a file is over the cap.
 //   CLIPS_URL=<origin> npm run clips   uses a dev server already running at <origin> instead.
+//   npm run clips -- <drill> ...       writes only the named drills' clips, leaving the others as they are.
 //
 // Needs ffmpeg with libx264 on the PATH. Run it by hand when the arena's look or a drill changes,
 // watch the files, and commit them.
 //
-// Node runs this file as it is (type stripping), so it imports no module of the app: the five drills
+// Node runs this file as it is (type stripping), so it imports no module of the app: the seven drills
 // and the byte cap are written out here, as src/sim (DRILL_IDS) and src/app/home/clips.ts
 // (CLIP_BYTES_MAX) have them; src/app/dev/clip/scene.test.ts holds them equal.
 
@@ -20,7 +21,7 @@ import { once } from 'node:events';
 import { chromium } from '@playwright/test';
 import { PORT, answers, startServer, stopServer, waitUntilUp } from './devServer.mts';
 
-const DRILLS = ['gridshot', 'flicks', 'precision', 'tracking', 'clusters'] as const;
+const DRILLS = ['gridshot', 'flicks', 'precision', 'tracking', 'clusters', 'switchtrack', 'switchflick'] as const;
 const BYTES_MAX = 614_400;
 
 const OUT = 'public/previews';
@@ -78,7 +79,7 @@ async function capture(origin: string): Promise<number> {
     page.on('pageerror', (e) => console.error(`page error: ${e.message}`));
     const over: string[] = [];
     mkdirSync(OUT, { recursive: true });
-    for (const drill of DRILLS) {
+    for (const drill of ONLY.length > 0 ? DRILLS.filter((d) => ONLY.includes(d)) : DRILLS) {
       await page.goto(`${origin}/dev/clip/${drill}`, { timeout: PAGE_MS });
       await page.waitForFunction(() => typeof (window as ClipWindow).__aimverClip?.step === 'function', null, { timeout: PAGE_MS });
       const frames = await page.evaluate(() => (window as ClipWindow).__aimverClip!.frames);
@@ -109,7 +110,15 @@ async function capture(origin: string): Promise<number> {
   }
 }
 
+/** The drills given on the command line, or none for all. */
+const ONLY = process.argv.slice(2);
+
 async function main(): Promise<number> {
+  const unknown = ONLY.filter((d) => !(DRILLS as readonly string[]).includes(d));
+  if (unknown.length > 0) {
+    console.error(`no drill named ${unknown.join(', ')}`);
+    return 2;
+  }
   const given = process.env.CLIPS_URL;
   if (given) return capture(given.replace(/\/$/, ''));
   const origin = `http://localhost:${PORT}`;

@@ -49,6 +49,9 @@ function Clip({ drill }: { drill: DrillId }) {
     arena.setVerticalFov(clipFov(drill));
     arena.resize();
     const player = clipPlayer(clipInput(drill));
+    // Switchtrack's targets shaded by their health, as play draws them: read at each setTargets.
+    let health: readonly number[] | null = null;
+    if (drill === 'switchtrack') arena.setHealth((i) => health?.[i] ?? 1);
     window.__aimverClip = {
       frames: player.frames,
       // Drawn and encoded in one go: the drawing buffer is not kept past the frame it was drawn in.
@@ -60,6 +63,7 @@ function Clip({ drill }: { drill: DrillId }) {
           arena.pop(p.x, p.y, p.z, p.r);
         }
         clockMs = f.t;
+        health = f.health;
         arena.setTargets(f.targets);
         arena.render(f.aim);
         return canvas.toDataURL('image/png');

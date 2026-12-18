@@ -7,10 +7,12 @@
 //                                      map's /dev/still/<scene>?look=<look>, writes each WebP, then
 //                                      stops the server. Fails if a file is over the cap.
 //   STILLS_URL=<origin> npm run stills uses a dev server already running at <origin> instead.
+//   npm run stills -- <name> ...       writes only the named stills (and not the map's), leaving the
+//                                      other files as they are.
 //
 // Run it by hand when the arena's look changes, view the files, and commit them.
 //
-// Node runs this file as it is (type stripping), so it imports no module of the app: the seven names,
+// Node runs this file as it is (type stripping), so it imports no module of the app: the nine names,
 // the map's file, scene and look, and the byte cap are written out here, as src/app/dev/still/scene.ts
 // has them (STILL_NAMES, MAP_STILL, STILL_BYTES_MAX); scene.test.ts holds them equal.
 
@@ -18,7 +20,7 @@ import { mkdirSync, writeFileSync } from 'node:fs';
 import { chromium } from '@playwright/test';
 import { PORT, answers, startServer, stopServer, waitUntilUp } from './devServer.mts';
 
-const NAMES = ['gridshot', 'flicks', 'precision', 'tracking', 'clusters', 'finder', 'custom'] as const;
+const NAMES = ['gridshot', 'flicks', 'precision', 'tracking', 'clusters', 'switchtrack', 'switchflick', 'finder', 'custom'] as const;
 const MAP = { file: 'map', scene: 'gridshot', look: 'default' } as const;
 const BYTES_MAX = 24_576;
 
@@ -36,7 +38,8 @@ async function capture(origin: string): Promise<number> {
     page.on('pageerror', (e) => console.error(`page error: ${e.message}`));
     const over: string[] = [];
     mkdirSync(OUT, { recursive: true });
-    const shots = [...NAMES.map((name) => ({ file: name as string, path: name as string })), { file: MAP.file, path: `${MAP.scene}?look=${MAP.look}` }];
+    const all = [...NAMES.map((name) => ({ file: name as string, path: name as string })), { file: MAP.file, path: `${MAP.scene}?look=${MAP.look}` }];
+    const shots = ONLY.length > 0 ? all.filter((s) => ONLY.includes(s.file)) : all;
     for (const { file, path } of shots) {
       await page.goto(`${origin}/dev/still/${path}`, { timeout: PAGE_MS });
       await page.waitForFunction(() => typeof (window as StillWindow).__aimverStill === 'function', null, { timeout: PAGE_MS });
@@ -57,7 +60,15 @@ async function capture(origin: string): Promise<number> {
   }
 }
 
+/** The names given on the command line, or none for all. */
+const ONLY = process.argv.slice(2);
+
 async function main(): Promise<number> {
+  const unknown = ONLY.filter((n) => !(NAMES as readonly string[]).includes(n));
+  if (unknown.length > 0) {
+    console.error(`no still named ${unknown.join(', ')}`);
+    return 2;
+  }
   const given = process.env.STILLS_URL;
   if (given) return capture(given.replace(/\/$/, ''));
   const origin = `http://localhost:${PORT}`;

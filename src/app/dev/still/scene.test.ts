@@ -36,7 +36,7 @@ function inView(t: Target, aim: Aim, fov: number): { vertical: boolean; horizont
 }
 
 describe('still scenes', () => {
-  it('names the five drills in their order, then finder and custom', () => {
+  it('names the drills in their order, then finder and custom', () => {
     expect(STILL_NAMES).toEqual([...DRILL_IDS, 'finder', 'custom']);
   });
 
@@ -78,6 +78,29 @@ describe('still scenes', () => {
     expect(at.pitch).toBeCloseTo(want.pitch, 9);
     // Off its start (straight ahead): it has moved.
     expect(Math.hypot(want.yaw, want.pitch)).toBeGreaterThan(2);
+  });
+
+  it('the switching drills: three targets on the line, at eye level and one distance; switch tracking with its middle target part drained', () => {
+    for (const name of ['switchtrack', 'switchflick'] as const) {
+      const { targets, health } = stillScene(name);
+      expect(targets).toHaveLength(3);
+      for (const t of targets) {
+        expect(t.y).toBeCloseTo(EYE.y, 9);
+        expect(Math.hypot(t.x - EYE.x, t.z - EYE.z)).toBeCloseTo(14, 6);
+      }
+      // apart: no two touch
+      const yaws = targets.map((t) => anglesTo(t.x, t.y, t.z).yaw).sort((a, b) => a - b);
+      expect(yaws[1] - yaws[0]).toBeGreaterThan(4);
+      expect(yaws[2] - yaws[1]).toBeGreaterThan(4);
+      if (name === 'switchflick') expect(health).toBeUndefined();
+    }
+    const { targets, health } = stillScene('switchtrack');
+    expect(health).toHaveLength(3);
+    const middle = [...targets].sort((p, q) => anglesTo(p.x, p.y, p.z).yaw - anglesTo(q.x, q.y, q.z).yaw)[1];
+    const k = targets.indexOf(middle);
+    // held 300 ms of its 500: 0.4 left
+    expect(health![k]).toBeCloseTo(0.4, 9);
+    expect(health!.filter((_, i) => i !== k)).toEqual([1, 1]);
   });
 
   it('isStillName', () => {
