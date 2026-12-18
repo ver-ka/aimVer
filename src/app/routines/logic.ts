@@ -1,0 +1,147 @@
+import { ROUTINES, routineOf, type RoutineId } from '../../preset';
+import { formatScoreFigure } from '../../game/setup';
+import type { DrillId } from '../../sim';
+import { isCurrentPlaylist, type PlaylistResult, type RunSummary } from '../../store';
+import { easternDay } from '../../time/eastern';
+import { SKILLS } from '../home/skills';
+import { nextWeekStart, playedMs, weekStartMs } from '../home/week';
+
+// Routine levels, the level suggestion, today's suggested routine and the last-time line. Pure; no DOM.
+
+/** Per drill, the accuracy (0..1) at or above which a step is strong, and below which it is weak. */
+export const ACCURACY_THRESHOLDS: Readonly<Record<DrillId, { up: number; down: number }>> = {
+  gridshot: { up: 0.85, down: 0.7 },
+  flicks: { up: 0.85, down: 0.7 },
+  precision: { up: 0.85, down: 0.7 },
+  switchflick: { up: 0.85, down: 0.7 },
+  clusters: { up: 0.85, down: 0.7 },
+  tracking: { up: 0.65, down: 0.4 },
+  switchtrack: { up: 0.8, down: 0.6 },
+};
+
+/** A step's accuracy, 0..1. Tracking stores its on-target % as the score (its accuracy is 0); the rest store accuracy. */
+export function stepAccuracy(drill: DrillId, score: number, accuracy: number): number {
+  if (drill === 'tracking') return Math.min(1, Math.max(0, score / 100));
+  return accuracy;
+}
+
+const isWarmup = (r: PlaylistResult, i: number): boolean => {
+  const steps: unknown = r?.preset?.steps;
+  return Array.isArray(steps) && (steps[i] as { warmup?: unknown } | null | undefined)?.warmup === true;
+};
+
+/** Run ids of the playlist steps that were warm-ups. Corrupt entries are skipped, never thrown on. */
+export function warmupRunIds(playlists: readonly PlaylistResult[]): Set<string> {
+  const out = new Set<string>();
+  for (const r of playlists) {
+    try {
+      if (!Array.isArray(r.steps)) continue;
+      r.steps.forEach((s, i) => {
+        if (isWarmup(r, i) && typeof s?.runId === 'string') out.add(s.runId);
+      });
+    } catch {
+      // a corrupt entry has no warm-ups
+    }
+  }
+  return out;
+}
+
+const newestFirst = (a: PlaylistResult, b: PlaylistResult): number =>
+  a.at < b.at ? 1 : a.at > b.at ? -1 : a.id < b.id ? 1 : a.id > b.id ? -1 : 0;
+
+/** Current-rules results of any level of one routine, newest first (as the store orders them). */
+export function routineResults(playlists: readonly PlaylistResult[], routineId: RoutineId): PlaylistResult[] {
+  return playlists.filter((r) => isCurrentPlaylist(r) && routineOf(r.presetId)?.routine.id === routineId).sort(newestFirst);
+}
+
+/** The level a result was played at, 1 when its preset is not a routine level. */
+export function levelOf(r: PlaylistResult): number {
+  return routineOf(r.presetId)?.level ?? 1;
+}
+
+const MOST_LEVELS = Math.max(...ROUTINES.map((r) => r.levels.length));
+
+/**
+ * The level to show for a routine: the newest of the player's last pick and their newest result.
+ * `results` are that routine's, newest first. Clamped to the routine's level count.
+ */
+export function currentLevel(results: readonly PlaylistResult[], pick: { level: number; at: string } | null): number {
+  const newest = results[0];
+  const count = newest ? (routineOf(newest.presetId)?.routine.levels.length ?? MOST_LEVELS) : MOST_LEVELS;
+  let level: number;
+  if (!newest) level = pick?.level ?? 1;
+  else if (!pick) level = levelOf(newest);
+  else {
+    const r = Date.parse(newest.at);
+    const p = Date.parse(pick.at);
+    level = Number.isFinite(r) && (!Number.isFinite(p) || r > p) ? levelOf(newest) : pick.level;
+  }
+  return Math.min(count, Math.max(1, level));
+}
+
+export type LevelHint = { kind: 'up' | 'down'; to: number };
+
+function judged(r: PlaylistResult): { acc: number; drill: DrillId }[] {
+  return r.steps.flatMap((s, i) => (isWarmup(r, i) ? [] : [{ drill: s.drill, acc: stepAccuracy(s.drill, s.score, s.accuracy) }]));
+}
+
+/** Up after 3 strong results at this level, down after 3 weak ones; null otherwise. `results` are newest first. */
+export function levelSuggestion(results: readonly PlaylistResult[], level: number, levels: number): LevelHint | null {
+  const three = results.filter((r) => levelOf(r) === level).slice(0, 3);
+  if (three.length < 3) return null;
+  const steps = three.map(judged);
+  if (steps.some((s) => s.length === 0)) return null;
+  const strong = steps.every((s) => s.every((x) => x.acc >= ACCURACY_THRESHOLDS[x.drill].up));
+  if (strong && level < levels) return { kind: 'up', to: level + 1 };
+  const weak = steps.every((s) => s.filter((x) => x.acc < ACCURACY_THRESHOLDS[x.drill].down).length * 2 >= s.length);
+  if (weak && level > 1) return { kind: 'down', to: level - 1 };
+  return null;
+}
+
+/** Whether any result was played on today's Eastern day. */
+export function doneToday(results: readonly PlaylistResult[], now: number): boolean {
+  const today = easternDay(now);
+  return results.some((r) => easternDay(r.at) === today);
+}
+
+export type Suggestion = { id: RoutineId; reason: 'not done today' | 'least played this week' };
+
+const FOCUS: readonly ('tracking' | 'clicking' | 'switching')[] = ['tracking', 'clicking', 'switching'];
+
+/** Core until it is done today, then the focus routine of the skill played least this week (unless that is done too). */
+export function suggestedRoutine(playlists: readonly PlaylistResult[], runs: readonly RunSummary[], now: number): Suggestion | null {
+  if (!doneToday(routineResults(playlists, 'core'), now)) return { id: 'core', reason: 'not done today' };
+  const start = weekStartMs(now);
+  const end = nextWeekStart(now);
+  const warm = warmupRunIds(playlists);
+  const total = (label: (typeof FOCUS)[number]): number => {
+    const drills = SKILLS.find((s) => s.label === label)?.drills ?? [];
+    return runs.reduce((sum, r) => {
+      const t = Date.parse(r.at);
+      return drills.includes(r.drill) && t >= start && t < end && !warm.has(r.id) ? sum + playedMs(r) : sum;
+    }, 0);
+  };
+  let pick = FOCUS[0];
+  let least = total(pick);
+  for (const label of FOCUS.slice(1)) {
+    const t = total(label);
+    if (t < least) {
+      pick = label;
+      least = t;
+    }
+  }
+  if (doneToday(routineResults(playlists, pick), now)) return null;
+  return { id: pick, reason: 'least played this week' };
+}
+
+/** The newest current-rules result with this preset hash, other than `excludeId`. `results` are newest first. */
+export function lastResult(results: readonly PlaylistResult[], presetHash: string, excludeId?: string): PlaylistResult | null {
+  return results.find((r) => r.presetHash === presetHash && r.id !== excludeId && isCurrentPlaylist(r)) ?? null;
+}
+
+/** `flicks 4.21 · 91% · last 3.98 · 88%`, or without the last part when there is no last. */
+export function stepLine(drill: DrillId, score: number, accuracy: number, last: { score: number; accuracy: number } | null): string {
+  const pct = (s: number, a: number): string => `${Math.round(stepAccuracy(drill, s, a) * 100)}%`;
+  const now = `${drill} ${formatScoreFigure(drill, score)} · ${pct(score, accuracy)}`;
+  return last ? `${now} · last ${formatScoreFigure(drill, last.score)} · ${pct(last.score, last.accuracy)}` : now;
+}

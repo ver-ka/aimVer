@@ -25,13 +25,13 @@ export interface WeekStats {
   newBests: number;
 }
 
-function playedMs(r: RunSummary): number {
+export function playedMs(r: RunSummary): number {
   const ms = typeof r.endedAtMs === 'number' && Number.isFinite(r.endedAtMs) ? r.endedAtMs : r.durationMs;
   return Number.isFinite(ms) && ms > 0 ? ms : 0;
 }
 
 /** Start of the Eastern week holding `now` (Monday 00:00 Eastern), in epoch milliseconds. */
-function weekStartMs(now: number): number {
+export function weekStartMs(now: number): number {
   return Date.parse(periodStart('week', new Date(now))!);
 }
 
