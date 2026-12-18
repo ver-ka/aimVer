@@ -3,7 +3,7 @@ import { DRILL_IDS, CLUSTERS_CAP_MS, type RunLog } from '../sim';
 import { analyzeRun } from '../stats';
 import { PERCENTILE_MIN_TOTAL } from './boards';
 import { beatsTopTooFar, holdsOverTop, inhuman, inhumanFrom, inputStats, type InputStats } from './plausibility';
-import { humanRun, perfectRun, runCfg } from './testing';
+import { humanRun, perfectRun, runCfg, scriptedSwitchTrackRun } from './testing';
 
 const stats = (over: Partial<InputStats>): InputStats => ({ killTimes: [], killMs: [], moveTimes: [], moveSizes: [], ...over });
 
@@ -151,5 +151,25 @@ describe('holdsOverTop', () => {
     // An empty board, or a top of 0, holds nothing.
     expect(holdsOverTop(8100, { top: null, total: 0 })).toBe(false);
     expect(holdsOverTop(8100, { top: 0, total: 20 })).toBe(false);
+  });
+});
+
+describe('the switching drills', () => {
+  it('switchtrack has no reaction check: no kill times, and its kills are never fast enough to hold', () => {
+    const run = scriptedSwitchTrackRun(2, 30000);
+    expect(analyzeRun(run.log).kills.length).toBeGreaterThan(10);
+    expect(inputStats(run.log).killMs).toEqual([]);
+    expect(inhuman(run.log)).toBeNull();
+  });
+
+  it('switchflick reaction check as gridshot: the gap since the previous kill', () => {
+    const { log } = humanRun(runCfg('switchflick', 30000, 2));
+    const a = analyzeRun(log);
+    const s = inputStats(log, a);
+    expect(a.kills.length).toBeGreaterThan(10);
+    expect(s.killMs).toEqual((a.kills[0].t === 0 ? a.kills.slice(1) : a.kills).map((k) => k.gapMs));
+    expect(inhuman(log)).toBeNull();
+    // Kills every 40 ms are too fast for a hand.
+    expect(inhumanFrom(stats({ killMs: Array.from({ length: 12 }, () => 40) }))).toBe('reaction');
   });
 });

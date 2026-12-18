@@ -1,4 +1,4 @@
-import { describe, expect, it } from 'vitest';
+import { describe, expect, it, vi } from 'vitest';
 import { analyzeRun } from '../stats';
 import { degPerCount } from '../sens';
 import { mulberry32, packIncoming, replay, resolveParams, resolveVariant, Run, type ArcadeConfig, type DrillId, type Incoming, type RunConfig, type RunLog, type RunResult } from '../sim';
@@ -10,7 +10,14 @@ import { parseRunSummary } from './summary';
 import { badShape, ineligible, roomTiming, verifyDailyRun, verifyRoomRun, verifyRun, type RoomRoundCheck, type VerifyFailure } from './verify';
 import { TICKET_EARLY_MS } from './ticket';
 import { resolveRoomSettings, roundRunConfig, type RoundConfig } from '../rooms/settings';
-import { arcadeRun, arcadeRunCfg, humanRun, humanRuns, perfectRun, runCfg, summaryFor, underTop } from './testing';
+import { arcadeRun, arcadeRunCfg, humanRun, humanRuns, perfectRun, runCfg, scriptedSwitchTrackRun, summaryFor, underTop } from './testing';
+
+// The switching drills have no boards yet (Task 6 adds boards 14..19): until then, a board's own length of
+// either counts as a board here, so their runs reach the replay. Drop this once BOARDS lists them.
+vi.mock('./boards', async (importOriginal) => {
+  const mod = await importOriginal<typeof import('./boards')>();
+  return { ...mod, isBoard: (b: { drill: string; durationMs: number }) => mod.isBoard(b) || ((b.drill === 'switchtrack' || b.drill === 'switchflick') && [15000, 30000, 60000].includes(b.durationMs)) };
+});
 
 /** A log of `times` under cfg: moves of no counts, or clicks where `click(i)`. */
 function logAt(cfg: RunConfig, times: ArrayLike<number>, click: (i: number) => boolean = () => false): RunLog {
@@ -292,9 +299,9 @@ describe('badShape', { timeout: 30000 }, () => {
     expect(badShape(logAt({ ...cfg60, variant: { mirror: true } }, [1]))).toBeNull();
   });
 
-  it('kind: other than 0 to 4, or a click that moves', () => {
+  it('kind: other than 0 to 5, or a click that moves', () => {
     const log = logAt(cfg60, [1, 2, 3]);
-    log.kind[2] = 5;
+    log.kind[2] = 6;
     expect(badShape(log)).toBe('kind');
     const click = logAt(cfg60, [1, 2, 3], (i) => i === 1);
     expect(badShape(click)).toBeNull();
@@ -889,5 +896,45 @@ describe('roomTiming', () => {
     expect(roomTiming(goAt, ended, deadline, goAt + ended - 2000)).toBe('ok');
     expect(roomTiming(goAt, ended, deadline, deadline)).toBe('ok');
     expect(roomTiming(goAt, ended, deadline, deadline + 1)).toBe('late');
+  });
+});
+
+describe('switchtrack: releases', { timeout: 30000 }, () => {
+  it('a scripted switchtrack run verifies with its score', () => {
+    const run = scriptedSwitchTrackRun(11, 30000);
+    expect([...run.log.kind].filter((k) => k === 5).length).toBeGreaterThan(2);
+    expect(run.result.score).toBeGreaterThan(0);
+    const r = verifyRun(summaryFor(run), run.log);
+    expect(failure(r)).toBeNull();
+    if (!r.ok) return;
+    expect(r.summary).toMatchObject({ drill: 'switchtrack', score: run.result.score, hits: run.result.score, shots: run.result.score });
+    expect(r.analysis.clicks).toEqual([]);
+  });
+
+  it('an EV_UP in a gridshot log is refused, in an arcade log too', () => {
+    const run = honest('gridshot', 60000);
+    const up = withMoveAt(run.log, 59000);
+    up.kind[up.n - 1] = 5;
+    expect(badShape(up)).toBe('kind');
+    expect(failure(verifyRun(summaryFor(run), up))).toEqual({ kind: 'shape', why: 'kind' });
+    const flick = withMoveAt(honest('switchflick', 30000).log, 29000);
+    flick.kind[flick.n - 1] = 5;
+    expect(badShape(flick)).toBe('kind');
+  });
+
+  it('on a switchtrack log a release must carry no counts, and kinds 2 to 4 and an arcade cfg are refused', () => {
+    const { log } = scriptedSwitchTrackRun(3);
+    expect(badShape(log)).toBeNull();
+    const i = [...log.kind].indexOf(5);
+    expect(i).toBeGreaterThan(0);
+    const counted = { ...log, dx: Int32Array.from(log.dx) };
+    counted.dx[i] = 1;
+    expect(badShape(counted)).toBe('kind');
+    for (const k of [2, 3, 4]) {
+      const bad = { ...log, kind: Uint8Array.from(log.kind) };
+      bad.kind[i] = k;
+      expect(badShape(bad)).toBe('arcade');
+    }
+    expect(badShape({ ...log, cfg: { ...log.cfg, arcade: { v: 1, win: 'score', slot: 0, roster: 3 } } })).toBe('arcade');
   });
 });

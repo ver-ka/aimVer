@@ -2,8 +2,8 @@ import { createHash } from 'node:crypto';
 import { describe, expect, it } from 'vitest';
 import { CLUSTERS_CAP_MS, DRILL_IDS, LogWriter, mulberry32, packIncoming, replay, type DrillId, type Incoming, type RunConfig, type RunLog } from '../sim';
 import { gzip } from './gzip';
-import { arcadeRun, arcadeRunCfg, humanRun, mouseNoise, perfectRun, runCfg } from './testing';
-import { LogFormatError, MAX_CFG_BYTES, MAX_EVENTS, MAX_LOG_BYTES, MAX_SUBMIT_BYTES, WIRE_MAGIC, WIRE_MAGIC_ARCADE, decodeLog, encodeLog } from './wire';
+import { arcadeRun, arcadeRunCfg, humanRun, mouseNoise, perfectRun, runCfg, scriptedSwitchTrackRun } from './testing';
+import { LogFormatError, MAX_CFG_BYTES, MAX_EVENTS, MAX_LOG_BYTES, MAX_SUBMIT_BYTES, WIRE_MAGIC, WIRE_MAGIC_ARCADE, WIRE_MAGIC_HOLD, decodeLog, encodeLog } from './wire';
 
 type Ev = [t: number, kind: 0 | 1, dx?: number, dy?: number];
 
@@ -36,6 +36,99 @@ function blob(cfgText: string, rest: number[], magic = WIRE_MAGIC): Uint8Array {
   const cfg = ascii(cfgText);
   return new Uint8Array([...ascii(magic), ...varuint(cfg.length), ...cfg, ...rest]);
 }
+
+describe('AVL3: switchtrack logs with releases', () => {
+  const ST = runCfg('switchtrack', 15000, 7);
+  /** A switchtrack log of [t, kind] events (kind 0 a move of (3, -2), 1 a down, 5 a release). */
+  const stLog = (evs: readonly [number, 0 | 1 | 5][], cfg: RunConfig = ST): RunLog => {
+    const w = new LogWriter(cfg);
+    for (const [t, k] of evs) {
+      if (k === 0) w.move(t, 3, -2);
+      else if (k === 1) w.down(t);
+      else w.up(t);
+    }
+    return w.finish();
+  };
+
+  it('has the magic AVL3', () => {
+    expect(WIRE_MAGIC_HOLD).toBe('AVL3');
+  });
+
+  it('AVL3 round-trips a switchtrack log with ups', () => {
+    const { log } = scriptedSwitchTrackRun(5);
+    expect([...log.kind].filter((k) => k === 5).length).toBeGreaterThan(2);
+    const bytes = encodeLog(log);
+    expect(bytes).not.toBeNull();
+    expect(magicOf(bytes!)).toBe('AVL3');
+    expectSameLog(decodeLog(bytes!), log);
+    expect(encodeLog(decodeLog(bytes!))).toEqual(bytes);
+  });
+
+  it('lays out AVL3 events as dtUs * 8 + kind, a release with nothing after it', () => {
+    const log = stLog([[0.5, 0], [1, 1], [2.5, 5]]);
+    const want = blob(JSON.stringify(ST), [...varuint(3), ...varuint(500 * 8), ...varuint(zz(3)), ...varuint(zz(-2)), ...varuint(500 * 8 + 1), ...varuint(1500 * 8 + 5)], 'AVL3');
+    expect(encodeLog(log)).toEqual(want);
+  });
+
+  it('a switchtrack log is never AVL1: it writes AVL3 even with no release, and AVL1 bytes of its cfg are refused', () => {
+    const log = stLog([[0.5, 0], [1, 1]]);
+    expect(magicOf(encodeLog(log)!)).toBe('AVL3');
+    expect(magicOf(encodeLog(stLog([]))!)).toBe('AVL3');
+    expect(() => decodeLog(blob(JSON.stringify(ST), [0], 'AVL1'))).toThrow(LogFormatError);
+    expect(() => decodeLog(blob(JSON.stringify(ST), [0], 'AVL2'))).toThrow(LogFormatError);
+    expect(decodeLog(blob(JSON.stringify(ST), [0], 'AVL3')).n).toBe(0);
+  });
+
+  it('AVL3 with a gridshot cfg is refused', () => {
+    expect(() => decodeLog(blob(JSON.stringify(CFG), [0], 'AVL3'))).toThrow(LogFormatError);
+    expect(() => decodeLog(blob(JSON.stringify(runCfg('switchflick', 15000, 1)), [0], 'AVL3'))).toThrow(LogFormatError);
+  });
+
+  it('a switchtrack cfg with arcade is refused both ways', () => {
+    const arc = { ...ST, arcade: { v: 1, win: 'score', slot: 0, roster: 3 } } as RunConfig;
+    expect(encodeLog(stLog([], arc))).toBeNull();
+    expect(() => decodeLog(blob(JSON.stringify(arc), [0], 'AVL3'))).toThrow(LogFormatError);
+    expect(() => decodeLog(blob(JSON.stringify(arc), [0], 'AVL2'))).toThrow(LogFormatError);
+  });
+
+  it('kind 5 in an AVL1 or AVL2 log is refused', () => {
+    const rel = (cfg: RunConfig): RunLog => ({ cfg, n: 1, t: Float64Array.of(1), dx: new Int32Array(1), dy: new Int32Array(1), kind: Uint8Array.of(5) });
+    expect(encodeLog(rel(CFG))).toBeNull();
+    expect(encodeLog(rel(arcadeRunCfg('gridshot', 15000, 1, 'score')))).toBeNull();
+    expect(() => decodeLog(blob(JSON.stringify(arcadeRunCfg('gridshot', 15000, 1, 'score')), [1, 5], 'AVL2'))).toThrow(LogFormatError);
+    expect(decodeLog(blob(JSON.stringify(ST), [1, 5], 'AVL3')).kind[0]).toBe(5);
+  });
+
+  it('kinds 2 to 4 are refused in AVL3, and a release with counts does not encode', () => {
+    for (const k of [2, 3, 4, 6, 7]) expect(() => decodeLog(blob(JSON.stringify(ST), [1, k, 0, 0], 'AVL3'))).toThrow(LogFormatError);
+    const bad = (k: number, dx: number, dy: number): RunLog => ({ cfg: ST, n: 1, t: Float64Array.of(1), dx: Int32Array.of(dx), dy: Int32Array.of(dy), kind: Uint8Array.of(k) });
+    expect(encodeLog(bad(5, 0, 0))).not.toBeNull();
+    expect(encodeLog(bad(5, 1, 0))).toBeNull();
+    expect(encodeLog(bad(5, 0, 1))).toBeNull();
+    for (const k of [2, 3, 4]) expect(encodeLog(bad(k, 0, 0))).toBeNull();
+  });
+});
+
+describe('old logs are untouched', () => {
+  it('existing AVL1 and AVL2 fixtures decode byte-identical', () => {
+    const logs = [
+      mouseNoise(1000, 5000, 40),
+      humanRun(runCfg('gridshot', 15000, 11)).log,
+      humanRun(runCfg('tracking', 15000, 11)).log,
+      humanRun(runCfg('clusters', CLUSTERS_CAP_MS, 11)).log,
+      perfectRun(runCfg('gridshot', 15000, 3), 123.4567).log,
+      arcadeRun(arcadeRunCfg('gridshot', 15000, 4, 'score')).log,
+      arcadeRun(arcadeRunCfg('tracking', 15000, 4, 'knockout'), 9000).log,
+    ];
+    for (const log of logs) {
+      const bytes = encodeLog(log)!;
+      expect(bytes).not.toBeNull();
+      expect(encodeLog(decodeLog(bytes))).toEqual(bytes);
+    }
+    // The plain ones are AVL1 and the arcade ones AVL2, as before.
+    expect(logs.map((l) => magicOf(encodeLog(l)!))).toEqual(['AVL1', 'AVL1', 'AVL1', 'AVL1', 'AVL1', 'AVL2', 'AVL2']);
+  });
+});
 
 const lengthOf = (d: DrillId): number => (d === 'clusters' ? CLUSTERS_CAP_MS : 15000);
 const onGrid = (t: number): boolean => Math.round(t * 1000) / 1000 === t;
@@ -407,7 +500,9 @@ describe('test builders', () => {
   it.each(DRILL_IDS.filter((d) => d !== 'tracking'))('%s: a human run hits, each flick in 3 or more moves', (drill) => {
     const { log, result } = humanRun(runCfg(drill, lengthOf(drill), 2));
     expect(result.hits).toBeGreaterThan(10);
-    expect(result.hits).toBeLessThan(result.shots);
+    // Switchtrack counts no misses: hits = shots = kills.
+    if (drill === 'switchtrack') expect(result.hits).toBe(result.shots);
+    else expect(result.hits).toBeLessThan(result.shots);
     let moves = 0;
     for (let i = 0; i < log.n; i++) {
       if (log.kind[i] === 0) moves++;

@@ -7,6 +7,7 @@ import {
   EV_MOVE,
   EV_STOP,
   EV_TARGET,
+  EV_UP,
   NO_MODIFIERS,
   NO_VARIANT,
   RULES_VERSION,
@@ -112,10 +113,12 @@ function badArcade(log: RunLog): boolean {
   const { n, dx, dy, kind } = log;
   const cfg = log.cfg as RunConfig & { arcade?: unknown };
   if (cfg.arcade === undefined) {
-    for (let i = 0; i < n; i++) if (kind[i] > EV_DOWN) return true;
+    // A plain log holds moves and clicks; a switchtrack log may hold releases too.
+    const up = cfg.drill === 'switchtrack';
+    for (let i = 0; i < n; i++) if (kind[i] > EV_DOWN && !(up && kind[i] === EV_UP)) return true;
     return false;
   }
-  if (cfg.modifiers !== undefined || cfg.variant !== undefined || !arcadeConfig(cfg.arcade)) return true;
+  if (cfg.drill === 'switchtrack' || cfg.modifiers !== undefined || cfg.variant !== undefined || !arcadeConfig(cfg.arcade)) return true;
   const { win, slot, roster } = cfg.arcade;
   // The latest seq from each slot (unpackIncoming's from is 0..7); seqs start at 1.
   const lastSeq = new Int32Array(8);
@@ -138,6 +141,8 @@ function badArcade(log: RunLog): boolean {
         lastSeq[a.from] = a.seq;
         break;
       }
+      case EV_UP:
+        return true;
       case EV_STOP:
         // The last event, so there is one at most.
         if (win !== 'knockout' || dx[i] !== 0 || dy[i] !== 0 || i !== n - 1) return true;
@@ -215,8 +220,10 @@ function houseRules(summary: RunSummary, cfg: RunConfig): Ineligible | null {
  * What is wrong with the log's shape, in this order, or null:
  * - cfg: a cfg key that is not a RunConfig's;
  * - arrays: n not a whole number, or a typed array shorter than n;
- * - kind: a kind above 4 (src/sim/log.ts EV_*), or on a plain log a click with dx or dy not 0;
- * - arcade: on a plain log, a target, incoming or stop (2 to 4). On an arcade log (cfg.arcade):
+ * - kind: a kind above 5 (src/sim/log.ts EV_*), a release (5) on any drill but switchtrack, or on a
+ *   plain log a click or release with dx or dy not 0;
+ * - arcade: on a plain log, a target, incoming or stop (2 to 4). A switchtrack log has no arcade at
+ *   all (cfg.arcade is refused, a release in an arcade log too). On an arcade log (cfg.arcade):
  *   - modifiers or a variant beside it (arcade has no twists), or cfg.arcade not exactly
  *     { v: 1, win: 'score' | 'knockout', slot, roster } with roster a whole 2 to ROOM_MAX and slot a
  *     whole 0 to roster − 1;
@@ -242,8 +249,8 @@ export function badShape(log: RunLog): BadShape | null {
   const plain = log.cfg.arcade === undefined;
   for (let i = 0; i < n; i++) {
     const k = kind[i];
-    if (k > EV_STOP) return 'kind';
-    if (plain && k === EV_DOWN && (dx[i] !== 0 || dy[i] !== 0)) return 'kind';
+    if (k > EV_UP || (k === EV_UP && log.cfg.drill !== 'switchtrack')) return 'kind';
+    if (plain && (k === EV_DOWN || k === EV_UP) && (dx[i] !== 0 || dy[i] !== 0)) return 'kind';
   }
   if (badArcade(log)) return 'arcade';
   let prev = 0;

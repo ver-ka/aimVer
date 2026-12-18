@@ -19,7 +19,7 @@ import {
   type RunConfig,
   type RunLog,
 } from '../sim';
-import { arcadeRun, arcadeRunCfg } from '../account/testing';
+import { arcadeRun, arcadeRunCfg, humanRun, runCfg, scriptedSwitchTrackRun } from '../account/testing';
 import { analyzeRun, clickOffset, consistencyOf, type RunAnalysis } from './analyze';
 
 const MOD_SETS: [string, Partial<Modifiers>][] = [
@@ -800,5 +800,29 @@ describe('performance', () => {
     expect(a.result).toEqual(replay(log));
     expect(a.seconds).toHaveLength(120);
     expect(ms).toBeLessThan(500);
+  });
+});
+
+describe('the switching drills', () => {
+  it('switchtrack has kills at their tick times and no clicks', () => {
+    const { log, result } = scriptedSwitchTrackRun(4, 30000);
+    const a = analyzeRun(log);
+    expect(result.score).toBeGreaterThan(5);
+    expect(a.kills).toHaveLength(result.score);
+    for (const k of a.kills) expect(k.t % TICK_MS).toBe(0);
+    expect(a.clicks).toEqual([]);
+    expect(a.seconds.reduce((n, s) => n + s.hits, 0)).toBe(result.score);
+    expect(a.seconds.reduce((n, s) => n + s.misses, 0)).toBe(0);
+    expect(a.meanErrDeg).toBeNull();
+  });
+
+  it('analyzeRun(log).result deep-equals replay(log), for a scripted run of each', () => {
+    const track = scriptedSwitchTrackRun(6, 30000).log;
+    const flick = humanRun(runCfg('switchflick', 30000, 6)).log;
+    for (const log of [track, flick]) {
+      expect(analyzeRun(log).result).toEqual(replay(log));
+    }
+    expect(analyzeRun(flick).clicks.length).toBeGreaterThan(10);
+    expect(analyzeRun(flick).seconds.some((s) => s.misses > 0)).toBe(true);
   });
 });

@@ -27,7 +27,7 @@ export type Inhuman = 'reaction' | 'no_input' | 'uniform';
  *   click after it, hit or miss, not counting a click under CHATTER_MS after the previous hit (the
  *   opening hit on the centre target left out). Other clicking drills: the gap since the previous
  *   kill or the run's start (a first kill at time 0 left out).
- *   Tracking: none.
+ *   Tracking and switchtrack: none. Switchflick: as gridshot.
  * - moveTimes, moveSizes: the log's move events, in order, and their [dx, dy] counts.
  */
 export interface InputStats { killTimes: number[]; killMs: number[]; moveTimes: number[]; moveSizes: [number, number][] }
@@ -37,7 +37,7 @@ export function inputStats(log: RunLog, analysis?: RunAnalysis): InputStats {
   const a = analysis ?? analyzeRun(log);
   const killTimes = a.kills.map((k) => k.t);
   let killMs: number[];
-  if (a.drill === 'tracking') killMs = [];
+  if (a.drill === 'tracking' || a.drill === 'switchtrack') killMs = [];
   else if (a.drill === 'flicks') {
     // Each kill is a hit click, in order. A target appears flickMs before its kill (at the previous
     // hit, or an expiry); its first click is the first one after the previous hit's click, not before
