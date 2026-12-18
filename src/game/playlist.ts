@@ -5,8 +5,13 @@ import { START_COUNTDOWN_MS, startSession, type Session, type SessionDeps, type 
 /** The pause between two steps (`now` and `first shot`; under `countdown` the step's own countdown is the pause). */
 export const COUNTDOWN_MS = 3000;
 
+export type StepDone = { result: RunResult; log: RunLog; cfg: RunConfig };
+
 export type PlaylistEnd =
-  | { kind: 'finished'; steps: { result: RunResult; log: RunLog; cfg: RunConfig }[]; raw: boolean }
+  | { kind: 'finished'; steps: StepDone[]; raw: boolean }
+  /** The lock was lost (or a step aborted): `index` is the step to resume at, `done` the finished steps. */
+  | { kind: 'paused'; index: number; done: StepDone[] }
+  /** Not emitted by the runner any more; the client's own use. */
   | { kind: 'aborted' };
 
 export interface PlaylistHooks {
@@ -17,6 +22,10 @@ export interface PlaylistHooks {
    * `countdown`, where the step's own countdown names it (the session's `note`).
    */
   onCountdown(index: number, total: number, drill: DrillId, secondsLeft: number): void;
+  /** Called after each finished step, before the pause (and before `finished` for the last). */
+  onStepEnd?(index: number, result: RunResult): void;
+  /** Under `countdown`, the note for step `index > 0`; defaults to `next <drill>`. */
+  stepNote?(index: number): string;
 }
 
 export interface Playlist {
@@ -35,6 +44,8 @@ export interface PlaylistOptions {
   freshLock?: boolean;
   /** Every step's hit pitch (see SessionOptions.pitch). */
   pitch?: 'streak' | null;
+  /** Continue a paused playlist: play starts at step `index`, with `done` already counted. */
+  resume?: { index: number; done: readonly StepDone[] };
 }
 
 const NO_TARGETS: readonly Target[] = [];
@@ -46,7 +57,7 @@ const NO_TARGETS: readonly Target[] = [];
  * naming the next drill (onCountdown); input then reaches no run and no log, so clicks that end a step
  * cannot shoot the next one. Under `countdown` the next step starts at once in its own countdown over
  * its targets, which names it (`note`) and ignores clicks, so that is the only pause. Losing the lock
- * (or the page hiding) at any point ends it with `aborted`.
+ * (or the page hiding) at any point ends it with `paused`: the step it cut is discarded, and `resume` replays it.
  */
 export function startPlaylist(
   preset: Preset,
@@ -58,16 +69,16 @@ export function startPlaylist(
   onEnd: (e: PlaylistEnd) => void,
   opts: PlaylistOptions = {},
 ): Playlist {
-  const { countdownMs = COUNTDOWN_MS, start = 'now', startCountdownMs = START_COUNTDOWN_MS, freshLock = true, pitch = null } = opts;
+  const { countdownMs = COUNTDOWN_MS, start = 'now', startCountdownMs = START_COUNTDOWN_MS, freshLock = true, pitch = null, resume } = opts;
   const { input, arena } = deps;
   const cfgs = preset.steps.map((_, i) => stepConfig(preset, i, playlistSeed, degPerCount));
   const total = cfgs.length;
-  const done: { result: RunResult; log: RunLog; cfg: RunConfig }[] = [];
+  const done: StepDone[] = resume ? [...resume.done] : [];
   const centre: Aim = { yaw: 0, pitch: 0 };
-  const notes = cfgs.map((c) => `next ${c.drill}`);
-
+  
   let live = true;
-  let index = 0;
+  let index = resume ? resume.index : 0;
+  const firstIndex = index;
   let session: Session | null = null;
   let rafId = 0;
   let countdownStart = 0;
@@ -86,21 +97,21 @@ export function startPlaylist(
     unsubscribeLost();
   };
 
-  const abortAll = (): void => {
+  const pause = (): void => {
     if (!live) return;
     stop();
-    onEnd({ kind: 'aborted' });
+    onEnd({ kind: 'paused', index, done: [...done] });
   };
 
-  const unsubscribeLost = input.onLockLost(abortAll);
+  const unsubscribeLost = input.onLockLost(pause);
 
   const startStep = (): void => {
     const cfg = cfgs[index];
     hooks.onStepStart(index, total, cfg.drill);
     if (!live) return;
     // Under countdown, a later step's countdown is the pause between steps: it names the step.
-    const note = start === 'countdown' && index > 0 ? notes[index] : '';
-    session = startSession(cfg, raw, deps, onStepEnd, { keepLock: true, freshLock: freshLock && index === 0, start, countdownMs: startCountdownMs, note, pitch });
+    const note = start === 'countdown' && index > 0 ? (hooks.stepNote?.(index) ?? `next ${cfg.drill}`) : '';
+    session = startSession(cfg, raw, deps, onStepEnd, { keepLock: true, freshLock: freshLock && index === firstIndex, start, countdownMs: startCountdownMs, note, pitch });
   };
 
   const countdown = (): void => {
@@ -129,10 +140,12 @@ export function startPlaylist(
     session = null;
     if (!live) return;
     if (e.kind === 'aborted') {
-      abortAll();
+      pause();
       return;
     }
     done.push({ result: e.result, log: e.log, cfg: cfgs[index] });
+    hooks.onStepEnd?.(index, e.result);
+    if (!live) return;
     index++;
     if (index >= total) {
       stop();

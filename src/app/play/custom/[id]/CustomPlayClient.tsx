@@ -128,7 +128,7 @@ function PresetPlayer({ preset, mode }: { preset: Preset; mode: Mode }) {
       e.running = null;
       setCounting(false);
       setHudIndex(0);
-      if (end.kind === 'aborted') {
+      if (end.kind === 'aborted' || end.kind === 'paused') {
         lastAbortAtRef.current = performance.now();
         setView('overlay');
         setPauseOpen(true);
