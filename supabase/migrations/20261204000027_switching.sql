@@ -4,8 +4,10 @@
 -- puts them on the boards. It changes two things and no function's body besides boards():
 -- - public.runs: the drill check (runs_drill_check, the unnamed inline check of 000001 that Postgres named)
 --   takes the seven ids of DRILL_IDS: gridshot, flicks, precision, tracking, clusters, switchtrack,
---   switchflick. It is added NOT VALID and then validated, so the table is scanned under a lock that lets
---   reads and writes carry on; no stored run changes (every row already has one of the first five).
+--   switchflick. It is added NOT VALID and then validated, but the migration is pasted inside one
+--   begin/commit and `drop constraint` already holds ACCESS EXCLUSIVE until commit, so the VALIDATE scan blocks
+--   reads of runs for its short run (the table is small); no stored run changes (every row already has one of
+--   the first five).
 -- - public.boards(): 19 rows, in the order of BOARDS in src/account/boards.ts. Boards 1..13 are as they were;
 --   14..16 are switchtrack at 15, 30 and 60 s and 17..19 switchflick at 15, 30 and 60 s. on_board(),
 --   board_ranked(), board_window(), the boards' reads, the seasons and the badges all read boards(), so
