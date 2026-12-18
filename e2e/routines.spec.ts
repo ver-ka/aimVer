@@ -518,8 +518,9 @@ test('9. layout at 1440, 900 and 390: the result table\'s last column holds a 4 
     await page.setViewportSize({ width, height: 900 });
     await expect(last.first()).toBeVisible();
     expect(await page.evaluate(() => document.documentElement.scrollWidth - window.innerWidth), `${width}: the page scrolls sideways`).toBeLessThanOrEqual(0);
-    // the result panel scrolls itself: nothing in it may make it scroll sideways
-    expect(await page.locator('.rv').evaluate((e) => e.scrollWidth - e.clientWidth), `${width}: the result scrolls sideways`).toBeLessThanOrEqual(0);
+    // the result panel scrolls itself: nothing in it may make it scroll sideways (polled: the run graph is sized in pixels by
+    // a resize observer, so for a frame after the resize it keeps the wider view's width)
+    await expect.poll(() => page.locator('.rv').evaluate((e) => e.scrollWidth - e.clientWidth), { message: `${width}: the result scrolls sideways` }).toBeLessThanOrEqual(0);
     const table = page.getByTestId('result-steps');
     expect(await table.evaluate((e) => e.scrollWidth - e.clientWidth), `${width}: the table scrolls sideways`).toBe(0);
     // each cell's text where it is drawn: inside its own cell, inside the row, apart from its neighbours'
