@@ -97,6 +97,17 @@ describe('routinesView', () => {
     expect(core.hint).toBeNull();
   });
 
+  it('odd stored results (an unparsable at, steps not a list, an unknown drill) never throw', () => {
+    const badAt = result('core', 1, 'nope');
+    const noSteps = result('core', 1, '2026-12-18T14:00:00.000Z');
+    (noSteps as { steps: unknown }).steps = undefined;
+    const oddDrill = result('core', 1, '2026-12-18T13:00:00.000Z');
+    oddDrill.steps = oddDrill.steps.map((s) => ({ ...s, drill: 'nosuchdrill' as never }));
+    const three = [result('core', 1, '2026-12-18T12:00:00.000Z'), oddDrill, noSteps, badAt];
+    expect(() => routinesView(three, [], {}, NOW)).not.toThrow();
+    expect(routinesView(three, [], {}, NOW)[0].mark).toBe('done today');
+  });
+
   it('hints up after three strong runs at the level', () => {
     const three = [1, 2, 3].map((n) => result('core', 1, `2026-12-1${n}T10:00:00.000Z`, 0.95));
     expect(routinesView(three, [], {}, NOW)[0].hint).toEqual({ kind: 'up', to: 2 });

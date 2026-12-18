@@ -132,6 +132,14 @@ describe('routineResults and levelOf', () => {
     expect(currentLevel(results, null)).toBe(2);
     expect(doneToday(results, Date.parse('2026-12-18T17:00:00.000Z'))).toBe(true);
   });
+  it('skips results whose at does not parse, and empty entries', () => {
+    const good = result(core(1), T(1), [{}]);
+    const bad = result(core(2), 'nope', [{}]);
+    const missing = result(core(2), T(2), [{}]);
+    (missing as { at: unknown }).at = undefined;
+    const out = routineResults([bad, good, missing, null as unknown as PlaylistResult], 'core');
+    expect(out.map((r) => r.id)).toEqual([good.id]);
+  });
   it('levelOf is the level or 1', () => {
     expect(levelOf(result(core(3), T(0), [{}]))).toBe(3);
     expect(levelOf(result('custom-x', T(0), [{}]))).toBe(1);
@@ -201,6 +209,20 @@ describe('levelSuggestion', () => {
     expect(levelSuggestion([oldStrong(T(3)), oldStrong(T(2)), oldStrong(T(1))], 2, 3)).toBeNull();
     expect(levelSuggestion([oldStrong(T(4)), strong(T(3)), strong(T(2)), strong(T(1))], 2, 3)).toEqual({ kind: 'up', to: 3 });
   });
+  it('a step of an unknown drill is not judged, and never throws', () => {
+    const odd = (at: string) => result(core(2), at, [{ drill: 'nosuchdrill' as DrillId, acc: 0 }, { acc: 0.95 }]);
+    expect(() => levelSuggestion([odd(T(3)), odd(T(2)), odd(T(1))], 2, 3)).not.toThrow();
+    expect(levelSuggestion([odd(T(3)), odd(T(2)), odd(T(1))], 2, 3)).toEqual({ kind: 'up', to: 3 });
+    const allOdd = (at: string) => result(core(2), at, [{ drill: 'nosuchdrill' as DrillId, acc: 0 }]);
+    expect(levelSuggestion([allOdd(T(3)), allOdd(T(2)), allOdd(T(1))], 2, 3)).toBeNull();
+  });
+  it('a result whose steps are not a list is not judged, and never throws', () => {
+    const broken = strong(T(4));
+    (broken as { steps: unknown }).steps = undefined;
+    const rs = [broken, strong(T(3)), strong(T(2))];
+    expect(() => levelSuggestion(rs, 2, 3)).not.toThrow();
+    expect(levelSuggestion(rs, 2, 3)).toBeNull();
+  });
   it('three weak go down, never below 1', () => {
     const rs = [weak(T(3)), weak(T(2)), weak(T(1))];
     expect(levelSuggestion(rs, 2, 3)).toEqual({ kind: 'down', to: 1 });
@@ -229,6 +251,11 @@ describe('doneToday', () => {
     expect(doneToday([result(core(1), '2026-12-18T05:00:00.000Z', [{}])], now)).toBe(true);
     expect(doneToday([result(core(1), '2026-12-18T04:59:00.000Z', [{}])], now)).toBe(false);
     expect(doneToday([], now)).toBe(false);
+  });
+  it('a result whose at does not parse is not today, and never throws', () => {
+    const bad = result(core(1), 'nope', [{}]);
+    expect(() => doneToday([bad], now)).not.toThrow();
+    expect(doneToday([bad, result(core(1), '2026-12-18T05:00:00.000Z', [{}])], now)).toBe(true);
   });
 });
 

@@ -55,7 +55,10 @@ const newestFirst = (a: PlaylistResult, b: PlaylistResult): number =>
  * current rules itself.
  */
 export function routineResults(playlists: readonly PlaylistResult[], routineId: RoutineId): PlaylistResult[] {
-  return playlists.filter((r) => routineOf(r.presetId)?.routine.id === routineId).sort(newestFirst);
+  // a stored result with no time that parses is skipped: it has no day and no order
+  return playlists
+    .filter((r) => r != null && typeof r.at === 'string' && Number.isFinite(Date.parse(r.at)) && routineOf(r.presetId)?.routine.id === routineId)
+    .sort(newestFirst);
 }
 
 /** The level a result was played at, 1 when its preset is not a routine level. */
@@ -85,8 +88,12 @@ export function currentLevel(results: readonly PlaylistResult[], pick: { level: 
 
 export type LevelHint = { kind: 'up' | 'down'; to: number };
 
+/** A result's judged steps: not warm-ups, and of a drill with thresholds (a corrupt step or an unknown drill is not judged). */
 function judged(r: PlaylistResult): { acc: number; drill: DrillId }[] {
-  return r.steps.flatMap((s, i) => (isWarmup(r, i) ? [] : [{ drill: s.drill, acc: stepAccuracy(s.drill, s.score, s.accuracy) }]));
+  if (!Array.isArray(r.steps)) return [];
+  return r.steps.flatMap((s, i) =>
+    !s || isWarmup(r, i) || !Object.hasOwn(ACCURACY_THRESHOLDS, s.drill) ? [] : [{ drill: s.drill, acc: stepAccuracy(s.drill, s.score, s.accuracy) }],
+  );
 }
 
 /** Up after 3 strong current-rules results at this level, down after 3 weak ones; null otherwise. `results` are newest first. */
@@ -102,10 +109,10 @@ export function levelSuggestion(results: readonly PlaylistResult[], level: numbe
   return null;
 }
 
-/** Whether any result was played on today's Eastern day. */
+/** Whether any result was played on today's Eastern day; one whose time does not parse was not. */
 export function doneToday(results: readonly PlaylistResult[], now: number): boolean {
   const today = easternDay(now);
-  return results.some((r) => easternDay(r.at) === today);
+  return results.some((r) => Number.isFinite(Date.parse(r?.at)) && easternDay(r.at) === today);
 }
 
 export type Suggestion = { id: RoutineId; reason: 'not done today' | 'least played this week' };
