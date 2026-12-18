@@ -2,6 +2,15 @@ import { describe, expect, it } from 'vitest';
 import { DRILL_IDS } from '../sim';
 import { RATING_VERSION, playlistTotal, stepRating, stepTotal } from './rating';
 
+describe('playlistTotal warm-ups', () => {
+  it('skips warm-up entries', () => {
+    expect(playlistTotal([{ rating: 0, plannedMs: 60000, warmup: true }, { rating: 80, plannedMs: 45000 }])).toBe(80);
+  });
+  it('totals 0 when every entry is a warm-up', () => {
+    expect(playlistTotal([{ rating: 90, plannedMs: 60000, warmup: true }, { rating: 80, plannedMs: 45000, warmup: true }])).toBe(0);
+  });
+});
+
 describe('stepRating', () => {
   it('has version 1', () => expect(RATING_VERSION).toBe(1));
   it('hits the anchors', () => {

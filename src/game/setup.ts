@@ -156,19 +156,20 @@ export interface RatedStep {
   score: number;
   plannedMs: number;
   total?: number;
+  warmup?: boolean;
 }
 
 /** Step ratings and the duration-weighted total, computed at display time from raw scores. */
 export function ratePlaylist(steps: readonly RatedStep[]): { ratings: number[]; total: number } {
   const ratings = steps.map((s) => stepRating(s.drill, s.score, s.plannedMs, s.total));
-  return { ratings, total: playlistTotal(steps.map((s, i) => ({ rating: ratings[i], plannedMs: s.plannedMs }))) };
+  return { ratings, total: playlistTotal(steps.map((s, i) => ({ rating: ratings[i], plannedMs: s.plannedMs, warmup: s.warmup }))) };
 }
 
 /** A stored playlist result's steps as rated, each clusters step's count from the preset as played. */
 export function ratedSteps(p: PlaylistResult): RatedStep[] {
   const steps = Array.isArray(p.steps) ? p.steps : [];
   const played = Array.isArray(p.preset?.steps) ? p.preset.steps : [];
-  return steps.map((s, i) => ({ drill: s.drill, score: s.score, plannedMs: s.plannedMs, total: stepTotal(s.drill, played[i]?.params) }));
+  return steps.map((s, i) => ({ drill: s.drill, score: s.score, plannedMs: s.plannedMs, total: stepTotal(s.drill, played[i]?.params), warmup: played[i]?.warmup === true }));
 }
 
 /**

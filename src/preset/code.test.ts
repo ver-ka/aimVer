@@ -17,6 +17,13 @@ const strip = ({ name, steps }: Preset) => ({ name, steps });
 const b64 = (s: string) => 'aimver1.' + Buffer.from(s).toString('base64url');
 
 describe('share code', () => {
+  it('keeps a warm-up step through encode and decode', () => {
+    const p = twelve();
+    p.steps = [{ ...p.steps[0], warmup: true }, p.steps[1]];
+    const back = decodePreset(encodePreset(p), 'new', NOW);
+    expect(back?.steps[0].warmup).toBe(true);
+    expect('warmup' in back!.steps[1]).toBe(false);
+  });
   it('starts with aimver1. and is URL-safe text', () => {
     const c = encodePreset(BUILTIN_PRESETS[0]);
     expect(c).toMatch(/^aimver1\.[A-Za-z0-9_-]+$/);

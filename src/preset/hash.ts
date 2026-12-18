@@ -26,6 +26,8 @@ export function presetHash(p: Pick<Preset, 'steps'>): string {
       durationMs: s.durationMs,
       params: Object.keys(DEFAULT_PARAMS[s.drill]).map((k) => [k, params[k]]),
       modifiers: MODIFIER_ORDER.map((k) => [k, s.modifiers[k]]),
+      // Only when set, so the hash of a step without a warm-up flag never moves.
+      ...(s.warmup === true ? { warmup: true } : {}),
     };
   });
   return cyrb53(JSON.stringify({ rules: RULES_VERSION, steps })).toString(16).padStart(14, '0');

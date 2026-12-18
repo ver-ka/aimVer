@@ -50,11 +50,12 @@ export function stepTotal(drill: DrillId, params: unknown): number | undefined {
   return typeof p.total === 'number' ? p.total : DEFAULT_PARAMS.clusters.total;
 }
 
-/** Duration-weighted mean of the step ratings, 0..100; 0 for an empty list. */
-export function playlistTotal(steps: readonly { rating: number; plannedMs: number }[]): number {
+/** Duration-weighted mean of the step ratings, 0..100; 0 for an empty list. Warm-up steps are skipped. */
+export function playlistTotal(steps: readonly { rating: number; plannedMs: number; warmup?: boolean }[]): number {
   let sum = 0;
   let weight = 0;
   for (const s of steps) {
+    if (s.warmup) continue;
     if (!Number.isFinite(s.plannedMs) || s.plannedMs <= 0) continue;
     // A step with no usable rating still carries its planned duration, as 0.
     sum += (Number.isFinite(s.rating) ? s.rating : 0) * s.plannedMs;

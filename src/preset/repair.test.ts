@@ -6,6 +6,16 @@ import { MAX_STEPS, PRESET_MAX_MS, type Preset } from './types';
 const NOW = '2026-12-01T10:00:00.000Z';
 const hostile = [null, undefined, 0, 7, NaN, 'gridshot', '', true, [], [1, 2, 3], () => 1, Symbol('x')];
 
+describe('repairStep warmup', () => {
+  const base = { drill: 'gridshot', durationMs: 60000 };
+  it('keeps warmup: true', () => expect(repairStep({ ...base, warmup: true }).warmup).toBe(true));
+  it('drops false and non-boolean values, leaving no key', () => {
+    expect('warmup' in repairStep({ ...base, warmup: false })).toBe(false);
+    expect('warmup' in repairStep({ ...base, warmup: 'yes' })).toBe(false);
+    expect('warmup' in repairStep(base)).toBe(false);
+  });
+});
+
 describe('defaultStep', () => {
   it('is 30 s (clusters: its 120 s cap) with default params and no modifiers', () => {
     for (const d of DRILL_IDS) {

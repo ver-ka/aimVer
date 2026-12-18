@@ -12,6 +12,15 @@ describe('presetHash', () => {
     expect(h).toMatch(/^[0-9a-f]{14}$/);
     expect(presetHash({ steps: steps() })).toBe(h);
   });
+  it('keeps the hash of a step without a warm-up flag', () => {
+    expect(presetHash({ steps: steps() })).toBe('114b5ec8176bdb');
+  });
+  it('changes when a step is a warm-up', () => {
+    const s = steps();
+    const base = presetHash({ steps: s });
+    s[0].warmup = true;
+    expect(presetHash({ steps: s })).not.toBe(base);
+  });
   it('ignores key order, name, id and dates', () => {
     const a: Preset = { id: 'a', name: 'one', steps: steps(), createdAt: 'x', updatedAt: 'y' };
     const reordered = steps().map((s) => ({ modifiers: s.modifiers, params: Object.fromEntries(Object.entries(s.params).reverse()), durationMs: s.durationMs, drill: s.drill })) as Preset['steps'];

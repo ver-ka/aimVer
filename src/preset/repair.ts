@@ -70,7 +70,7 @@ function repairStepUnguarded(input: unknown): Step {
   const firstRules = drill === 'clusters' && firstClustersParams(stored);
   const params = resolveParams(drill, (firstRules ? {} : pick(stored, Object.keys(DEFAULT_PARAMS[drill]))) as never);
   const modifiers = resolveModifiers(drill, pick(own(input, 'modifiers'), MODIFIER_KEYS) as Partial<Modifiers>);
-  return { drill, durationMs, params, modifiers };
+  return own(input, 'warmup') === true ? { drill, durationMs, params, modifiers, warmup: true } : { drill, durationMs, params, modifiers };
 }
 
 export function repairName(input: unknown): string {

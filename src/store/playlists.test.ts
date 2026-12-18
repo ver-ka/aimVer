@@ -134,6 +134,15 @@ describe('playlists', () => {
     expect(await bestPlaylistTotal('none')).toBeNull();
   });
 
+  it('bestPlaylistTotals leaves warm-up steps out of the total', async () => {
+    const warm = { ...preset, steps: [{ ...preset.steps[0], warmup: true as const }, preset.steps[1]] };
+    const wh = presetHash(warm);
+    await save('a', 1, [99999, 2], { preset: warm, presetHash: wh });
+    await save('b', 2, [0, 8], { preset: warm, presetHash: wh });
+    const flicks = (n: number): number => stepRating('flicks', n, 45000);
+    expect((await bestPlaylistTotals()).get(wh)).toBe(Math.max(flicks(2), flicks(8)));
+  });
+
   it('bestPlaylistTotals rates a clusters step on the kill count of the preset as played', async () => {
     const played = { ...preset, steps: [preset.steps[0], { drill: 'clusters' as const, durationMs: 120000, params: { ...DEFAULT_PARAMS.clusters, total: 30 }, modifiers: NO_MODIFIERS }] };
     const r = result('a', 1, [1000, 240], { preset: played, presetHash: 'c30' });

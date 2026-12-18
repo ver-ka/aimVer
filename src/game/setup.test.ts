@@ -267,11 +267,29 @@ describe('ratePlaylist and formatRating', () => {
     const step = { runId: 'a', plannedMs: 30000, endedAtMs: 30000, hits: 1, shots: 1, accuracy: 1 };
     const result = { preset, steps: [{ ...step, drill: preset.steps[0].drill, score: 10 }, { ...step, drill: 'clusters' as const, plannedMs: 120000, score: 240 }] } as unknown as PlaylistResult;
     expect(ratedSteps(result)).toEqual([
-      { drill: preset.steps[0].drill, score: 10, plannedMs: 30000, total: undefined },
-      { drill: 'clusters', score: 240, plannedMs: 120000, total: 30 },
+      { drill: preset.steps[0].drill, score: 10, plannedMs: 30000, total: undefined, warmup: false },
+      { drill: 'clusters', score: 240, plannedMs: 120000, total: 30, warmup: false },
     ]);
     // A copy without its steps: the default count.
     expect(ratedSteps({ ...result, preset: {} } as unknown as PlaylistResult)[1].total).toBe(150);
+  });
+  it('marks warm-up steps from the preset as played and totals without them', () => {
+    const preset = { ...BUILTIN_PRESETS[0], steps: [{ ...BUILTIN_PRESETS[0].steps[0], warmup: true as const }, BUILTIN_PRESETS[0].steps[1]] };
+    const step = { runId: 'a', plannedMs: 30000, endedAtMs: 30000, hits: 1, shots: 1, accuracy: 1 };
+    const result = { preset, steps: [{ ...step, drill: preset.steps[0].drill, score: 3000 }, { ...step, drill: preset.steps[1].drill, score: 10 }] } as unknown as PlaylistResult;
+    const rated = ratedSteps(result);
+    expect(rated.map((s) => s.warmup)).toEqual([true, false]);
+    const r = ratePlaylist(rated);
+    expect(r.ratings).toHaveLength(2);
+    expect(r.total).toBe(r.ratings[1]);
+  });
+  it('ratedSteps is safe on a missing or short preset', () => {
+    const step = { runId: 'a', plannedMs: 30000, endedAtMs: 30000, hits: 1, shots: 1, accuracy: 1, drill: 'gridshot' as const, score: 1 };
+    const steps = [step, step, step];
+    const short = { preset: { steps: [{ warmup: true }] }, steps } as unknown as PlaylistResult;
+    expect(ratedSteps({ preset: {}, steps } as unknown as PlaylistResult).map((s) => s.warmup)).toEqual([false, false, false]);
+    expect(ratedSteps({ steps } as unknown as PlaylistResult).map((s) => s.warmup)).toEqual([false, false, false]);
+    expect(ratedSteps(short).map((s) => s.warmup)).toEqual([true, false, false]);
   });
   it('formats to one decimal', () => {
     expect(formatRating(50)).toBe('50.0');
