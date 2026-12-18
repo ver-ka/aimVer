@@ -117,14 +117,20 @@ describe('warmupRunIds', () => {
 });
 
 describe('routineResults and levelOf', () => {
-  it('filters to the routine, current rules, newest first', () => {
+  it('filters to the routine, of any rules, newest first', () => {
     const a = result(core(1), T(1), [{}]);
     const b = result(core(3), T(3), [{}]);
     const old = result(core(2), T(2), [{}], { rules: RULES_VERSION - 1 });
     const other = result('routine-tracking-1', T(4), [{}]);
     const custom = result('custom-x', T(5), [{}]);
     const out = routineResults([a, old, other, custom, b], 'core');
-    expect(out.map((r) => r.id)).toEqual([b.id, a.id]);
+    expect(out.map((r) => r.id)).toEqual([b.id, old.id, a.id]);
+  });
+  it('a result of older rules still sets the level and done today', () => {
+    const old = result(core(2), '2026-12-18T15:00:00.000Z', [{}], { rules: RULES_VERSION - 1 });
+    const results = routineResults([old], 'core');
+    expect(currentLevel(results, null)).toBe(2);
+    expect(doneToday(results, Date.parse('2026-12-18T17:00:00.000Z'))).toBe(true);
   });
   it('levelOf is the level or 1', () => {
     expect(levelOf(result(core(3), T(0), [{}]))).toBe(3);
@@ -190,6 +196,11 @@ describe('levelSuggestion', () => {
     expect(levelSuggestion(rs, 2, 3)).toEqual({ kind: 'up', to: 3 });
     expect(levelSuggestion([weak(T(5)), strong(T(4)), strong(T(3)), strong(T(2))], 2, 3)).toBeNull();
   });
+  it('counts only results of the current rules', () => {
+    const oldStrong = (at: string) => result(core(2), at, [{ acc: 0.95 }], { rules: RULES_VERSION - 1 });
+    expect(levelSuggestion([oldStrong(T(3)), oldStrong(T(2)), oldStrong(T(1))], 2, 3)).toBeNull();
+    expect(levelSuggestion([oldStrong(T(4)), strong(T(3)), strong(T(2)), strong(T(1))], 2, 3)).toEqual({ kind: 'up', to: 3 });
+  });
   it('three weak go down, never below 1', () => {
     const rs = [weak(T(3)), weak(T(2)), weak(T(1))];
     expect(levelSuggestion(rs, 2, 3)).toEqual({ kind: 'down', to: 1 });
@@ -241,6 +252,12 @@ describe('suggestedRoutine', () => {
     expect(suggestedRoutine([coreToday], runs, now)?.id).toBe('switching');
     const runs2 = [skillRun('switchflick', 30)];
     expect(suggestedRoutine([coreToday], runs2, now)?.id).toBe('tracking');
+  });
+  it('core played today under older rules counts as done', () => {
+    const oldCore = result(core(1), '2026-12-16T14:00:00.000Z', [{}], { rules: RULES_VERSION - 1 });
+    expect(suggestedRoutine([oldCore], [], now)).toEqual({ id: 'tracking', reason: 'least played this week' });
+    const oldTr = result('routine-tracking-1', '2026-12-16T13:00:00.000Z', [{ drill: 'tracking' }], { rules: RULES_VERSION - 1 });
+    expect(suggestedRoutine([oldCore, oldTr], [], now)).toBeNull();
   });
   it('null when the focus routine is done today', () => {
     const tr = result('routine-tracking-1', '2026-12-16T13:00:00.000Z', [{ drill: 'tracking' }]);

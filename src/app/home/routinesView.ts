@@ -1,6 +1,6 @@
 import { formatRating } from '../../game/setup';
 import { ROUTINES, type RoutineId } from '../../preset';
-import type { PlaylistResult, RunSummary } from '../../store';
+import { isCurrentPlaylist, type PlaylistResult, type RunSummary } from '../../store';
 import { totalOf } from '../history/logic';
 import { currentLevel, doneToday, levelOf, levelSuggestion, routineResults, suggestedRoutine, type LevelHint } from '../routines/logic';
 
@@ -14,8 +14,8 @@ export interface RoutineCardView {
   level: number;
   levels: number;
   href: string;
-  /** The newest result at the shown level: its total and how long ago (`5m`, `3h`, `2d`). */
-  last: { total: string; ago: string } | null;
+  /** The newest result at the shown level: its total (null when of older rules) and how long ago (`5m`, `3h`, `2d`). */
+  last: { total: string | null; ago: string } | null;
   mark: 'suggested' | 'done today' | null;
   reason: string | null;
   hint: LevelHint | null;
@@ -45,7 +45,8 @@ export function routinesView(
     const level = Math.min(routine.levels.length, Math.max(1, currentLevel(results, picks[routine.id] ?? null)));
     const preset = routine.levels[level - 1];
     const newest = results.find((r) => levelOf(r) === level);
-    const total = newest ? totalOf(newest) : null;
+    // a total is rated by the current rules: an older result has none
+    const total = newest && isCurrentPlaylist(newest) ? totalOf(newest) : null;
     const isSuggested = suggested?.id === routine.id;
     return {
       id: routine.id,
@@ -54,7 +55,7 @@ export function routinesView(
       level,
       levels: routine.levels.length,
       href: `/play/custom/${preset.id}`,
-      last: newest && total !== null ? { total: formatRating(total), ago: agoLabel(newest.at, now) } : null,
+      last: newest ? { total: total === null ? null : formatRating(total), ago: agoLabel(newest.at, now) } : null,
       mark: isSuggested ? 'suggested' : doneToday(results, now) ? 'done today' : null,
       reason: isSuggested ? suggested.reason : null,
       hint: levelSuggestion(results, level, routine.levels.length),

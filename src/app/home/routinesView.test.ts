@@ -88,6 +88,15 @@ describe('routinesView', () => {
     expect(other.last).toBeNull();
   });
 
+  it('a result of older rules sets the level, done today and the last time, with no total', () => {
+    const old = { ...result('core', 2, '2026-12-18T15:00:00.000Z'), rules: RULES_VERSION - 1 };
+    const core = routinesView([old], [], {}, NOW)[0];
+    expect(core.level).toBe(2);
+    expect(core.mark).toBe('done today');
+    expect(core.last).toEqual({ total: null, ago: '2h' });
+    expect(core.hint).toBeNull();
+  });
+
   it('hints up after three strong runs at the level', () => {
     const three = [1, 2, 3].map((n) => result('core', 1, `2026-12-1${n}T10:00:00.000Z`, 0.95));
     expect(routinesView(three, [], {}, NOW)[0].hint).toEqual({ kind: 'up', to: 2 });

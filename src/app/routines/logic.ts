@@ -49,9 +49,13 @@ export function warmupRunIds(playlists: readonly PlaylistResult[]): Set<string> 
 const newestFirst = (a: PlaylistResult, b: PlaylistResult): number =>
   a.at < b.at ? 1 : a.at > b.at ? -1 : a.id < b.id ? 1 : a.id > b.id ? -1 : 0;
 
-/** Current-rules results of any level of one routine, newest first (as the store orders them). */
+/**
+ * Results of any level of one routine, of any rules, newest first (as the store orders them): the level, done today and
+ * the last time follow every saved run; what compares scores (the level suggestion, totals, last results) keeps to the
+ * current rules itself.
+ */
 export function routineResults(playlists: readonly PlaylistResult[], routineId: RoutineId): PlaylistResult[] {
-  return playlists.filter((r) => isCurrentPlaylist(r) && routineOf(r.presetId)?.routine.id === routineId).sort(newestFirst);
+  return playlists.filter((r) => routineOf(r.presetId)?.routine.id === routineId).sort(newestFirst);
 }
 
 /** The level a result was played at, 1 when its preset is not a routine level. */
@@ -85,9 +89,9 @@ function judged(r: PlaylistResult): { acc: number; drill: DrillId }[] {
   return r.steps.flatMap((s, i) => (isWarmup(r, i) ? [] : [{ drill: s.drill, acc: stepAccuracy(s.drill, s.score, s.accuracy) }]));
 }
 
-/** Up after 3 strong results at this level, down after 3 weak ones; null otherwise. `results` are newest first. */
+/** Up after 3 strong current-rules results at this level, down after 3 weak ones; null otherwise. `results` are newest first. */
 export function levelSuggestion(results: readonly PlaylistResult[], level: number, levels: number): LevelHint | null {
-  const three = results.filter((r) => levelOf(r) === level).slice(0, 3);
+  const three = results.filter((r) => isCurrentPlaylist(r) && levelOf(r) === level).slice(0, 3);
   if (three.length < 3) return null;
   const steps = three.map(judged);
   if (steps.some((s) => s.length === 0)) return null;
