@@ -1,6 +1,7 @@
 import { expect, test, type Page } from '@playwright/test';
 import fs from 'node:fs';
 import path from 'node:path';
+import { DRILL_IDS } from '../src/sim';
 import { BOARDS, topLabel } from '../src/account/boards';
 import { counted, ranked, seasonStandings, type FakeState } from '../src/account/fake/state';
 import { BADGES, badgeDef, type BadgeId } from '../src/account/badges';
@@ -165,7 +166,7 @@ test.describe('profile', () => {
     await expect(page.getByTestId('profile-joined')).toHaveText(`joined ${easternDay(demo.createdAt)}`);
     await expect(page.getByTestId('profile-bio')).toHaveText('low sens tracking main');
     // demo is 3rd or better on gridshot 30 s: the head names a placement at least that good.
-    await expect(page.getByTestId('profile-placement')).toHaveText(/^#[123] [a-z]+ (\d+ s|150 kills)( top \d+%)?$/);
+    await expect(page.getByTestId('profile-placement')).toHaveText(/^#[123] [a-z ]+ (\d+ s|150 kills)( top \d+%)?$/);
     // The flag is beside the handle's heading, not in it.
     await expect(page.getByRole('heading', { level: 1 })).toHaveText('demo');
 
@@ -243,7 +244,7 @@ test.describe('profile', () => {
     // headings, tabs and labels in lowercase; the handle, bio and socials are the player's own text
     for (const id of ['profile-head', 'profile-numbers', 'profile-bests', 'profile-setup', 'profile-activity', 'profile-progress', 'profile-recent']) await noSentences(page, id);
     await expect(profile(page).getByRole('heading', { level: 2 })).toHaveText(['badges', 'bests', 'setup', 'activity', 'progress', 'recent']);
-    await expect(page.getByTestId('profile-progress').getByRole('tab')).toHaveText(['gridshot', 'flicks', 'precision', 'tracking', 'clusters']);
+    await expect(page.getByTestId('profile-progress').getByRole('tab')).toHaveText(['gridshot', 'flicks', 'precision', 'tracking', 'clusters', 'switch tracking', 'switch flicking']);
     await expect(page.getByTestId('profile-handle')).toHaveAttribute('data-player', '');
     await expect(page.getByTestId('profile-bio')).toHaveAttribute('data-player', '');
     // Another's profile: no copy link, no edit.
@@ -710,7 +711,8 @@ test.describe('profile', () => {
     // A screen reader reads the name, what it is for and when, once (the drawn tip is hidden from it).
     for (const [i, b] of mine.entries()) {
       const read = await items.nth(i).ariaSnapshot();
-      expect(read, b.id).toBe(`- listitem: ${b.lines.join(', ')}`);
+      // the snapshot quotes a long line
+      expect([`- listitem: ${b.lines.join(', ')}`, `- listitem: "${b.lines.join(', ')}"`], b.id).toContain(read);
       await expect(items.nth(i)).toHaveAttribute('data-badge-tip', b.tip);
     }
     // Right under the head: part of the first paint, so nothing drawn moves when it shows.
@@ -949,7 +951,7 @@ test.describe('profile', () => {
       await page.setViewportSize({ width, height });
       await useFake(page, fixture());
       await open(page, 'demo');
-      await expect(page.getByTestId('profile-progress').getByRole('tab')).toHaveCount(5);
+      await expect(page.getByTestId('profile-progress').getByRole('tab')).toHaveCount(DRILL_IDS.length);
       const read = await page.getByTestId('profile-progress').evaluate((sec) => {
         const box = (e: Element) => {
           const r = e.getBoundingClientRect();

@@ -344,7 +344,16 @@ export function fixtureState(now: number): FakeState {
   // demo on the six switching boards, from a generator of its own: the draws above, and so every other
   // player and board, are as they were before those boards. Two runs each, the first the best.
   const switching = mulberry32(9);
-  for (const b of BOARDS.slice(CLASSIC_BOARDS)) for (let i = 0; i < 2; i++) drafts.push(draftOf(demo, b, switching));
+  // The first run is this week's, so every switching board has a place in the month of the fixture's now
+  // (the seasons page lists a board only in a month with a run on it); the second is as the draw dates it.
+  for (const [bi, b] of BOARDS.slice(CLASSIC_BOARDS).entries()) {
+    for (let i = 0; i < 2; i++) {
+      const d = draftOf(demo, b, switching);
+      // distinct moments, so no two of demo's runs tie on the time
+      if (i === 0) d.when = { kind: 'week', v: 0.3 + bi * 0.037 };
+      drafts.push(d);
+    }
+  }
 
   // Logs: every other player's all-time best per board (by score, then the order drawn).
   const logs: Record<string, string> = {};

@@ -249,6 +249,33 @@ test('a clusters step: its length fixed at its cap, no modifiers, its own params
   await noSentences(page);
 });
 
+test('the custom editor edits count and killMs', async ({ page }) => {
+  await newOne(page);
+  await page.getByTestId('add-drill').selectOption('switchtrack');
+  await page.getByRole('button', { name: 'add step' }).click();
+  expect(await drills(page)).toEqual(['gridshot', 'switchtrack']);
+  await expect(step(page, 1)).toContainText('kill');
+  await expect(page.getByTestId('step-1-count')).toHaveValue('3');
+  await expect(page.getByTestId('step-1-killMs')).toHaveValue('500');
+  await expect(page.getByTestId('step-1-sudden-on')).toHaveCount(0);
+  const field = async (key: string, typed: string, shown: string) => {
+    await page.getByTestId(`step-1-${key}`).fill(typed);
+    await page.getByTestId(`step-1-${key}`).blur();
+    await expect(page.getByTestId(`step-1-${key}`)).toHaveValue(shown);
+  };
+  await field('count', '4', '4');
+  await field('killMs', '800', '800');
+  expect((await stored(page))[0].steps[1]).toMatchObject({ drill: 'switchtrack', params: { count: 4, killMs: 800 } });
+  await page.reload();
+  await expect(page.getByTestId('step-1-count')).toHaveValue('4');
+  await expect(page.getByTestId('step-1-killMs')).toHaveValue('800');
+  // switch flicking has a count but no kill time
+  await page.getByTestId('step-1-drill').selectOption('switchflick');
+  await expect(page.getByTestId('step-1-count')).toBeVisible();
+  await expect(page.getByTestId('step-1-killMs')).toHaveCount(0);
+  await noSentences(page);
+});
+
 test('a parameter field restores its last valid value on bad input and shows repaired values', async ({ page }) => {
   await newOne(page);
   const radius = page.getByTestId('step-0-radius');

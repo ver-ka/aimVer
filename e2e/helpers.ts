@@ -176,6 +176,7 @@ export async function playScript(page: Page, evs: readonly Ev[], ms: number, cou
       t0 += cd; // the clock starts when the countdown reaches 0
       for (const [t, kind, dx, dy] of evs) {
         if (kind === 0) input.emitMove(t0 + t, dx, dy);
+        else if (kind === 5) input.emitUp(t0 + t);
         else input.emitDown(t0 + t);
       }
       input.emitMove(t0 + ms + 5, 0, 0);

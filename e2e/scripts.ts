@@ -1,5 +1,5 @@
 import { degPerCount } from '../src/sens';
-import { EYE, LogWriter, Run, anglesTo, angularRadiusDeg, mulberry32, replay, trackingAim, type Aim, type RunConfig, type RunLog, type RunResult, type Target } from '../src/sim';
+import { EV_UP, EYE, LogWriter, Run, anglesTo, angularRadiusDeg, mulberry32, replay, trackingAim, type Aim, type RunConfig, type RunLog, type RunResult, type Target } from '../src/sim';
 import { DEFAULT_SETTINGS } from '../src/store';
 
 // Realistic scripted input for whole runs, built ahead of time from a local mirror of the run (same
@@ -8,7 +8,8 @@ import { DEFAULT_SETTINGS } from '../src/store';
 /** Degrees per count under the default settings: what the play pages use in test mode. */
 export const K = degPerCount(DEFAULT_SETTINGS.cm360, DEFAULT_SETTINGS.mice[0].dpi);
 
-export type Ev = [t: number, kind: 0 | 1, dx: number, dy: number];
+/** kind 0 a move, 1 a click (button down), 5 a release (`EV_UP`, switchtrack's hold only). */
+export type Ev = [t: number, kind: 0 | 1 | 5, dx: number, dy: number];
 
 function gauss(rand: () => number): number {
   return (rand() + rand() + rand() + rand() - 2) / 0.58;
@@ -52,6 +53,8 @@ export function clickScript(cfg: RunConfig, salt = 0, pause: [at: number, ms: nu
       run.advance(t);
       continue;
     }
+    // Strafing targets move: read them where they are at t.
+    if (drill === 'switchflick') run.advance(t);
     const list = run.targets();
     if (list.length === 0 || run.finished) break;
     const tg = clusters ? nearest(run, list) : list[Math.floor(rand() * list.length)];
@@ -116,9 +119,34 @@ export function trackScript(cfg: RunConfig): { evs: Ev[]; score: number } {
   return { evs, score: run.result().score };
 }
 
+/**
+ * Switch tracking: press on the target nearest the aim and hold, following the nearest live target
+ * with a short lag (each new one is flicked to as the last dies), then release a moment before the run ends.
+ */
+export function holdScript(cfg: RunConfig): { evs: Ev[]; score: number } {
+  const ms = cfg.durationMs;
+  const run = new Run(cfg);
+  const evs: Ev[] = [];
+  let pressed = false;
+  for (let t = 304; t < ms - 60; t += 8) {
+    run.advance(t);
+    const tg = nearest(run, run.targets());
+    const c = anglesTo(tg.x, tg.y, tg.z);
+    moveTo(run, evs, t, c.yaw, c.pitch);
+    if (!pressed) {
+      pressed = true;
+      run.down(t + 1);
+      evs.push([t + 1, 1, 0, 0]);
+    }
+  }
+  run.up(ms - 50);
+  evs.push([ms - 50, 5, 0, 0]);
+  return { evs, score: run.result().score };
+}
+
 /** A realistic script for any step. */
 export function scriptFor(cfg: RunConfig, salt = 0, pause: [number, number] | null = null): { evs: Ev[]; score: number } {
-  return cfg.drill === 'tracking' ? trackScript(cfg) : clickScript(cfg, salt, pause);
+  return cfg.drill === 'tracking' ? trackScript(cfg) : cfg.drill === 'switchtrack' ? holdScript(cfg) : clickScript(cfg, salt, pause);
 }
 
 
@@ -132,6 +160,7 @@ export function logOf(cfg: RunConfig, evs: readonly Ev[]): { log: RunLog; result
   const w = new LogWriter(cfg);
   for (const [t, kind, dx, dy] of evs) {
     if (kind === 0) w.move(t, dx, dy);
+    else if (kind === 5) w.up(t);
     else w.down(t);
   }
   const log = w.finish();

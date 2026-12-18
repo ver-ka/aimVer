@@ -1,5 +1,7 @@
 import fs from 'node:fs';
 import { expect, test, type Page } from '@playwright/test';
+import { SKILLS } from '../src/app/home/skills';
+import { drillName } from '../src/app/copy';
 import { MODE_TARGET, THEMES } from '../src/render/display';
 import { DEFAULT_DISPLAY, DEFAULT_SETTINGS, SETTINGS_KEY, type DisplaySettings } from '../src/store';
 import { COLD, STRICT, noSentences } from './helpers';
@@ -273,13 +275,14 @@ test('a fixed-fov game has no fov field', async ({ page }) => {
   await expect(page.getByTestId('fov')).toBeVisible();
 });
 
-test('home shows five drill cards in order and no login or leaderboard', async ({ page }) => {
+test('home shows the drill cards in order, by skill, and no login or leaderboard', async ({ page }) => {
   await page.goto('/');
-  await expect(page.getByTestId('drill-card')).toHaveCount(5);
-  await expect(page.getByTestId('drill-card').locator('h3')).toHaveText(['gridshot', 'flicks', 'precision', 'tracking', 'clusters']);
+  const order = SKILLS.flatMap((k) => k.drills);
+  await expect(page.getByTestId('drill-card')).toHaveCount(order.length);
+  await expect(page.getByTestId('drill-card').locator('h3')).toHaveText(order.map((d) => drillName(d)));
   // clusters is played to its count: the card says so, and its start goes to its page
   await expect(page.getByTestId('card-count')).toHaveText('150 kills');
-  await expect(page.getByTestId('drill-card').nth(4).getByRole('link', { name: 'play' })).toHaveAttribute('href', '/play/clusters');
+  await expect(page.getByTestId('drill-card').nth(order.indexOf('clusters')).getByRole('link', { name: 'play' })).toHaveAttribute('href', '/play/clusters');
   await expect(page.locator('main').getByText(/login|leaderboard/i)).toHaveCount(0);
   // fits a phone: no sideways scroll at 390 px
   await page.setViewportSize({ width: 390, height: 844 });

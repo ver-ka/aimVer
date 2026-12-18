@@ -88,7 +88,7 @@ test.describe('the picker', () => {
     await noSentences(page, 'funbox');
 
     // tracking takes the variant twists and the flashlight only; the chosen shrinking falls back to its first
-    await group(page, 'drill').getByRole('button', { name: 'tracking' }).click();
+    await group(page, 'drill').getByRole('button', { name: 'tracking', exact: true }).click();
     await expect(group(page, 'twist').locator('.fb-name')).toHaveText(['tiny targets', 'mirrored aim', 'flashlight']);
     await expect(pressed(page, 'twist')).toContainText('tiny targets');
     await group(page, 'twist').getByRole('button', { name: /flashlight/ }).click();
@@ -144,7 +144,7 @@ test.describe('the picker', () => {
 
   test('tracking\'s flashlight row says what it does there: no streak', async ({ page }) => {
     await page.goto('/funbox');
-    await group(page, 'drill').getByRole('button', { name: 'tracking' }).click();
+    await group(page, 'drill').getByRole('button', { name: 'tracking', exact: true }).click();
     await expect(group(page, 'twist').getByTestId('funbox-twist').nth(2).locator('.fb-note')).toHaveText('only the crosshair is lit');
     await group(page, 'drill').getByRole('button', { name: 'gridshot' }).click();
     await expect(group(page, 'twist').getByTestId('funbox-twist').nth(6).locator('.fb-note')).toHaveText('only the crosshair is lit, tighter on a streak');

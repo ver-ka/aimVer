@@ -3,7 +3,8 @@ import { degPerCount } from '../src/sens';
 import { anglesTo, CLUSTERS_CAP_MS, replay, Run, RULES_VERSION, type DrillId, type RunLog } from '../src/sim';
 import { DEFAULT_SETTINGS, SETTINGS_KEY } from '../src/store';
 import { DASH } from '../src/app/components/dash';
-import { CLICK_TO_START, COLD, declaredToken, firstShot, noSentences, pastLockGuard, textContrasts, withStart, withTheme } from './helpers';
+import { CLICK_TO_START, COLD, declaredToken, firstShot, noSentences, pastLockGuard, playScript, textContrasts, withStart, withTheme } from './helpers';
+import { scriptFor } from './scripts';
 
 /** Short run for tests that only wait for the result. */
 const MS = 1500;
@@ -538,6 +539,37 @@ function drawnAim(page: Page): Promise<{ yaw: number; pitch: number } | null> {
 }
 
 const K = degPerCount(DEFAULT_SETTINGS.cm360, DEFAULT_SETTINGS.mice[0].dpi);
+
+test('switch tracking: a scripted hold kills targets; the result shows kills and accuracy', async ({ page }) => {
+  const cfg = { drill: 'switchtrack' as const, seed: 1, durationMs: SCRIPTED_MS, degPerCount: K };
+  const { evs, score } = scriptFor(cfg);
+  expect(score).toBeGreaterThan(0);
+  expect(evs.some((e) => e[1] === 5)).toBe(true);
+  await withStart(page, 'countdown');
+  await page.goto(SCRIPTED_URL.replace('gridshot', 'switchtrack'));
+  await playScript(page, evs, SCRIPTED_MS);
+  await expect(page.getByTestId('result-score')).toHaveText(new RegExp(`^${score} kills?$`));
+  const accuracy = (await page.getByTestId('result-accuracy').textContent())!;
+  expect(accuracy).toMatch(/^\d+(\.\d+)?%$/);
+  expect(parseFloat(accuracy)).toBeGreaterThan(0);
+  await expectStats(page, ['accuracy', 'kps', 'kill', 'consistency']);
+  await expect(page.getByTestId('result-stat-accuracy')).toHaveText(/^\d+(\.\d+)?%$/);
+  await noSentences(page);
+});
+
+test('switch flicking: scripted clicks score like gridshot', async ({ page }) => {
+  const cfg = { drill: 'switchflick' as const, seed: 1, durationMs: SCRIPTED_MS, degPerCount: K };
+  const { evs, score } = scriptFor(cfg);
+  expect(score).toBeGreaterThan(0);
+  await withStart(page, 'countdown');
+  await page.goto(SCRIPTED_URL.replace('gridshot', 'switchflick'));
+  await playScript(page, evs, SCRIPTED_MS);
+  await expect(page.getByTestId('result-score')).toHaveText(String(score));
+  expect(score % 50).toBe(0);
+  await expectStats(page, ['hits', 'misses', 'kps', 'kill', 'consistency']);
+  await noSentences(page);
+});
+
 
 test('free aim turns the view before the start, with no clock running and nothing saved', async ({ page }) => {
   await page.goto(URL);

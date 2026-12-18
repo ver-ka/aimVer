@@ -1163,7 +1163,8 @@ a.pf-score:hover { color: var(--accent); }
   .pf-skel-head { height: 287px; }
   .pf-skel-bests { height: 323px; }
   .pf-skel-activity { height: 184px; }
-  .pf-skel-progress { height: 373px; }
+  /* seven drill tabs take two lines on a phone */
+  .pf-skel-progress { height: 400px; }
   .pf-skel-recent { height: 589px; }
   .pf-about { margin-top: 20px; flex-direction: column; align-items: flex-start; }
   .pf-mid { grid-template-columns: minmax(0, 1fr); gap: 20px; }
@@ -1375,6 +1376,8 @@ td.lb-date { color: var(--fg); }
   /* one line each: a phone narrower than 390 scrolls a switch, never the page */
   .lb-switch { overflow-x: auto; scrollbar-width: none; font-size: 12px; }
   .lb-switch > a { padding: 4px 5px; }
+  /* seven drill names are wider than a phone: that group wraps whole onto a second line (an option never does) */
+  .lb-drills.lb-switch { flex-wrap: wrap; overflow-x: visible; }
   /* the pinned row keeps the handle and its share: no avatar */
   .ss-month { padding: 16px; }
   .ss-boards { grid-template-columns: max-content minmax(0, 1fr); }

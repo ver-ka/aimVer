@@ -270,6 +270,7 @@ async function playPreset(page: Page, preset: Preset, custom: (Ev[] | null)[] = 
         const t0 = opened + cd;
         for (const [t, kind, dx, dy] of scripts[i]) {
           if (kind === 0) input.emitMove(t0 + t, dx, dy);
+          else if (kind === 5) input.emitUp(t0 + t);
           else input.emitDown(t0 + t);
         }
         input.emitMove(t0 + lens[i] + 5, 0, 0);

@@ -87,6 +87,17 @@ test.describe('boards', () => {
     await expect(rows(page).first()).toBeVisible();
   });
 
+  test('boards page lists both new drills at 15/30/60', async ({ page }) => {
+    await useFake(page, fixtureState(FIXTURE_NOW));
+    for (const [drill, name] of [['switchtrack', 'switch tracking'], ['switchflick', 'switch flicking']] as const) {
+      await open(page, `/leaderboards/${drill}/30`);
+      await expect(page.getByTestId('lb-drills').getByRole('link', { name, exact: true })).toHaveAttribute('aria-current', 'page');
+      await expect(page.getByTestId('lb-lengths').getByRole('link')).toHaveText(['15 s', '30 s', '60 s']);
+      await expect(rows(page).first()).toBeVisible();
+    }
+    expect(BOARDS.filter((b) => b.drill === 'switchtrack' || b.drill === 'switchflick').map((b) => `${b.drill}${b.durationMs / 1000}`)).toEqual(['switchtrack15', 'switchtrack30', 'switchtrack60', 'switchflick15', 'switchflick30', 'switchflick60']);
+  });
+
   test('pages of 100 ranked rows; prev and next; the periods hold different players', async ({ page }) => {
     const state = fixtureState(FIXTURE_NOW);
     const all = standings(state, grid30);
@@ -248,7 +259,8 @@ test.describe('boards', () => {
         for (const g of read.groups) {
           // One line: every option shares the first's top and bottom.
           for (const o of g.options) {
-            expect(Math.abs(o.top - g.options[0].top), `${g.id} ${o.text} wraps`).toBeLessThanOrEqual(1);
+            // seven drills are wider than a phone: that group alone may take a second line, an option never breaks
+            if (g.id !== 'lb-drills') expect(Math.abs(o.top - g.options[0].top), `${g.id} ${o.text} wraps`).toBeLessThanOrEqual(1);
             expect(inside(o, g.box), `${g.id} ${o.text} is clipped by its group`).toBe(true);
             expect(o.left >= 0 && o.right <= read.width, `${g.id} ${o.text} is off screen`).toBe(true);
           }
@@ -435,8 +447,10 @@ test.describe('boards', () => {
     // switch, not pushed down by the main growing to the viewport
     await page.setViewportSize({ width: 1440, height: 900 });
     const drills = (await page.getByTestId('lb-drills').boundingBox())!;
+    const lengths = (await page.getByTestId('lb-lengths').boundingBox())!;
     const panel = (await page.getByTestId('lb-empty').boundingBox())!;
-    expect(panel.y - (drills.y + drills.height)).toBeLessThanOrEqual(40);
+    // the seven drills and the lengths may take two lines: the panel follows the lower of the two
+    expect(panel.y - Math.max(drills.y + drills.height, lengths.y + lengths.height)).toBeLessThanOrEqual(40);
     expect(panel.y + panel.height).toBeLessThan(600);
     await expect(rows(page)).toHaveCount(0);
     await expect(page.getByTestId('lb-lengths')).toHaveText('150 kills');

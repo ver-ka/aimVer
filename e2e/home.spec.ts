@@ -628,6 +628,18 @@ test.describe('screens, previewing', () => {
   }
 });
 
+test('home groups drills under clicking, tracking, switching', async ({ page }) => {
+  await page.goto('/');
+  await expect(page.getByRole('heading', { level: 2 })).toHaveText(['clicking', 'tracking', 'switching', 'tools']);
+  const under = async (label: string) => {
+    const sec = page.locator('.home-sec').filter({ has: page.getByRole('heading', { level: 2, name: label, exact: true }) });
+    return sec.locator('.modes [data-testid="drill-card"]').evaluateAll((els) => els.map((e) => e.getAttribute('data-drill')));
+  };
+  expect(await under('switching')).toEqual(['switchtrack', 'switchflick']);
+  expect(await under('tracking')).toContain('tracking');
+  expect(await under('clicking')).not.toContain('switchtrack');
+});
+
 test('home: sectioned by skill, then tools; each drill card is named for its drill and plays by a button link with the play icon', async ({ page }) => {
   await page.goto('/');
   await expect(page.getByRole('heading', { level: 2 })).toHaveText([...SKILLS.map((k) => k.label), 'tools']);
