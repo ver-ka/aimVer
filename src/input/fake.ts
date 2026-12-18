@@ -57,6 +57,10 @@ export class FakeInput implements InputSource {
     this.sink?.down(ts);
   }
 
+  emitUp(ts: number): void {
+    this.sink?.up(ts);
+  }
+
   loseLock(): void {
     this.locked = false;
     for (const cb of [...this.lostCallbacks]) cb();

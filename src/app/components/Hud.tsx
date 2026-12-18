@@ -36,6 +36,7 @@ const value: React.CSSProperties = {
  * and may change (playlist steps); the numbers' initial text is fixed at mount, so a re-render never
  * writes over a number the session has written. `step` adds the playlist position, written by its owner.
  * Clusters shows its points, accuracy, and kills of its count (`kills`) where the others show the time.
+ * Switchtrack shows its kills and accuracy (held on a target / held).
  */
 export function Hud({
   drill,
@@ -62,7 +63,7 @@ export function Hud({
 }) {
   const tracking = drill === 'tracking';
   const clusters = drill === 'clusters';
-  const first = tracking ? 'on target' : drill === 'flicks' ? 'hits' : 'score';
+  const first = tracking ? 'on target' : drill === 'flicks' ? 'hits' : drill === 'switchtrack' ? 'kills' : 'score';
   const [initial] = useState(() => ({
     primary: tracking ? '0%' : '0',
     time: clusters ? `0 / ${kills ?? 0}` : (durationMs / 1000).toFixed(1),

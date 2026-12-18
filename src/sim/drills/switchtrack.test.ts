@@ -109,11 +109,15 @@ describe('switchtrack', () => {
     run.down(0);
     // Ticks 1..250 on target (the aim set at 498 serves tick 250), then 250 off it: well above every target.
     for (let t = 2; t < 500; t += 2) aimAt(run, t, run.targets()[0]);
+    expect(run.liveAccuracy()).toBe(1);
     aimAt(run, 500, run.targets()[0], undefined, 0, 30);
+    run.advance(750);
+    expect(run.liveAccuracy()).toBeCloseTo(250 / 375, 12);
     run.up(1000);
     run.advance(3000);
     const r = run.result();
     expect(r.accuracy).toBe(0.5);
+    expect(run.liveAccuracy()).toBe(r.accuracy);
     expect(r).toMatchObject({ drill: 'switchtrack', score: 0, hits: 0, shots: 0 });
     expect('onTargetPct' in r).toBe(false);
 
@@ -121,6 +125,7 @@ describe('switchtrack', () => {
     for (let t = 0; t <= 3000; t += 10) aimAt(never, t, never.targets()[0]);
     never.advance(3000);
     expect(never.result()).toMatchObject({ score: 0, hits: 0, shots: 0, accuracy: 0 });
+    expect(never.liveAccuracy()).toBe(0);
 
     const killer = new Run(cfgOf(3));
     aimAt(killer, 0, killer.targets()[0]);

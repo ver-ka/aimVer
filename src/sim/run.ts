@@ -241,6 +241,14 @@ export class Run {
     return this.drill.liveHealth?.(i) ?? 1;
   }
 
+  /** 0..1, the accuracy so far (switchtrack: held on a target / held); hits / shots for a drill without its own, 0 with no shots. Allocation-free, side-effect-free. */
+  liveAccuracy(): number {
+    const own = this.drill.liveAccuracy;
+    if (own !== undefined) return own();
+    const shots = this.drill.liveShots();
+    return shots === 0 ? 0 : this.drill.liveHits() / shots;
+  }
+
   /** The run's result; a knockout run's adds its standing (no `standing` key otherwise). */
   result(): RunResult {
     const result: RunResult = { ...this.drill.result(this.cfg.durationMs), endedAtMs: this.endedAtMs };

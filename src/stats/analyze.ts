@@ -300,6 +300,7 @@ function observe(
     // The optional ones the drill has (an arcade run's Run reads liveOnTarget, lastHitId and scale), and only those.
     onUp: inner.onUp?.bind(inner),
     liveHealth: inner.liveHealth?.bind(inner),
+    liveAccuracy: inner.liveAccuracy?.bind(inner),
     liveOnTarget: inner.liveOnTarget?.bind(inner),
     lastHitId: inner.lastHitId?.bind(inner),
     scale: inner.scale?.bind(inner),

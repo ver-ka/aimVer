@@ -57,6 +57,7 @@ function harness(p: FinderProgress, opts: { warmupStart?: StartOn; countdownMs?:
     setMarker() {},
     setDisplay() {},
     setGold() {},
+    setHealth() {},
     setFog() {},
     resetFog() {},
     drawInfo: (out) => out,

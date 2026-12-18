@@ -24,6 +24,7 @@ function recorder() {
   const sink: InputSink = {
     move: (ts, dx, dy) => log.push(`m ${ts} ${dx} ${dy}`),
     down: (ts) => log.push(`d ${ts}`),
+    up: (ts) => log.push(`u ${ts}`),
   };
   return { log, sink };
 }
@@ -66,6 +67,7 @@ function watch() {
     n: (t: string) => live.get(t)?.size ?? 0,
     moves: () => (live.get('pointermove')?.size ?? 0) + (live.get('pointerrawupdate')?.size ?? 0),
     downs: () => live.get('pointerdown')?.size ?? 0,
+    ups: () => live.get('pointerup')?.size ?? 0,
     adds: () => adds,
     restore: () => {
       a.mockRestore();
@@ -268,6 +270,28 @@ describe('createPointerLockInput', () => {
       input.dispose();
     });
 
+    it('delivers left mouse releases while locked, after their press', async () => {
+      const { input, log } = await locked();
+      document.dispatchEvent(pointer('pointerdown', { ts: 11, button: 0, pointerType: 'mouse' }));
+      document.dispatchEvent(pointer('pointerup', { ts: 15, button: 0, pointerType: 'mouse' }));
+      document.dispatchEvent(pointer('pointerup', { ts: 16, button: 0 }));
+      expect(log).toEqual(['d 11', 'u 15', 'u 16']);
+      input.dispose();
+    });
+
+    it('ignores releases of other buttons, touch and pen, and releases while not locked', async () => {
+      const { input, log } = await locked();
+      document.dispatchEvent(pointer('pointerup', { ts: 1, button: 2, pointerType: 'mouse' }));
+      document.dispatchEvent(pointer('pointerup', { ts: 2, button: 0, pointerType: 'touch' }));
+      document.dispatchEvent(pointer('pointerup', { ts: 3, button: 0, pointerType: 'pen' }));
+      lockEl = null;
+      document.dispatchEvent(pointer('pointerup', { ts: 4, button: 0 }));
+      lockEl = document.body;
+      document.dispatchEvent(pointer('pointerup', { ts: 5, button: 0 }));
+      expect(log).toEqual([]);
+      input.dispose();
+    });
+
     it('ignores presses when not locked or locked to another element', async () => {
       const { input, log } = await locked();
       lockEl = null;
@@ -317,6 +341,7 @@ describe('createPointerLockInput', () => {
           input.setSink(null);
         },
         down: () => {},
+        up: () => {},
       }));
       expect(out).toEqual([]);
       expect(log).toEqual(['m 1 1 0', 'm 2 2 0', 'm 3 3 0']);
@@ -330,6 +355,7 @@ describe('createPointerLockInput', () => {
           input.dispose();
         },
         down: () => {},
+        up: () => {},
       }));
       expect(n).toBe(2);
     });
@@ -380,6 +406,7 @@ describe('createPointerLockInput', () => {
       input.onLockLost(() => {});
       expect(w.moves()).toBe(0);
       expect(w.downs()).toBe(0);
+      expect(w.ups()).toBe(0);
       expect(w.n('pointerlockchange')).toBe(1);
       expect(w.n('visibilitychange')).toBe(1);
       input.dispose();
@@ -390,10 +417,10 @@ describe('createPointerLockInput', () => {
       const { log, sink } = recorder();
       input.setSink(sink);
       await grant(input);
-      expect([w.moves(), w.downs()]).toEqual([1, 1]);
+      expect([w.moves(), w.downs(), w.ups()]).toEqual([1, 1, 1]);
       lockEl = null; // Escape
       lockChange();
-      expect([w.moves(), w.downs()]).toEqual([0, 0]);
+      expect([w.moves(), w.downs(), w.ups()]).toEqual([0, 0, 0]);
       expect(w.n('pointerlockchange')).toBe(1);
       document.dispatchEvent(pointer('pointermove', { ts: 1, dx: 5 }));
       expect(log).toEqual([]);
@@ -697,7 +724,7 @@ describe('createPointerLockInput', () => {
       input.onLockLost(() => {});
       await grant(input);
       input.dispose();
-      expect(w.moves() + w.downs() + w.n('pointerlockchange') + w.n('visibilitychange')).toBe(0);
+      expect(w.moves() + w.downs() + w.ups() + w.n('pointerlockchange') + w.n('visibilitychange')).toBe(0);
     });
   });
 

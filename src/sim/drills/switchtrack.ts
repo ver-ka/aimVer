@@ -64,6 +64,7 @@ export function createSwitchTrack(cfg: RunConfig, rng: () => number, p: SwitchTr
     liveShots: () => kills,
     liveOnTarget: () => on,
     liveHealth: (i: number) => (i >= 0 && i < n ? health[i] / p.killMs : 0),
+    liveAccuracy: () => (heldTicks === 0 ? 0 : heldOnTicks / heldTicks),
     result(durationMs: number): DrillResult {
       const accuracy = heldTicks === 0 ? 0 : heldOnTicks / heldTicks;
       return { drill: cfg.drill, durationMs, score: kills, hits: kills, shots: kills, accuracy };

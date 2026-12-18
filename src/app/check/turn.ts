@@ -46,6 +46,7 @@ export function startCheck(e: Engine, check: TurnCheck, hud: CheckHudEls, onLost
       check.move(dx, dy);
     },
     down() {},
+    up() {},
   };
 
   const writeHud = (): void => {

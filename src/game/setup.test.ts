@@ -57,6 +57,24 @@ describe('formatScoreFigure and scoreUnit', () => {
   });
 });
 
+describe('the switching drills', () => {
+  it('switchtrack scores bare kills', () => {
+    expect(formatScore('switchtrack', 12)).toBe('12');
+    expect(formatScoreFigure('switchtrack', 12)).toBe('12');
+    expect(scoreUnit('switchtrack')).toBe('kills');
+    expect(scoresPoints('switchtrack')).toBe(false);
+  });
+
+  it('switchflick scores as gridshot', () => {
+    for (const n of [0, 450, 1250.4]) {
+      expect(formatScore('switchflick', n)).toBe(formatScore('gridshot', n));
+      expect(formatScoreFigure('switchflick', n)).toBe(formatScoreFigure('gridshot', n));
+    }
+    expect(scoreUnit('switchflick')).toBe(scoreUnit('gridshot'));
+    expect(scoresPoints('switchflick')).toBe(scoresPoints('gridshot'));
+  });
+});
+
 describe('clusters', () => {
   it('scores whole points', () => {
     expect(scoresPoints('clusters')).toBe(true);

@@ -8,19 +8,21 @@ function recorder() {
     sink: {
       move: (ts: number, dx: number, dy: number) => log.push(`m ${ts} ${dx} ${dy}`),
       down: (ts: number) => log.push(`d ${ts}`),
+      up: (ts: number) => log.push(`u ${ts}`),
     },
   };
 }
 
 describe('FakeInput', () => {
-  it('delivers moves and downs to the sink in order with their timestamps', () => {
+  it('delivers moves, downs and ups to the sink in order with their timestamps', () => {
     const input = new FakeInput();
     const { log, sink } = recorder();
     input.setSink(sink);
     input.emitMove(1, 2, 3);
     input.emitDown(4);
     input.emitMove(5, -6, 7);
-    expect(log).toEqual(['m 1 2 3', 'd 4', 'm 5 -6 7']);
+    input.emitUp(8);
+    expect(log).toEqual(['m 1 2 3', 'd 4', 'm 5 -6 7', 'u 8']);
   });
 
   it('lock resolves locked and raw', async () => {
@@ -52,6 +54,7 @@ describe('FakeInput', () => {
     input.setSink(null);
     input.emitMove(1, 1, 1);
     input.emitDown(2);
+    input.emitUp(3);
     expect(log).toEqual([]);
   });
 });

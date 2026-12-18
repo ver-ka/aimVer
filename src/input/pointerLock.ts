@@ -112,14 +112,25 @@ export function createPointerLockInput(now: () => number = () => performance.now
     document.removeEventListener('pointermove', onWatch);
   }
 
+  /** A left mouse button event while the lock is held, or false: other buttons, touch and pen, and anything unlocked, are ignored. */
+  const leftMouse = (e: PointerEventLike): boolean =>
+    e.button === 0 && (e.pointerType === undefined || e.pointerType === 'mouse') && lockHeld();
+
   const onDown = (ev: Event): void => {
     const s = sink;
     if (s === null) return;
     const e = ev as unknown as PointerEventLike;
-    if (e.button !== 0) return;
-    if (e.pointerType !== undefined && e.pointerType !== 'mouse') return;
-    if (!lockHeld()) return;
+    if (!leftMouse(e)) return;
     s.down(e.timeStamp);
+  };
+
+  /** The release, under the press's rules. A release missed while unlocked is the session's to make up (Session.release). */
+  const onUp = (ev: Event): void => {
+    const s = sink;
+    if (s === null) return;
+    const e = ev as unknown as PointerEventLike;
+    if (!leftMouse(e)) return;
+    s.up(e.timeStamp);
   };
 
   const fireLost = (): void => {
@@ -143,7 +154,7 @@ export function createPointerLockInput(now: () => number = () => performance.now
     fireLost();
   };
 
-  /** The move and click listeners: on while a lock is asked for or held, off otherwise. */
+  /** The move, press and release listeners: on while a lock is asked for or held, off otherwise. */
   function attachPointer(): void {
     if (pointerAttached || disposed) return;
     pointerAttached = true;
@@ -158,6 +169,7 @@ export function createPointerLockInput(now: () => number = () => performance.now
       document.addEventListener('pointermove', onWatch);
     }
     document.addEventListener('pointerdown', onDown);
+    document.addEventListener('pointerup', onUp);
   }
 
   function detachPointer(): void {
@@ -166,6 +178,7 @@ export function createPointerLockInput(now: () => number = () => performance.now
     document.removeEventListener(eventName, onMove);
     stopWatching();
     document.removeEventListener('pointerdown', onDown);
+    document.removeEventListener('pointerup', onUp);
   }
 
   /** The lock change and visibility listeners: from the first need until dispose. */

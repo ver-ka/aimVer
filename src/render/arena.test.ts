@@ -1,12 +1,12 @@
 import { constants, PerformanceObserver } from 'node:perf_hooks';
 import { getHeapSpaceStatistics } from 'node:v8';
-import { BackSide, Color, DynamicDrawUsage, Matrix4, Vector3, type Camera, type InstancedMesh, type PerspectiveCamera, type Material, type Mesh, type Object3D, type Scene, type SphereGeometry } from 'three';
+import { BackSide, Color, DynamicDrawUsage, SRGBColorSpace, Matrix4, Vector3, type Camera, type InstancedMesh, type PerspectiveCamera, type Material, type Mesh, type Object3D, type Scene, type SphereGeometry } from 'three';
 import { afterEach, describe, expect, it, vi } from 'vitest';
 import { verticalFovDeg } from '../sens';
 import { DEFAULT_PARAMS, EYE, aimDir, type Vec3, type Target } from '../sim';
 import { DEFAULT_DISPLAY, MAP_THEMES, type DisplaySettings } from '../store';
 import { theme } from '../theme';
-import { arenaDrawn, createArena, GOLD, drawInfo, lowLatencyContext, markerColour, outlineScale, PX_PER_STEP, pxToWorldOf, type ArenaHooks } from './arena';
+import { arenaDrawn, createArena, GOLD, HEALTH_FLOOR, healthColour, healthShade, drawInfo, lowLatencyContext, markerColour, outlineScale, PX_PER_STEP, pxToWorldOf, type ArenaHooks } from './arena';
 import { deltaE2000 } from './colour';
 import { DETAIL_LEVELS } from './detail';
 import { POP_MS, popScale } from './pop';
@@ -105,6 +105,35 @@ vi.mock('three', async (importOriginal) => {
 function display(map: Partial<DisplaySettings['map']>): ReturnType<typeof resolveDisplay> {
   return resolveDisplay({ ...DEFAULT_DISPLAY, map: { ...DEFAULT_DISPLAY.map, ...map } });
 }
+
+describe('healthShade and healthColour', () => {
+  it('shade the colour from all of it at full health to HEALTH_FLOOR of it at none, straight between', () => {
+    expect(HEALTH_FLOOR).toBe(0.35);
+    expect(healthShade(1)).toBe(1);
+    expect(healthShade(0)).toBe(0.35);
+    expect(healthShade(0.5)).toBeCloseTo(0.675, 12);
+    expect(healthShade(2)).toBe(1);
+    expect(healthShade(-1)).toBe(0.35);
+    expect(healthShade(NaN)).toBe(0.35);
+  });
+
+  it('multiply each sRGB channel, into `out`, leaving the base as it was', () => {
+    const base = new Color('#e05050');
+    const want = base.getRGB({ r: 0, g: 0, b: 0 }, SRGBColorSpace);
+    const out = new Color();
+    for (const h of [1, 0.5, 0]) {
+      expect(healthColour(base, h, out)).toBe(out);
+      const got = out.getRGB({ r: 0, g: 0, b: 0 }, SRGBColorSpace);
+      const k = healthShade(h);
+      expect(got.r).toBeCloseTo(want.r * k, 4);
+      expect(got.g).toBeCloseTo(want.g * k, 4);
+      expect(got.b).toBeCloseTo(want.b * k, 4);
+    }
+    expect(base.getHexString()).toBe('e05050');
+    healthColour(base, 1, out);
+    expect(out.getHexString()).toBe('e05050');
+  });
+});
 
 describe('outlineScale', () => {
   /** On-screen rim of a hull, in CSS pixels. */
@@ -589,6 +618,55 @@ describe('createArena instanced targets', () => {
       a.setDisplay(resolveDisplay(d));
       close(mat.color.toArray(), col(resolveDisplay(d).target));
       expect(all.length).toBeGreaterThan(0);
+    });
+
+    it('setHealth shades each target by its index, and a health change rewrites the colours with no target moved', async () => {
+      const { a, targetMeshes } = await sized();
+      const health = [1, 0.5, 0];
+      a.setHealth((i) => health[i]);
+      a.setTargets(grid(3));
+      const m = used(targetMeshes);
+      const plain = new Color(resolveDisplay(DEFAULT_DISPLAY).target);
+      const mat = m.material as unknown as { color: Color };
+      close(mat.color.toArray(), [1, 1, 1]);
+      for (let i = 0; i < 3; i++) close(rgb(m, i), healthColour(plain, health[i], new Color()).toArray());
+      const v = m.instanceColor!.version;
+      a.render(AHEAD);
+      health[0] = 0.25;
+      a.setTargets(grid(3));
+      expect(m.instanceColor!.version).toBeGreaterThan(v);
+      expect(a.needsRender()).toBe(true);
+      close(rgb(m, 0), healthColour(plain, 0.25, new Color()).toArray());
+      // unchanged health and places: nothing written
+      const v2 = m.instanceColor!.version;
+      a.setTargets(grid(3));
+      expect(m.instanceColor!.version).toBe(v2);
+    });
+
+    it('health shades gold too, and setHealth(null) restores the theme colours', async () => {
+      const { a, targetMeshes } = await sized();
+      const display = resolveDisplay(DEFAULT_DISPLAY);
+      a.setDisplay(display);
+      a.setGold((id) => id === 2);
+      a.setHealth(() => 0);
+      a.setTargets(grid(2));
+      const m = used(targetMeshes);
+      close(rgb(m, 0), healthColour(new Color(display.target), 0, new Color()).toArray());
+      close(rgb(m, 1), healthColour(new Color(GOLD), 0, new Color()).toArray());
+      a.setHealth(null);
+      close(rgb(m, 0), col(display.target));
+      close(rgb(m, 1), col(GOLD));
+      a.setGold(null);
+      const mat = m.material as unknown as { color: Color };
+      close(mat.color.toArray(), col(display.target));
+      for (let i = 0; i < 2; i++) close(rgb(m, i), [1, 1, 1]);
+      // health alone, then off: the plain look again
+      a.setHealth(() => 0.5);
+      a.setTargets(grid(2));
+      close(mat.color.toArray(), [1, 1, 1]);
+      a.setHealth(null);
+      close(mat.color.toArray(), col(display.target));
+      for (let i = 0; i < 2; i++) close(rgb(m, i), [1, 1, 1]);
     });
 
     it('gold flags are part of the unchanged-set cache', async () => {

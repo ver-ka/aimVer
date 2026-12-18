@@ -99,6 +99,13 @@ export interface TaskConfig {
 export interface Session {
   /** Stops without calling onEnd and releases the lock, unless `keepLock` or the session was started with keepLock. */
   abort(keepLock?: boolean): void;
+  /**
+   * Switchtrack: while the button is held (a press the session logged, not yet released), logs and
+   * applies a release at `ts` (deps.now()'s clock, default now), as a pointerup would. The session
+   * calls it itself on lock loss, window blur and a hidden tab; a page calls it when it pauses a run
+   * it keeps. Nothing when not held, on any other drill or task, or at or past the run's planned end.
+   */
+  release(ts?: number): void;
   /** The arcade run's control, set exactly when the run's config has `arcade`; null otherwise. */
   readonly arcade: ArcadeControl | null;
 }
@@ -290,11 +297,12 @@ function streakHud(hud: TaskHud, run: Run, onStreak: (streak: number) => void): 
 
 /**
  * A drill's HUD: the remaining time (clusters: kills of its count), the running score or hits (tracking:
- * on target, refreshed every TRACKING_HUD_MS of run time) and accuracy. Every text it can show is
- * formatted up front, so a frame never builds a string.
+ * on target, refreshed every TRACKING_HUD_MS of run time; switchtrack: kills) and accuracy (switchtrack:
+ * held on a target / held). Every text it can show is formatted up front, so a frame never builds a string.
  */
 function drillHud(cfg: RunConfig, run: Run, hud: SessionDeps['hud']): TaskHud {
   const tracking = cfg.drill === 'tracking';
+  const hold = cfg.drill === 'switchtrack';
   // Clusters shows its points (falling with time), accuracy, and kills of its count where the others
   // show the time: the run ends on the count.
   const clusters = cfg.drill === 'clusters';
@@ -314,6 +322,9 @@ function drillHud(cfg: RunConfig, run: Run, hud: SessionDeps['hud']): TaskHud {
     for (let n = 0; n <= total; n++) killText.push(`${n} / ${total}`);
     for (let n = 0; n <= 10 * total; n++) scoreText.push(String(n));
   }
+  // Switchtrack's accuracy, `0%` to `100%`.
+  const pctText: string[] = [];
+  if (hold) for (let n = 0; n <= 100; n++) pctText.push(`${n}%`);
   let shownTenths = -1;
   let shownKills = -1;
   let shownShots = -1;
@@ -344,6 +355,19 @@ function drillHud(cfg: RunConfig, run: Run, hud: SessionDeps['hud']): TaskHud {
           shownTenths = n;
           hud.time.textContent = timeText[n];
         }
+      }
+      if (hold) {
+        const kills = run.liveHits();
+        if (kills !== shownKills) {
+          shownKills = kills;
+          hud.primary.textContent = String(kills);
+        }
+        const pct = Math.round(100 * run.liveAccuracy());
+        if (pct !== shownPct) {
+          shownPct = pct;
+          hud.secondary.textContent = pctText[pct];
+        }
+        return;
       }
       if (tracking) {
         if (t < nextTrackingT && !run.finished) return;
@@ -456,6 +480,22 @@ export function startTask<C extends TaskConfig, R extends { endedAtMs: number }>
   if (layer !== null) arena.setGold((id) => layer.isGold(id));
   const streak = drill !== null && layer === null && opts.pitch === 'streak' ? createStreak() : null;
 
+  // Switchtrack's hold: the button is held from a press the session logged to its release. A press it
+  // ignored (the countdown, the first-shot guard) holds nothing. Every other drill logs no releases.
+  const hold = drill !== null && layer === null && drill.cfg.drill === 'switchtrack' ? drill : null;
+  let held = false;
+  // Switchtrack kills on ticks, not clicks: each frame compares the kills with the last frame's, and a
+  // target whose id changed since then was killed (its slot respawned in place). It pops where that frame
+  // drew it, from these copies of the drawn targets; one kill sound a frame. Sized once: the line's
+  // targets never change in number.
+  const drawnN = hold === null ? 0 : hold.targets().length;
+  const drawnId = new Float64Array(drawnN);
+  const drawnX = new Float64Array(drawnN);
+  const drawnY = new Float64Array(drawnN);
+  const drawnZ = new Float64Array(drawnN);
+  const drawnR = new Float64Array(drawnN);
+  let seenKills = 0;
+
   /** Run time for an event or frame at `ts`: -1 before the session opened, 0 while waiting. */
   const runTime = (ts: number): number => {
     if (ts < openTs) return -1;
@@ -495,6 +535,46 @@ export function startTask<C extends TaskConfig, R extends { endedAtMs: number }>
       aimedR = tg.r;
       return;
     }
+  };
+
+  /** Copies the run's targets as about to be drawn, for the next frame's kill pops. Allocation-free. */
+  const keepDrawn = (run: Run): void => {
+    const list = run.targets();
+    for (let i = 0; i < drawnN; i++) {
+      const tg = list[i];
+      drawnId[i] = tg.id;
+      drawnX[i] = tg.x;
+      drawnY[i] = tg.y;
+      drawnZ[i] = tg.z;
+      drawnR[i] = tg.r;
+    }
+  };
+
+  /** Switchtrack, each frame: kills since the last frame play the hit sound and pop each killed target where it was drawn. */
+  const seeKills = (run: Run): void => {
+    const kills = run.liveHits();
+    if (kills !== seenKills) {
+      seenKills = kills;
+      // No misses, so no streak to climb: the kill plays at its own pitch, as the tracking ticks do.
+      deps.sfx?.fire('hit', 0);
+      const list = run.targets();
+      for (let i = 0; i < drawnN; i++) if (list[i].id !== drawnId[i]) arena.pop(drawnX[i], drawnY[i], drawnZ[i], drawnR[i]);
+    }
+    keepDrawn(run);
+  };
+
+  /**
+   * The hold ends at `ts` (see Session.release): logged and applied at its run time, the drill damaging
+   * nothing after it. Nothing when not held, once the session ended, or at or past the planned end (a run
+   * that ends held needs no release).
+   */
+  const release = (ts: number): void => {
+    if (!held || hold === null || !live) return;
+    held = false;
+    const t = runTime(ts);
+    if (t < 0 || t >= cfg.durationMs || overAt(t)) return;
+    log.up(t);
+    hold.up(t);
   };
 
   /**
@@ -543,6 +623,7 @@ export function startTask<C extends TaskConfig, R extends { endedAtMs: number }>
       // Bring the run up to t (down would do the same), then note the target under the aim.
       run.advance(t);
       if (run.finished) return; // time ran out at t: not a shot
+      if (hold !== null) held = true; // switchtrack's press holds; it is no shot
       captureAimed();
       const shotsBefore = run.liveShots?.() ?? 0;
       // The streak takes the misses since it last looked (expired targets too) before this click counts.
@@ -556,7 +637,17 @@ export function startTask<C extends TaskConfig, R extends { endedAtMs: number }>
         arena.miss(dir); // dir: this click's aim, from captureAimed
       }
     },
+    up(ts) {
+      release(ts);
+    },
   };
+
+  // A hold must never outlast what the page can see: a blur or a hidden tab releases it (as lock loss does).
+  const onBlur = (): void => release(deps.now());
+  const onVisibility = (): void => {
+    if (document.visibilityState === 'hidden') release(deps.now());
+  };
+  const page = hold !== null && typeof window !== 'undefined' && typeof document !== 'undefined';
 
   /** The pitch step of the hit just applied: the arcade combo after it, else the streak after it (pitch `streak`), else 0. */
   const hitStep = (): number => {
@@ -574,6 +665,11 @@ export function startTask<C extends TaskConfig, R extends { endedAtMs: number }>
     rafId = 0;
     input.setSink(null);
     unsubscribeLost();
+    if (page) {
+      window.removeEventListener('blur', onBlur);
+      document.removeEventListener('visibilitychange', onVisibility);
+    }
+    if (hold !== null) arena.setHealth(null);
     frames?.end();
     // the next run in this arena starts plain
     if (visuals !== null) {
@@ -689,6 +785,7 @@ export function startTask<C extends TaskConfig, R extends { endedAtMs: number }>
     }
     const t = runTime(begin);
     run.advance(t);
+    if (hold !== null) seeKills(hold);
     if (!waiting && !run.finished && run.liveOnTarget && ticks.step(t, run.liveOnTarget())) deps.sfx?.fire('track', layer === null ? 0 : layer.combo);
     if (cues !== null && layer !== null) cues.see(layer, deps.sfx);
     if (visuals !== null && layer !== null) visuals.see(layer, t);
@@ -722,6 +819,7 @@ export function startTask<C extends TaskConfig, R extends { endedAtMs: number }>
   cueShown = waiting;
   unsubscribeLost = input.onLockLost(() => {
     if (!live) return;
+    release(deps.now());
     if (keepOnLockLoss) {
       primed = false; // the next lock's first sample can carry a stale offset
       return;
@@ -730,6 +828,14 @@ export function startTask<C extends TaskConfig, R extends { endedAtMs: number }>
     log.release();
     onEnd({ kind: 'aborted' });
   });
+  if (hold !== null) {
+    arena.setHealth((i) => hold.liveHealth(i));
+    keepDrawn(hold);
+  }
+  if (page) {
+    window.addEventListener('blur', onBlur);
+    document.addEventListener('visibilitychange', onVisibility);
+  }
   input.setSink(sink);
   rafId = deps.raf(frame);
   // The cues' baseline: the layer as the run opens, so the first frame plays what came before it.
@@ -742,6 +848,9 @@ export function startTask<C extends TaskConfig, R extends { endedAtMs: number }>
       stop();
       log.release();
       if (!holdsLock && !keepLock) input.unlock();
+    },
+    release(ts = deps.now()) {
+      release(ts);
     },
   };
 }

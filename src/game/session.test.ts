@@ -3,12 +3,14 @@ import { FakeInput, type InputSink } from '../input';
 import type { Arena } from '../render/arena';
 import { ARCADE_TARGETS_MAX, LOG_POOL } from '../sim/log';
 import {
+  DRILL_IDS,
   anglesTo,
   EV_DOWN,
   EV_INCOMING,
   EV_MOVE,
   EV_STOP,
   EV_TARGET,
+  EV_UP,
   LogWriter,
   mulberry32,
   replay,
@@ -88,7 +90,14 @@ function harness(
   /** What the arena was told of gold and fog, in order. */
   const visual: string[] = [];
   let goldFn: ((id: number) => boolean) | null = null;
+  /** The health reader the arena was last given, and every call that set or cleared one. */
+  let healthFn: ((i: number) => number) | null = null;
+  const healthCalls: ('fn' | 'null')[] = [];
   const arena: Arena = {
+    setHealth(f) {
+      healthCalls.push(f === null ? 'null' : 'fn');
+      healthFn = f;
+    },
     setGold(f) {
       visual.push(f === null ? 'gold null' : 'gold fn');
       goldFn = f;
@@ -202,6 +211,8 @@ function harness(
     marks,
     visual,
     gold: () => goldFn,
+    health: () => healthFn,
+    healthCalls,
     hud,
     ends,
     session,
@@ -1445,7 +1456,7 @@ describe('run sounds: miss and track', () => {
     const heard: string[] = [];
     const clock = { now: START };
     let pending: ((t: number) => void) | null = null;
-    const arena = { pop() {}, miss() {}, clearMarks: () => false, setTargets() {}, render() {}, resize() {}, setRenderScale() {}, setVerticalFov() {}, setMarker() {}, setDisplay() {}, drawInfo: (o: unknown) => o, needsRender: () => true, gpuMs: () => null, desynchronized: () => false, dispose() {} } as unknown as Arena;
+    const arena = { pop() {}, miss() {}, clearMarks: () => false, setHealth() {}, setTargets() {}, render() {}, resize() {}, setRenderScale() {}, setVerticalFov() {}, setMarker() {}, setDisplay() {}, drawInfo: (o: unknown) => o, needsRender: () => true, gpuMs: () => null, desynchronized: () => false, dispose() {} } as unknown as Arena;
     const deps: SessionDeps = {
       input,
       arena,
@@ -2185,5 +2196,272 @@ describe('hit pitch', () => {
       expect(Array.from(end.log.dy)).toEqual([-5, 0, 3, 0]);
       expect(h.timeline).toEqual(['end finished']);
     }
+  });
+});
+
+describe('switchtrack: holding', () => {
+  const switchtrack: RunConfig = { drill: 'switchtrack', seed: 5, durationMs: 3000, degPerCount: 0.01 };
+  const K = switchtrack.degPerCount;
+
+  afterEach(() => {
+    // the sessions first: an open one takes its listeners off the stubbed page
+    for (const s of opened.splice(0)) s.abort();
+    vi.unstubAllGlobals();
+  });
+
+  /** A window and a document the session can listen on, for blur and a hidden tab. */
+  function stubPage() {
+    const win = new EventTarget();
+    const doc = Object.assign(new EventTarget(), { visibilityState: 'visible' as DocumentVisibilityState });
+    vi.stubGlobal('window', win);
+    vi.stubGlobal('document', doc);
+    return {
+      blur: () => win.dispatchEvent(new Event('blur')),
+      hide: () => {
+        doc.visibilityState = 'hidden';
+        doc.dispatchEvent(new Event('visibilitychange'));
+      },
+    };
+  }
+
+  /**
+   * A harness on `cfg`, its first sample dropped and its first frame drawn at START + 16, with a hand:
+   * `follow` turns onto targets()[i] where the run has it now, `play` runs a frame every 16 ms
+   * following targets()[0] just before each.
+   */
+  function holding(cfg: RunConfig = switchtrack, more: Parameters<typeof harness>[8] = {}) {
+    const h = harness(cfg, true, false, undefined, undefined, undefined, undefined, undefined, more);
+    h.input.emitMove(START + 1, 0, 0);
+    h.frame(START + 16);
+    const aim = { yaw: 0, pitch: 0 };
+    const follow = (ts: number, i = 0, pitchOff = 0) => {
+      const t = h.targets()[i];
+      const want = anglesTo(t.x, t.y, t.z);
+      const dx = Math.round(-(want.yaw - aim.yaw) / K);
+      const dy = Math.round(-(want.pitch + pitchOff - aim.pitch) / K);
+      h.input.emitMove(ts, dx, dy);
+      aim.yaw -= dx * K;
+      aim.pitch -= dy * K;
+    };
+    const play = (from: number, to: number, pitchOff = 0) => {
+      for (let at = from; at <= to; at += 16) {
+        follow(at - 1, 0, pitchOff);
+        h.frame(at);
+      }
+    };
+    return { ...h, follow, play };
+  }
+
+  const finishedOf = (h: { ends: SessionEnd[] }) => {
+    const end = h.ends[0];
+    if (end?.kind !== 'finished') throw new Error('expected finished');
+    return end;
+  };
+  /** The run times of the log's releases. */
+  const upsOf = (log: RunLog) => Array.from({ length: log.n }, (_, i) => i).filter((i) => log.kind[i] === EV_UP).map((i) => log.t[i]);
+
+  /** Holds on targets()[0] from START + 21, frames to START + 208, then `release` at START + 210; then the run to its end. */
+  function releasedBy(release: (h: ReturnType<typeof holding>) => void, more: Parameters<typeof harness>[8] = {}) {
+    const h = holding(switchtrack, more);
+    h.follow(START + 20);
+    h.input.emitDown(START + 21);
+    h.play(START + 32, START + 208);
+    h.setNow(START + 210);
+    release(h);
+    // damaged on every tick from 22 to the release's own at 210: 95 ticks of 2 ms
+    const damaged = h.health()!(0);
+    expect(damaged).toBeCloseTo(1 - 190 / 500, 9);
+    const tracks = h.calls.tracks;
+    // on the target all along, and no damage since
+    expect(h.health()!(0)).toBe(damaged);
+    expect(h.calls.tracks).toBe(tracks);
+    h.play(START + 416, START + 3008);
+    const end = finishedOf(h);
+    expect(upsOf(end.log)).toEqual([210]);
+    expect(replay(end.log)).toEqual(end.result);
+    return { h, end };
+  }
+
+  it('pointerup logs EV_UP on switchtrack', () => {
+    const { end } = releasedBy((h) => h.input.emitUp(START + 210));
+    expect(end.result.drill).toBe('switchtrack');
+  });
+
+  it('lock loss while held logs EV_UP at the loss time and damage stops', () => {
+    releasedBy(
+      (h) => {
+        h.input.loseLock();
+        h.input.emitMove(START + 211, 0, 0); // the next lock's first sample, dropped
+      },
+      { keepOnLockLoss: true },
+    );
+  });
+
+  it('blur while held logs EV_UP at the blur time and damage stops', () => {
+    const page = stubPage();
+    releasedBy(() => page.blur());
+  });
+
+  it('hidden tab while held logs EV_UP at that time and damage stops', () => {
+    const page = stubPage();
+    releasedBy(() => page.hide());
+  });
+
+  it('pause while held logs EV_UP at the pause time and damage stops', () => {
+    releasedBy((h) => h.session.release());
+  });
+
+  it('a release when not held logs nothing', () => {
+    const page = stubPage();
+    // never pressed
+    const h = holding();
+    h.play(START + 32, START + 200);
+    h.input.emitUp(START + 201);
+    h.session.release(START + 202);
+    page.blur();
+    page.hide();
+    h.input.emitDown(START + 203);
+    h.input.emitUp(START + 204);
+    h.input.emitUp(START + 205); // a second up: already released
+    h.session.release();
+    h.play(START + 208, START + 3008);
+    expect(upsOf(finishedOf(h).log)).toEqual([204]);
+
+    // a press the countdown ignored sets no hold
+    const c = harness(switchtrack, true, false, undefined, 'countdown', 500);
+    c.input.emitMove(START + 1, 0, 0);
+    c.frame(START + 16);
+    c.input.emitDown(START + 100);
+    c.frame(START + 516);
+    c.input.emitUp(START + 520);
+    c.session.release(START + 530);
+    c.frame(START + 3600);
+    expect(upsOf(finishedOf(c).log)).toEqual([]);
+  });
+
+  it('gridshot logs no EV_UP from pointerup (logs stay byte-identical)', () => {
+    /** One gridshot session: clicks on its targets and off them, each followed by an up when `ups`. */
+    const session = (ups: boolean) => {
+      const h = holding({ ...gridshot });
+      for (let i = 0; i < 4; i++) {
+        const ts = START + 40 + i * 100;
+        h.follow(ts);
+        h.input.emitDown(ts + 1);
+        if (ups) h.input.emitUp(ts + 30);
+        h.frame(ts + 48);
+        if (ups) h.session.release(ts + 50);
+      }
+      h.frame(START + 3016);
+      return finishedOf(h).log;
+    };
+    const plain = session(false);
+    const upped = session(true);
+    expect(upsOf(upped)).toEqual([]);
+    expect(Array.from(encodeLog(upped)!)).toEqual(Array.from(encodeLog(plain)!));
+
+    // and no other drill but switchtrack logs one
+    stubPage();
+    for (const drill of DRILL_IDS) {
+      if (drill === 'switchtrack') continue;
+      const h = holding({ drill, seed: 5, durationMs: 1000, degPerCount: K });
+      h.follow(START + 20);
+      h.input.emitDown(START + 21);
+      h.play(START + 32, START + 200);
+      h.input.emitUp(START + 205);
+      h.input.emitDown(START + 206);
+      h.session.release(START + 207);
+      h.input.loseLock();
+      expect(h.healthCalls, drill).toEqual([]);
+    }
+  });
+
+  it('a switchtrack kill on a tick plays the hit sound and pops the target', () => {
+    const h = holding();
+    h.follow(START + 20);
+    h.input.emitDown(START + 21);
+    // the target as the last frame drew it: a kill pops it there
+    let drawn = { ...h.targets()[0] };
+    const killed: Target[] = [];
+    for (let at = START + 32; at <= START + 1700; at += 16) {
+      h.follow(at - 1);
+      h.frame(at);
+      const now = h.targets()[0];
+      if (now.id !== drawn.id) killed.push(drawn);
+      drawn = { ...now };
+    }
+    expect(killed.length).toBeGreaterThanOrEqual(2);
+    expect(h.calls.hits).toBe(killed.length);
+    expect(h.calls.misses).toBe(0);
+    expect(h.pops).toEqual(killed.map((t) => [t.x, t.y, t.z, t.r]));
+    expect(h.fired.filter(([e]) => e === 'hit').every(([, step]) => step === 0)).toBe(true);
+  });
+
+  it('tracking ticks play while damaging', () => {
+    const h = holding();
+    // on the target but not held: no damage, no ticks
+    h.play(START + 32, START + 300);
+    expect(h.calls.tracks).toBe(0);
+    expect(h.health()!(0)).toBe(1);
+    h.input.emitDown(START + 301);
+    h.play(START + 304, START + 400);
+    const held = h.calls.tracks;
+    expect(held).toBeGreaterThan(0);
+    // held but off every target: no ticks
+    h.play(START + 416, START + 600, 30);
+    expect(h.calls.tracks).toBe(held);
+    h.input.emitUp(START + 601);
+    h.play(START + 616, START + 800);
+    expect(h.calls.tracks).toBe(held);
+  });
+
+  it('the HUD shows kills and accuracy', () => {
+    const h = holding();
+    expect([h.hud.primary.textContent, h.hud.secondary.textContent]).toEqual(['0', '0%']);
+    h.follow(START + 20);
+    h.input.emitDown(START + 21);
+    h.play(START + 32, START + 1200);
+    const kills = h.pops.length;
+    expect(kills).toBeGreaterThanOrEqual(2);
+    expect(h.hud.primary.textContent).toBe(String(kills));
+    // on a target but for the ticks between a kill and the hand's next turn
+    const on = parseInt(h.hud.secondary.textContent!, 10);
+    expect(on).toBeGreaterThan(80);
+    // held off every target: accuracy falls
+    h.play(START + 1216, START + 1600, 30);
+    expect(parseInt(h.hud.secondary.textContent!, 10)).toBeLessThan(on);
+    h.play(START + 1616, START + 3008);
+    const end = finishedOf(h);
+    expect(h.hud.primary.textContent).toBe(String(end.result.score));
+    expect(h.hud.secondary.textContent).toBe(`${Math.round(100 * end.result.accuracy)}%`);
+  });
+
+  it("switchflick's HUD matches gridshot's", () => {
+    for (const drill of ['gridshot', 'switchflick'] as const) {
+      const h = holding({ drill, seed: 5, durationMs: 3000, degPerCount: K });
+      expect([h.hud.primary.textContent, h.hud.secondary.textContent], drill).toEqual(['0', '0%']);
+      h.follow(START + 20);
+      h.input.emitDown(START + 21);
+      h.frame(START + 24);
+      expect([h.hud.primary.textContent, h.hud.secondary.textContent], drill).toEqual(['100', '100%']);
+      h.follow(START + 25, 0, 30); // well above every target
+      h.input.emitDown(START + 26);
+      h.frame(START + 32);
+      expect([h.hud.primary.textContent, h.hud.secondary.textContent], drill).toEqual(['50', '50%']);
+      expect(h.healthCalls, drill).toEqual([]);
+    }
+  });
+
+  it('the targets show their health: the arena reads it on switchtrack, and is cleared at the end', () => {
+    const h = holding();
+    expect(h.healthCalls).toEqual(['fn']);
+    expect(h.health()!(0)).toBe(1);
+    h.follow(START + 20);
+    h.input.emitDown(START + 21);
+    h.play(START + 32, START + 272);
+    expect(h.health()!(0)).toBeCloseTo(1 - 250 / 500, 1);
+    expect(h.health()!(1)).toBe(1);
+    h.play(START + 288, START + 3008);
+    expect(h.ends).toHaveLength(1);
+    expect(h.healthCalls).toEqual(['fn', 'null']);
   });
 });

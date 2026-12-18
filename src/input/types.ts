@@ -2,6 +2,8 @@ export interface InputSink {
   /** ts = event.timeStamp (ms). dx/dy are raw mouse counts, passed through unchanged. */
   move(ts: number, dx: number, dy: number): void;
   down(ts: number): void;
+  /** The left mouse button came up (pointerup, button 0, mouse, while the lock is held). Only a hold drill logs it. */
+  up(ts: number): void;
 }
 
 export interface LockResult {

@@ -8,9 +8,9 @@ export function isDrill(s: string): s is DrillId {
   return (DRILL_IDS as readonly string[]).includes(s);
 }
 
-/** Gridshot, precision and clusters score whole points; flicks scores throughput and tracking a percentage. */
+/** Gridshot, precision, clusters and switchflick score whole points; flicks scores throughput, tracking a percentage and switchtrack kills. */
 export function scoresPoints(drill: DrillId): boolean {
-  return drill === 'gridshot' || drill === 'precision' || drill === 'clusters';
+  return drill === 'gridshot' || drill === 'precision' || drill === 'clusters' || drill === 'switchflick';
 }
 
 /**
@@ -27,7 +27,7 @@ export function clustersTimeText(ms: number): string {
   return (Math.floor(ms / 10) / 100).toFixed(2);
 }
 
-/** The score's number alone: gridshot, precision and clusters whole points, flicks two decimals, tracking one. */
+/** The score's number alone: whole points or kills, flicks two decimals, tracking one. */
 export function formatScoreFigure(drill: DrillId, score: number): string {
   if (drill === 'flicks') return score.toFixed(2);
   if (drill === 'tracking') return score.toFixed(1);
@@ -38,10 +38,11 @@ export function formatScoreFigure(drill: DrillId, score: number): string {
 export function scoreUnit(drill: DrillId): string {
   if (drill === 'flicks') return 'bits/s';
   if (drill === 'tracking') return '% on target';
+  if (drill === 'switchtrack') return 'kills';
   return 'points';
 }
 
-/** Score as shown on the result view: points bare, flicks with bits/s, tracking with %. */
+/** Score as shown on the result view: points and kills bare, flicks with bits/s, tracking with %. */
 export function formatScore(drill: DrillId, score: number): string {
   const n = formatScoreFigure(drill, score);
   if (drill === 'flicks') return `${n} bits/s`;

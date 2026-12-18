@@ -56,6 +56,7 @@ function harness(p: Preset, countdownMs?: number, start?: StartOn, startCountdow
     setMarker() {},
     setDisplay() {},
     setGold() {},
+    setHealth() {},
     setFog() {},
     resetFog() {},
     drawInfo: (out) => out,

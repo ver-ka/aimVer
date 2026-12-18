@@ -23,6 +23,7 @@ import {
   Shape,
   ShapeGeometry,
   SphereGeometry,
+  SRGBColorSpace,
   Vector2,
   WebGLRenderer,
   type Material,
@@ -43,6 +44,24 @@ import { aspectOf, renderSize } from './view';
 
 /** The gold target's colour, the same on every theme. */
 export const GOLD = '#f2c14e';
+
+/** A target with no health left is drawn at this share of its colour (each sRGB channel); at full health, all of it. */
+export const HEALTH_FLOOR = 0.35;
+
+/** The share of a target's colour drawn at `health` (0..1, clamped; NaN as 0): HEALTH_FLOOR at 0, 1 at 1, straight between. */
+export function healthShade(health: number): number {
+  const h = health >= 1 ? 1 : health > 0 ? health : 0;
+  return HEALTH_FLOOR + (1 - HEALTH_FLOOR) * h;
+}
+
+const rgb = { r: 0, g: 0, b: 0 };
+
+/** `base` as drawn at `health`, written into `out` and returned: each sRGB channel times healthShade(health). Allocation-free. */
+export function healthColour(base: Color, health: number, out: Color): Color {
+  base.getRGB(rgb, SRGBColorSpace);
+  const k = healthShade(health);
+  return out.setRGB(rgb.r * k, rgb.g * k, rgb.b * k, SRGBColorSpace);
+}
 const FOG_NEAR = 22;
 const FOG_FAR = 60;
 
@@ -92,6 +111,13 @@ export interface Arena {
    * theme's target colour for the rest. Null (the default) restores the plain, uncoloured look. Render-only.
    */
   setGold(isGold: ((id: number) => boolean) | null): void;
+  /**
+   * Switchtrack: while set, each target's colour (the theme's, or gold) is shaded by its health, read as
+   * `health(i)` (0..1) for the i-th target given to setTargets, from all of it at 1 to HEALTH_FLOOR of it
+   * at 0 (healthColour). Read at every setTargets: a health change rewrites the colours even when no
+   * target moved. Null (the default) restores the plain look. Render-only.
+   */
+  setHealth(health: ((index: number) => number) | null): void;
   /** Arcade fog attack: the scene fog's near and far, in world units. */
   setFog(near: number, far: number): void;
   /** Puts the scene fog back to its normal 22 / 60. */
@@ -426,6 +452,14 @@ export function createArena(canvas: HTMLCanvasElement, hooks: ArenaHooks = {}, o
   let kept = 0;
   /** Arcade only: which ids are gold; null for plain runs, which never colour an instance. */
   let goldOf: ((id: number) => boolean) | null = null;
+  /** Switchtrack only: each target's health by index; null otherwise. */
+  let healthOf: ((index: number) => number) | null = null;
+  /** The health each kept target was written with (1 while `healthOf` is unset). */
+  const keptHealth = new Float64Array(POOL).fill(1);
+  /** Whether instances carry their own colour (gold or health); the material is then white. */
+  const coloured = (): boolean => goldOf !== null || healthOf !== null;
+  /** Scratch for a shaded instance colour. */
+  const shaded = new Color();
   /** The theme's target colour as last set, for the non-gold instances. */
   let targetHex: string = theme.red;
   const goldColour = new Color(GOLD);
@@ -473,6 +507,7 @@ export function createArena(canvas: HTMLCanvasElement, hooks: ArenaHooks = {}, o
   const writeTargets = (): void => {
     counts.fill(0);
     const outlined = outlineWidth > 0;
+    const perInstance = coloured();
     const vfov = camera.fov * DEG;
     for (let i = 0; i < kept; i++) {
       const x = keptX[i];
@@ -486,17 +521,37 @@ export function createArena(canvas: HTMLCanvasElement, hooks: ArenaHooks = {}, o
       const hull = outlined ? outlineScale(r, outlineWidth, dist, pxToWorld) : 0;
       const level = hooks.fullDetail ? FINEST : DETAIL_LEVELS.indexOf(sphereDetail(projectedRadiusPx(outlined ? hull : r, dist, vfov, bufferH), stretch));
       const slot = counts[level]++;
-      if (goldOf) targetMeshes[level].setColorAt(slot, keptGold[i] === 1 ? goldColour : plainColour);
+      if (perInstance) {
+        const base = keptGold[i] === 1 ? goldColour : plainColour;
+        targetMeshes[level].setColorAt(slot, healthOf ? healthColour(base, keptHealth[i], shaded) : base);
+      }
       place(targetMeshes[level].instanceMatrix.array, slot, x, y, z, r);
       if (outlined) place(hullMeshes[level].instanceMatrix.array, slot, x, y, z, hull);
     }
     for (let l = 0; l < LEVELS; l++) {
       show(targetMeshes[l], counts[l]);
-      if (goldOf && counts[l] > 0 && targetMeshes[l].instanceColor) targetMeshes[l].instanceColor!.needsUpdate = true;
+      if (perInstance && counts[l] > 0 && targetMeshes[l].instanceColor) targetMeshes[l].instanceColor!.needsUpdate = true;
       show(hullMeshes[l], outlined ? counts[l] : 0);
     }
     dirty = true;
     report();
+  };
+
+  /**
+   * The materials for the colouring now on: white while instances carry the colour (gold or health), so
+   * the two multiply to it; else the theme's colour, and the colour buffers (kept once made: they cannot
+   * be dropped from a mesh in use) white.
+   */
+  const recolour = (): void => {
+    const on = coloured();
+    paint(litMat.color, on ? '#ffffff' : targetHex);
+    paint(flatMat.color, on ? '#ffffff' : targetHex);
+    if (on) return;
+    for (const m of targetMeshes) {
+      if (!m.instanceColor) continue;
+      for (let i = 0; i < POOL; i++) m.setColorAt(i, white);
+      m.instanceColor.needsUpdate = true;
+    }
   };
 
   /** After a resize or fov change: rewrites the targets if their level or hull scale may have moved. */
@@ -728,14 +783,14 @@ export function createArena(canvas: HTMLCanvasElement, hooks: ArenaHooks = {}, o
     setDisplay(d) {
       dirty = true;
       warm();
-      // While gold is on the instance colours carry the real colour and the material is white, so they multiply to it.
+      // While gold or health is on the instance colours carry the real colour and the material is white, so they multiply to it.
       if (d.target !== targetHex) {
         targetHex = d.target;
         plainColour.set(d.target);
       }
-      paint(litMat.color, goldOf ? '#ffffff' : d.target);
-      paint(flatMat.color, goldOf ? '#ffffff' : d.target);
-      if (goldOf) writeTargets();
+      paint(litMat.color, coloured() ? '#ffffff' : d.target);
+      paint(flatMat.color, coloured() ? '#ffffff' : d.target);
+      if (coloured()) writeTargets();
       for (let i = 0; i < POP_POOL; i++) paint(popMats[i].color, d.target);
       targetMat = d.flat ? flatMat : litMat;
       for (let l = 0; l < LEVELS; l++) targetMeshes[l].material = targetMat;
@@ -775,19 +830,18 @@ export function createArena(canvas: HTMLCanvasElement, hooks: ArenaHooks = {}, o
       if (isGold === goldOf) return;
       goldOf = isGold;
       dirty = true;
-      paint(litMat.color, isGold ? '#ffffff' : targetHex);
-      paint(flatMat.color, isGold ? '#ffffff' : targetHex);
-      if (isGold) {
-        for (let i = 0; i < kept; i++) keptGold[i] = isGold(keptId[i]) ? 1 : 0;
-      } else {
-        // The colour buffers stay allocated (they cannot be dropped from a mesh in use), so write white: x material = the theme colour.
-        for (const m of targetMeshes) {
-          if (!m.instanceColor) continue;
-          for (let i = 0; i < POOL; i++) m.setColorAt(i, white);
-          m.instanceColor.needsUpdate = true;
-        }
-        keptGold.fill(0);
-      }
+      if (isGold) for (let i = 0; i < kept; i++) keptGold[i] = isGold(keptId[i]) ? 1 : 0;
+      else keptGold.fill(0);
+      recolour();
+      writeTargets();
+    },
+    setHealth(health) {
+      if (health === healthOf) return;
+      healthOf = health;
+      dirty = true;
+      if (health) for (let i = 0; i < kept; i++) keptHealth[i] = health(i);
+      else keptHealth.fill(1);
+      recolour();
       writeTargets();
     },
     setFog(near, far) {
@@ -838,13 +892,15 @@ export function createArena(canvas: HTMLCanvasElement, hooks: ArenaHooks = {}, o
       for (let i = 0; i < n; i++) {
         const t = targets[i];
         const g = goldOf && goldOf(t.id) ? 1 : 0;
+        const h = healthOf ? healthOf(i) : 1;
         const same = t.x === keptX[i] && t.y === keptY[i] && t.z === keptZ[i] && t.r === keptR[i];
-        // Plain runs ignore ids and gold: only a set that moved writes.
-        const colourSame = !goldOf || g === keptGold[i];
+        // Plain runs ignore ids, gold and health: only a set that moved writes.
+        const colourSame = (!goldOf || g === keptGold[i]) && h === keptHealth[i];
         keptId[i] = t.id;
         if (same && colourSame) continue;
         changed = true;
         keptGold[i] = g;
+        keptHealth[i] = h;
         keptX[i] = t.x;
         keptY[i] = t.y;
         keptZ[i] = t.z;

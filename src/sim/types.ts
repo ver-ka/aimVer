@@ -116,6 +116,8 @@ export interface DrillLogic {
   liveOnTarget?(): boolean;
   /** 0..1, the health left on targets()[i] (switchtrack only; 1 after a respawn). Allocation-free, side-effect-free. */
   liveHealth?(i: number): number;
+  /** 0..1, the result's accuracy as of the latest tick (switchtrack only: held on a target / held). Allocation-free, side-effect-free. */
+  liveAccuracy?(): number;
   /**
    * The id of the target the latest hit hit, set on each hit before the respawn (gridshot, flicks,
    * precision, clusters); the arcade layer looks up gold targets by it. Allocation-free, side-effect-free.
