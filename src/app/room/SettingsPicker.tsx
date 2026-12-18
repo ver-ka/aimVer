@@ -5,7 +5,7 @@ import { loadBackend } from '../../account/client';
 import { TWIST_NAME, twistsFor, type TwistId } from '../../daily/twists';
 import { ARCADE_LENGTHS, ROOM_LENGTHS, arcadeInput, type ArcadeChange, type RoomMatch, type RoomSettingsInput } from '../../rooms/settings';
 import type { RoomState } from '../../rooms/state';
-import { ARCADE_DRILLS, DEFAULT_PARAMS, DRILL_IDS, type ArcadeWin, type DrillId } from '../../sim';
+import { ARCADE_DRILLS, CLASSIC_DRILLS, DEFAULT_PARAMS, type ArcadeWin, type DrillId } from '../../sim';
 import { drillName } from '../copy';
 
 // The host's settings: drill, length (clusters reads its kills), twist (built-ins only), match, and a
@@ -59,7 +59,7 @@ export function SettingsPicker({ state, refresh }: { state: RoomState; refresh()
   /** The room as the arcade helper reads it (a code drill reads as gridshot, which any switch then resolves). */
   const current = { drill: builtin?.drill ?? 'gridshot', durationMs: builtin?.durationMs ?? 30000, twist: s.twist, match: s.match, arcade } as const;
   const change = (c: ArcadeChange) => void send(arcadeInput(current, c), false);
-  const drills = arcade ? ARCADE_DRILLS[arcade.win] : DRILL_IDS;
+  const drills = arcade ? ARCADE_DRILLS[arcade.win] : CLASSIC_DRILLS;
 
   const chooseMatch = (match: RoomMatch) => {
     if (builtin !== null) void send(arcade ? { ...current, match } : builtinInput({ match }), false);

@@ -13,6 +13,8 @@ export const EV_TARGET = 2;
 export const EV_INCOMING = 3;
 /** Arcade, last standing: dx = dy = 0. */
 export const EV_STOP = 4;
+/** The button came up (switchtrack's hold): dx = dy = 0. Only switchtrack's logs carry it. */
+export const EV_UP = 5;
 
 /** The most target changes an arcade log may hold: badShape refuses more, and a session logs no more. */
 export const ARCADE_TARGETS_MAX = 2000;
@@ -56,7 +58,7 @@ export function unpackIncoming(dx: number, dy: number): Incoming | null {
 }
 
 /**
- * kind is EV_MOVE, EV_DOWN or, on an arcade run, EV_TARGET, EV_INCOMING or EV_STOP. Arrays are
+ * kind is EV_MOVE, EV_DOWN, EV_UP (switchtrack) or, on an arcade run, EV_TARGET, EV_INCOMING or EV_STOP. Arrays are
  * trimmed to n. `C` is the recorded config: a run's, or another simulation's (the sens finder's blocks).
  */
 export interface RunLog<C = RunConfig> {
@@ -168,6 +170,11 @@ export class LogWriter<C extends object = RunConfig> {
     this.push(t, 0, 0, EV_DOWN);
   }
 
+  /** The button came up at `t` (switchtrack only: no other drill logs releases). */
+  up(t: number): void {
+    this.push(t, 0, 0, EV_UP);
+  }
+
   /** Arcade: sends go to roster slot `slot` from `t`. */
   target(t: number, slot: number): void {
     this.push(t, slot, 0, EV_TARGET);
@@ -245,7 +252,8 @@ export class LogWriter<C extends object = RunConfig> {
 /**
  * Event `i` of `log` applied to `run`, as every replay loop applies it. An incoming that does not
  * unpack does nothing (badShape refuses such a log before any replay). Throws for a kind that is no
- * event. A plain run ignores the arcade kinds (Run's target, incoming and stop do nothing on one).
+ * event. A plain run ignores the arcade kinds (Run's target, incoming and stop do nothing on one); a
+ * drill without a hold, and any arcade run, ignores EV_UP.
  */
 export function applyEvent(run: Run, log: RunLog, i: number): void {
   const t = log.t[i];
@@ -267,6 +275,9 @@ export function applyEvent(run: Run, log: RunLog, i: number): void {
     }
     case EV_STOP:
       run.stop(t);
+      return;
+    case EV_UP:
+      run.up(t);
       return;
     default:
       throw new Error(`log event ${i} has kind ${kind}, which is no event`);

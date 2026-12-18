@@ -4,6 +4,8 @@ import { createClusters } from './drills/clusters';
 import { createFlicks } from './drills/flicks';
 import { createGridshot } from './drills/gridshot';
 import { createPrecision } from './drills/precision';
+import { createSwitchFlick } from './drills/switchflick';
+import { createSwitchTrack } from './drills/switchtrack';
 import { createTracking } from './drills/tracking';
 import { turnAim } from './math';
 import { resolveModifiers, resolveParams, resolveVariant, sizedParams, type DrillParamsOf } from './params';
@@ -24,11 +26,13 @@ const DRILLS: { [D in DrillId]: (cfg: RunConfig, rng: () => number, params: Dril
   precision: createPrecision,
   tracking: createTracking,
   clusters: createClusters,
+  switchtrack: createSwitchTrack,
+  switchflick: createSwitchFlick,
 };
 
 /**
- * One run of a drill, driven by its logged events in time order: `move`, `down` and, on an arcade
- * run, `target`, `incoming` and `stop`. Each brings the run up to its time (`advance`) before it
+ * One run of a drill, driven by its logged events in time order: `move`, `down`, `up` and, on an
+ * arcade run, `target`, `incoming` and `stop`. Each brings the run up to its time (`advance`) before it
  * applies, and nothing moves the run back. A plain run (no `cfg.arcade`) never makes the arcade layer
  * and runs exactly as it always has.
  */
@@ -85,6 +89,19 @@ export class Run {
     const hit = this.drill.onDown(t, this.aim);
     if (this.drill.over()) this.endEarly();
     return hit;
+  }
+
+  /**
+   * The button came up at `t`: the run is brought to `t`, then the drill sees the release (only a
+   * drill with a hold, switchtrack, has onUp; for any other the call only advances, which the next
+   * event or the end would do anyway). Nothing once finished, and nothing at all on an arcade run
+   * (no arcade drill holds).
+   */
+  up(t: number): void {
+    if (this.arcade !== null) return;
+    this.advance(t);
+    if (this.done) return;
+    this.drill.onUp?.(t);
   }
 
   advance(t: number): void {
@@ -214,9 +231,14 @@ export class Run {
     return this.drill.liveShots();
   }
 
-  /** Whether the aim was on the target at the latest tick (tracking only, else false). Allocation-free, side-effect-free. */
+  /** Whether the aim was on the target at the latest tick (tracking), or a target took damage (switchtrack); else false. Allocation-free, side-effect-free. */
   liveOnTarget(): boolean {
     return this.drill.liveOnTarget?.() ?? false;
+  }
+
+  /** 0..1, the health left on targets()[i] (switchtrack; 1 for any other drill). Allocation-free, side-effect-free. */
+  liveHealth(i: number): number {
+    return this.drill.liveHealth?.(i) ?? 1;
   }
 
   /** The run's result; a knockout run's adds its standing (no `standing` key otherwise). */

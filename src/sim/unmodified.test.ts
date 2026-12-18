@@ -49,8 +49,11 @@ function strip(r: RunResult): Record<string, unknown> {
   return o;
 }
 
-/** The drills captured here. Clusters, added later, has its own literal fixture: clusters-pinned.test.ts. */
-type Pinned = Exclude<DrillId, 'clusters'>;
+/**
+ * The drills captured here. Clusters, added later, has its own literal fixture: clusters-pinned.test.ts;
+ * the switch drills, later still, have no older runs to keep.
+ */
+type Pinned = Exclude<DrillId, 'clusters' | 'switchtrack' | 'switchflick'>;
 const PINNED: readonly Pinned[] = ['gridshot', 'flicks', 'precision', 'tracking'];
 
 const CUSTOM: Record<Pinned, Record<string, number>> = {

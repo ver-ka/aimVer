@@ -155,6 +155,8 @@ const FIGURE: Record<DrillId, (v: number) => string> = {
   precision: (v) => formatScoreFigure('precision', v),
   tracking: (v) => formatScoreFigure('tracking', v),
   clusters: (v) => formatScoreFigure('clusters', v),
+  switchtrack: (v) => formatScoreFigure('switchtrack', v),
+  switchflick: (v) => formatScoreFigure('switchflick', v),
 };
 
 /** The drill's secondary numbers, label over number. */

@@ -79,7 +79,7 @@ function play(b: FinderBlock, count: number, off: (i: number) => number = () => 
 
 describe('finder block', () => {
   it('is not a drill: no drill id, rules unchanged', () => {
-    expect(DRILL_IDS).toEqual(['gridshot', 'flicks', 'precision', 'tracking', 'clusters']);
+    expect(DRILL_IDS).toEqual(['gridshot', 'flicks', 'precision', 'tracking', 'clusters', 'switchtrack', 'switchflick']);
     expect(RULES_VERSION).toBe(5);
     expect((DRILL_IDS as readonly string[]).includes(cfg.kind)).toBe(false);
     expect(warmupConfig(1, K, 45000).kind).not.toBe(cfg.kind);

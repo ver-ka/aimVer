@@ -1,4 +1,4 @@
-import { DRILL_IDS, type DrillId } from '../types';
+import { CLASSIC_DRILLS, type DrillId } from '../types';
 
 /** How a round is won: most points, or the last one standing. */
 export type ArcadeWin = 'score' | 'knockout';
@@ -34,8 +34,8 @@ export function attacksFor(drill: DrillId): readonly AttackKind[] {
   return drill === 'tracking' || drill === 'clusters' ? VISUAL_ATTACKS : ATTACK_KINDS;
 }
 
-/** The drills each win condition plays; a knockout has no clusters. */
+/** The drills each win condition plays: the classic five (never the switch drills); a knockout has no clusters. */
 export const ARCADE_DRILLS: Record<ArcadeWin, readonly DrillId[]> = {
-  score: DRILL_IDS,
+  score: CLASSIC_DRILLS,
   knockout: ['gridshot', 'flicks', 'precision', 'tracking'],
 };

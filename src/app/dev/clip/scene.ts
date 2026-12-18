@@ -168,7 +168,7 @@ interface Style {
   spread: number;
 }
 
-type ClickDrill = Exclude<DrillId, 'tracking'>;
+type ClickDrill = Exclude<DrillId, 'tracking' | 'switchtrack' | 'switchflick'>;
 
 const STYLES: Record<ClickDrill, Style> = {
   gridshot: { react: 20, dwell: 25, a: 80, b: 90, settles: 1, over: -0.03, spread: 0.05 },
@@ -636,6 +636,10 @@ export function clipInput(drill: DrillId): ClipInput {
       return trackingClip();
     case 'clusters':
       return clustersClip();
+    // Task 5 replaces: the switch drills play the tracking clip until their own are made.
+    case 'switchtrack':
+    case 'switchflick':
+      return trackingClip();
   }
 }
 

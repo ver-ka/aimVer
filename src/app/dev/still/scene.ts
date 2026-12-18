@@ -99,6 +99,10 @@ export function stillScene(name: StillName): StillScene {
       r.advance(STILL_TRACKING_MS);
       return { targets: stillPlay(r, 0), aim: { yaw: 25.7, pitch: -1.2 }, fov: 14 };
     }
+    // Task 5 replaces: the opening line, framed whole, until the switch drills' stills are made.
+    case 'switchtrack':
+    case 'switchflick':
+      return { targets: stillPlay(stillRun(name), 0), aim: { yaw: 0, pitch: 0 }, fov: 28 };
     // The whole first wave.
     case 'clusters':
       return { targets: stillPlay(stillRun('clusters'), STILL_HITS.clusters), aim: { yaw: 0.3, pitch: 3.2 }, fov: 28 };

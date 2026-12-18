@@ -3,13 +3,13 @@ import { K } from '../../e2e/scripts';
 import { BOARD_LENGTHS } from './boards';
 import { DAILY_TWISTS, twistsFor } from '../daily/twists';
 import { dailyConfig, type DailyToday } from '../daily/def';
-import { CLUSTERS_CAP_MS, DRILL_IDS, replay, TICK_MS } from '../sim';
+import { CLASSIC_DRILLS, CLUSTERS_CAP_MS, replay, TICK_MS } from '../sim';
 import { humanRun, summaryFor } from './testing';
 import { verifyDailyRun } from './verify';
 
-// Every daily the calendar can pick (src/daily/def.ts: each drill, its lengths, each twist it takes),
+// Every daily the calendar can pick (src/daily/def.ts: each classic drill, its lengths, each twist it takes),
 // as playDaily in contract.ts plays it: humanRun of seeds 1 and 2 on dailyConfig, through verifyDailyRun.
-const DAYS: DailyToday[] = DRILL_IDS.flatMap((drill) =>
+const DAYS: DailyToday[] = CLASSIC_DRILLS.flatMap((drill) =>
   (drill === 'clusters' ? [CLUSTERS_CAP_MS] : [...BOARD_LENGTHS]).flatMap((durationMs) =>
     DAILY_TWISTS.filter((t) => twistsFor(drill).includes(t)).map((twist) => ({ number: 2, date: '2026-12-10', drill, durationMs, twist, seed: 2_654_435_761 })),
   ),

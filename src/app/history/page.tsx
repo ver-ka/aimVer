@@ -33,7 +33,7 @@ import { drillName } from '../copy';
 
 const TABS: readonly Tab[] = [...DRILL_IDS, 'playlists'];
 
-const GRAPH_LABEL: Record<DrillId, string> = { gridshot: 'score', flicks: 'bits/s', precision: 'score', tracking: 'on target %', clusters: 'score' };
+const GRAPH_LABEL: Record<DrillId, string> = { gridshot: 'score', flicks: 'bits/s', precision: 'score', tracking: 'on target %', clusters: 'score', switchtrack: 'kills/s', switchflick: 'score' };
 
 const seconds = (ms: number) => String(Number((ms / 1000).toFixed(1)));
 

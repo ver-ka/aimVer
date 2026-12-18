@@ -10,6 +10,8 @@ import {
   createFlicks,
   createGridshot,
   createPrecision,
+  createSwitchFlick,
+  createSwitchTrack,
   createTracking,
   rayHitsSphere,
   type Aim,
@@ -112,6 +114,8 @@ const FACTORIES: { [D in DrillId]: (cfg: RunConfig, rng: () => number, params: D
   precision: createPrecision,
   tracking: createTracking,
   clusters: createClusters,
+  switchtrack: createSwitchTrack,
+  switchflick: createSwitchFlick,
 };
 
 /**
@@ -283,12 +287,19 @@ function observe(
         spawnT = t;
         expired = true;
       }
+      // Switchtrack kills on ticks (its hold), not on clicks: each is a kill at this tick.
+      for (let k = 0; k < dh; k++) {
+        kills.push({ t, spawnT, afterExpiry: expired });
+        spawnT = t;
+      }
     },
     over: () => inner.over(),
     liveScore: () => inner.liveScore(),
     liveHits: () => inner.liveHits(),
     liveShots: () => inner.liveShots(),
-    // The optional ones the drill has (an arcade run's Run reads all three), and only those.
+    // The optional ones the drill has (an arcade run's Run reads liveOnTarget, lastHitId and scale), and only those.
+    onUp: inner.onUp?.bind(inner),
+    liveHealth: inner.liveHealth?.bind(inner),
     liveOnTarget: inner.liveOnTarget?.bind(inner),
     lastHitId: inner.lastHitId?.bind(inner),
     scale: inner.scale?.bind(inner),

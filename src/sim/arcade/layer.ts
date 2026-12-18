@@ -1,5 +1,5 @@
 import { mulberry32 } from '../rng';
-import { TICK_MS, type DrillId, type RunConfig } from '../types';
+import { TICK_MS, isClassicDrill, type ClassicDrill, type RunConfig } from '../types';
 import { goldTarget, personalSeed, trackingGoldWindows } from './streams';
 import {
   BANK_MAX,
@@ -103,7 +103,7 @@ const TRACK_OFF_TICK = (TRACK_OFF_DPS * TICK_MS) / 1000;
 const shorter = (life: number | null, ms: number): number => (life === null || ms < life ? ms : life);
 
 /** One weight per POWER_UPS entry: heal never rolls in score race, big never in clusters. */
-function powerWeights(table: Readonly<Record<PowerUp, number>>, win: ArcadeWin, drill: DrillId): Float64Array {
+function powerWeights(table: Readonly<Record<PowerUp, number>>, win: ArcadeWin, drill: ClassicDrill): Float64Array {
   const w = new Float64Array(POWER_UPS.length);
   for (let i = 0; i < POWER_UPS.length; i++) {
     const p = POWER_UPS[i];
@@ -133,12 +133,12 @@ export class Arcade {
   /** When each attack's window ends, indexed like ATTACK_KINDS; 0 once ended. Read-only outside. */
   readonly activeUntil = new Float64Array(ATTACK_KINDS.length);
 
-  private readonly drill: DrillId;
+  private readonly drill: ClassicDrill;
   private readonly seed: number;
   private readonly slot: number;
   private readonly roster: number;
   /** The drill as `goldTarget` takes it; null for tracking, which has gold windows instead. */
-  private readonly goldDrill: Exclude<DrillId, 'tracking'> | null;
+  private readonly goldDrill: Exclude<ClassicDrill, 'tracking'> | null;
   /** Whether spawn-time attacks apply (gridshot, flicks, precision); tracking and clusters scale live. */
   private readonly spawnAttacks: boolean;
   private readonly kinds: readonly AttackKind[];
@@ -194,6 +194,8 @@ export class Arcade {
 
   constructor(cfg: RunConfig & { arcade: ArcadeConfig }) {
     const { drill, seed } = cfg;
+    // Arcade plays only the classic five (ARCADE_DRILLS): its tables have no switch drill.
+    if (!isClassicDrill(drill)) throw new Error(`arcade: no round plays ${drill}`);
     const { slot, roster, win } = cfg.arcade;
     this.drill = drill;
     this.seed = seed;

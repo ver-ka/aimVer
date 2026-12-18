@@ -1,6 +1,6 @@
 import { describe, expect, it } from 'vitest';
 import { anglesTo, normCounts } from './math';
-import { EV_DOWN, EV_INCOMING, EV_MOVE, EV_STOP, EV_TARGET, LogPool, LogWriter, applyEvent, packIncoming, replay, replayRun, unpackIncoming } from './log';
+import { EV_DOWN, EV_INCOMING, EV_MOVE, EV_STOP, EV_TARGET, EV_UP, LogPool, LogWriter, applyEvent, packIncoming, replay, replayRun, unpackIncoming } from './log';
 import { MODIFIER_BOUNDS, PARAM_BOUNDS, resolveModifiers, resolveParams, type DrillParamsOf } from './params';
 import { ATTACK_KINDS, type ArcadeConfig, type ArcadeWin, type Incoming, type Level } from './arcade/types';
 import { Run } from './run';
@@ -64,7 +64,8 @@ describe('log', () => {
       }
       run.advance(c.durationMs);
       const live = run.result();
-      if (drill !== 'tracking') expect(live.hits, drill).toBeGreaterThanOrEqual(1);
+      // Switchtrack: the hold drifts off its target long before killMs of damage.
+      if (drill !== 'tracking' && drill !== 'switchtrack') expect(live.hits, drill).toBeGreaterThanOrEqual(1);
       expect(replay(w.finish()), drill).toEqual(live);
     }
   });
@@ -234,6 +235,8 @@ const NON_DEFAULT: { [D in DrillId]: Partial<DrillParamsOf[D]> } = {
   precision: { live: 4, radius: 0.2, distance: 12, spreadYawDeg: 15, spreadPitchDeg: 4, minSepDeg: 3 },
   tracking: { radius: 0.4, distance: 15, speedDegPerSec: 45, rangeYawDeg: 15, rangePitchDeg: 6, minHoldMs: 200, maxHoldMs: 900 },
   clusters: { total: 240, radius1: 0.2, radius2: 0.3, radius3: 0.08, distance: 12, spreadYawDeg: 20, spreadPitchDeg: 9 },
+  switchtrack: { count: 4, radius: 0.6, distance: 12, minSpeedDegPerSec: 6, maxSpeedDegPerSec: 18, rangeYawDeg: 26, minSpawnDeg: 8, killMs: 300 },
+  switchflick: { count: 5, radius: 0.5, distance: 13, minSpeedDegPerSec: 12, maxSpeedDegPerSec: 30, rangeYawDeg: 28, minSpawnDeg: 12 },
 };
 
 describe('LogWriter copies the arcade config', () => {
@@ -265,7 +268,8 @@ describe('replay for every drill', () => {
         if (i % 7 === 0) yaw += 3;
       } else {
         const ts = run.targets();
-        const tg = ts[i % ts.length];
+        // Switchtrack holds on one target until it dies, so it kills; the others switch every step.
+        const tg = ts[drill === 'switchtrack' ? 0 : i % ts.length];
         ({ yaw, pitch } = anglesTo(tg.x, tg.y, tg.z));
         if (i % 5 === 4) pitch += 20;
       }
@@ -277,11 +281,21 @@ describe('replay for every drill', () => {
         run.down(t + 1);
         w.down(t + 1);
       }
+      if (drill === 'switchtrack' && i % 40 === 39) {
+        run.up(t + 2);
+        w.up(t + 2);
+      }
     }
     run.advance(c.durationMs);
     const live = run.result();
     if (drill === 'tracking') expect(live.onTargetPct).toBeGreaterThan(0);
-    else {
+    else if (drill === 'switchtrack') {
+      expect(live.hits).toBeGreaterThan(2);
+      expect(live.shots).toBe(live.hits);
+      // Every fifth step looks 20 deg above the line.
+      expect(live.accuracy).toBeGreaterThan(0.2);
+      expect(live.accuracy).toBeLessThan(1);
+    } else {
       expect(live.hits).toBeGreaterThan(20);
       expect(live.shots).toBeGreaterThan(live.hits);
     }
@@ -348,9 +362,10 @@ describe('replay with modifiers', () => {
     run.advance(c.durationMs);
     const live = run.result();
     const mods = resolveModifiers(drill, modifiers);
-    if (drill === 'tracking') {
-      // Modifiers do not apply to tracking.
+    if (drill === 'tracking' || drill === 'switchtrack' || drill === 'switchflick') {
+      // Modifiers do not apply to tracking or the switch drills.
       expect(live).toEqual(replay({ ...w.finish(), cfg: { ...c, modifiers: undefined } }));
+      if (drill === 'switchflick') expect(live.shots).toBe(clicks);
     } else {
       expect(live.shots).toBeGreaterThan(0);
       if (mods.suddenDeath) {
@@ -628,7 +643,7 @@ describe('arcade events', () => {
     const w = new LogWriter(cfg);
     w.down(1);
     const log = w.finish();
-    log.kind[0] = 5;
+    log.kind[0] = 6;
     expect(() => applyEvent(new Run(cfg), log, 0)).toThrow();
     log.kind[0] = 255;
     expect(() => replay(log)).toThrow();
@@ -706,3 +721,64 @@ const snapshot = (run: Run): Record<string, unknown> => {
   const a = run.arcade!;
   return { result: run.result(), sends: a.sends.map((s) => ({ ...s })), counts: { ...a.counts }, health: a.health, combo: a.combo, target: a.target, stopped: a.stopped };
 };
+
+describe('EV_UP', () => {
+  it('is kind 5, written by LogWriter.up with dx = dy = 0', () => {
+    expect(EV_UP).toBe(5);
+    const w = new LogWriter<RunConfig>({ ...cfg, drill: 'switchtrack' });
+    w.down(10);
+    w.up(20.5);
+    const log = w.finish();
+    expect(Array.from(log.kind)).toEqual([EV_DOWN, EV_UP]);
+    expect(log.t[1]).toBe(20.5);
+    expect([log.dx[1], log.dy[1]]).toEqual([0, 0]);
+  });
+
+  it('applyEvent applies EV_UP', () => {
+    const ups: number[] = [];
+    let ticks = 0;
+    const run = new Run({ ...cfg, drill: 'switchtrack' }, () => ({
+      targets: () => [],
+      onDown: () => false,
+      onUp: (t: number) => { ups.push(t); },
+      onTick: () => { ticks++; },
+      over: () => false,
+      liveScore: () => 0, liveHits: () => 0, liveShots: () => 0,
+      result: (durationMs: number) => ({ drill: 'switchtrack' as const, durationMs, score: 0, hits: 0, shots: 0, accuracy: 0 }),
+    }));
+    const w = new LogWriter<RunConfig>({ ...cfg, drill: 'switchtrack' });
+    w.up(40);
+    applyEvent(run, w.finish(), 0);
+    expect(ups).toEqual([40]);
+    expect(ticks).toBe(20);
+  });
+
+  it('a gridshot log with releases replays to the same result', () => {
+    const c: RunConfig = { ...cfg, durationMs: 4000, modifiers: { lifetimeMs: 500 } };
+    const plain = new LogWriter(c);
+    const ups = new LogWriter(c);
+    const run = new Run(c);
+    for (let i = 0; i < 80; i++) {
+      const t = 10 + i * 45;
+      const tg = run.targets()[i % 3];
+      run.advance(t);
+      const a = anglesTo(tg.x, tg.y, tg.z);
+      const dx = Math.round(-(a.yaw - run.aim.yaw) / c.degPerCount);
+      const dy = Math.round(-(a.pitch - run.aim.pitch) / c.degPerCount) + (i % 4 === 0 ? 900 : 0);
+      run.move(t, dx, dy);
+      run.down(t);
+      for (const lw of [plain, ups]) {
+        lw.move(t, dx, dy);
+        lw.down(t);
+      }
+      ups.up(t);
+      ups.up(t + 7);
+    }
+    run.advance(c.durationMs);
+    const live = run.result();
+    expect(live.hits).toBeGreaterThan(20);
+    expect(live.shots).toBeGreaterThan(live.hits);
+    expect(replay(ups.finish())).toEqual(replay(plain.finish()));
+    expect(replay(ups.finish())).toEqual(live);
+  });
+});

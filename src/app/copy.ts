@@ -40,6 +40,8 @@ export const DRILL_NAME: Readonly<Record<DrillId, string>> = {
   precision: 'precision',
   tracking: 'tracking',
   clusters: 'clusters',
+  switchtrack: 'switch tracking',
+  switchflick: 'switch flicking',
 };
 
 export function drillName(d: DrillId): string {

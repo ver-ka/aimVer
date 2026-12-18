@@ -233,7 +233,7 @@ describe('clusters', () => {
 
   it('bests table: the timed drills by length, clusters on its own row at its cap', () => {
     const t = bestsTable(m);
-    expect(t.rows.map((r) => r.drill)).toEqual(['gridshot', 'flicks', 'precision', 'tracking']);
+    expect(t.rows.map((r) => r.drill)).toEqual(['gridshot', 'flicks', 'precision', 'tracking', 'switchtrack', 'switchflick']);
     expect(t.clusters).toEqual({ ms: 120000, best: 900 });
     expect(bestsTable(buildModel([], [])).clusters).toEqual({ ms: 120000, best: null });
   });

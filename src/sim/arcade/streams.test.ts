@@ -1,7 +1,8 @@
 import { describe, expect, it } from 'vitest';
 import { ARCADE_DRILLS, ATTACK_KINDS, attacksFor } from './types';
 import { goldTarget, personalSeed, sharedSeed, trackingGoldWindows } from './streams';
-import { DRILL_IDS } from '../types';
+import { CLASSIC_DRILLS } from '../types';
+import { Run } from '../run';
 
 describe('arcade streams', () => {
   it('the shared seed is the same for every slot, the personal seed differs per slot', () => {
@@ -35,8 +36,15 @@ describe('arcade streams', () => {
     expect(attacksFor('clusters')).toEqual(['tiny', 'mirror', 'blackout', 'fog']);
     expect(attacksFor('gridshot')).toEqual(ATTACK_KINDS);
   });
-  it('knockout has no clusters', () => {
+  it('knockout has no clusters; neither win plays a switch drill', () => {
     expect(ARCADE_DRILLS.knockout).toEqual(['gridshot', 'flicks', 'precision', 'tracking']);
-    expect(ARCADE_DRILLS.score).toEqual(DRILL_IDS);
+    expect(ARCADE_DRILLS.score).toBe(CLASSIC_DRILLS);
+    expect(ARCADE_DRILLS.score).toEqual(['gridshot', 'flicks', 'precision', 'tracking', 'clusters']);
+  });
+
+  it('an arcade run of a switch drill is refused', () => {
+    for (const drill of ['switchtrack', 'switchflick'] as const) {
+      expect(() => new Run({ drill, seed: 1, durationMs: 30000, degPerCount: 0.01, arcade: { v: 1, win: 'score', slot: 0, roster: 2 } })).toThrow();
+    }
   });
 });

@@ -29,8 +29,10 @@ describe('copy', () => {
 
   it('drill names', () => {
     expect(Object.keys(DRILL_NAME).sort()).toEqual([...DRILL_IDS].sort());
+    // The classic drills are named by their ids; the switch drills in words.
+    const named: Record<string, string> = { switchtrack: 'switch tracking', switchflick: 'switch flicking' };
     for (const d of DRILL_IDS) {
-      expect(drillName(d)).toBe(d);
+      expect(drillName(d)).toBe(named[d] ?? d);
       expect(labelCaseOk(drillName(d)), d).toBe(true);
     }
   });

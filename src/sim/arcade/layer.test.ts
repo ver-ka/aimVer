@@ -1,6 +1,6 @@
 import { describe, expect, it } from 'vitest';
 import { mulberry32 } from '../rng';
-import { TICK_MS, type DrillId } from '../types';
+import { TICK_MS, type ClassicDrill, type DrillId } from '../types';
 import { Arcade } from './layer';
 import { goldTarget, personalSeed, trackingGoldWindows } from './streams';
 import {
@@ -27,7 +27,7 @@ import {
 } from './tuning';
 import { ATTACK_KINDS, POWER_UPS, attacksFor, type ArcadeWin, type AttackKind, type Incoming, type Level, type PowerUp, type Send } from './types';
 
-type ClickDrill = Exclude<DrillId, 'tracking'>;
+type ClickDrill = Exclude<ClassicDrill, 'tracking'>;
 interface Opts { seed?: number; slot?: number; roster?: number; win?: ArcadeWin; durationMs?: number }
 
 const make = (drill: DrillId, o: Opts = {}): Arcade =>

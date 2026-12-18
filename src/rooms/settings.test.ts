@@ -1,6 +1,6 @@
 import { describe, expect, it } from 'vitest';
 import { defaultStep, encodePreset, type Preset } from '../preset';
-import { ARCADE_DRILLS, CLUSTERS_CAP_MS, DRILL_IDS, RULES_VERSION, resolveParams, type ArcadeWin } from '../sim';
+import { ARCADE_DRILLS, CLASSIC_DRILLS, CLUSTERS_CAP_MS, DRILL_IDS, RULES_VERSION, resolveParams, type ArcadeWin } from '../sim';
 import { arcadeInput, ROOM_LENGTHS, type ArcadeChange, ARCADE_DEFAULT_MS, ARCADE_LENGTHS, DEFAULT_ROOM_SETTINGS, resolveRoomSettings, roundRunConfig, storedSettingsOf, type StoredRoomSettings } from './settings';
 
 const NOW = '2026-12-09T10:00:00.000Z';
@@ -63,6 +63,52 @@ describe('resolveRoomSettings: code', () => {
     expect(resolveRoomSettings({ code: old, match: 'one' }, NOW)).toBeNull();
     expect(resolveRoomSettings({ code: 'aimver1.!!', match: 'one' }, NOW)).toBeNull();
     expect(resolveRoomSettings({ code: encodePreset(preset([flicks45])), match: 'x' }, NOW)).toBeNull();
+  });
+});
+
+describe('rooms play only the classic drills', () => {
+  const SWITCH = ['switchtrack', 'switchflick'] as const;
+
+  it('a built-in switch drill is refused, plain or arcade, at every length and twist', () => {
+    for (const drill of SWITCH) {
+      for (const durationMs of [...ROOM_LENGTHS, ...ARCADE_LENGTHS.score, ...ARCADE_LENGTHS.knockout]) {
+        for (const twist of [null, 'tiny', 'mirrored'] as const) {
+          expect(resolveRoomSettings({ drill, durationMs, twist, match: 'one' }, NOW)).toBeNull();
+        }
+        for (const win of ['score', 'knockout'] as const) expect(resolveRoomSettings({ drill, durationMs, twist: null, match: 'one', arcade: { win } }, NOW)).toBeNull();
+      }
+    }
+    for (const drill of CLASSIC_DRILLS) expect(resolveRoomSettings({ drill, durationMs: 30000, twist: null, match: 'one' }, NOW), drill).not.toBeNull();
+  });
+
+  it('a code whose step is a switch drill is refused', () => {
+    for (const drill of SWITCH) expect(resolveRoomSettings({ code: encodePreset(preset([defaultStep(drill)])), match: 'one' }, NOW)).toBeNull();
+  });
+
+  it('a stored switch drill reads back as nothing', () => {
+    const built = resolveRoomSettings({ drill: 'tracking', durationMs: 30000, twist: null, match: 'one' }, NOW) as StoredRoomSettings;
+    const code = resolveRoomSettings({ code: encodePreset(preset([defaultStep('tracking')])), match: 'one' }, NOW) as StoredRoomSettings;
+    for (const drill of SWITCH) {
+      const step = defaultStep(drill);
+      const doctoredBuilt = { ...built, drill: { ...built.drill, drill }, config: { ...built.config, drill, params: resolveParams(drill) } };
+      const doctoredCode = { ...code, drill: { kind: 'code', name: 'mine', step }, config: { drill, durationMs: step.durationMs, params: { ...step.params }, modifiers: { ...step.modifiers } } };
+      expect(storedSettingsOf(JSON.parse(JSON.stringify(doctoredBuilt)))).toBeNull();
+      expect(storedSettingsOf(JSON.parse(JSON.stringify(doctoredCode)))).toBeNull();
+    }
+  });
+
+  it('the picker repairs a switch drill to the default, gridshot', () => {
+    for (const drill of SWITCH) {
+      for (const arcade of [null, { win: 'score' as const }, { win: 'knockout' as const }]) {
+        const cur = { drill: 'flicks' as const, durationMs: arcade ? ARCADE_DEFAULT_MS[arcade.win] : 30000, twist: null, match: 'one' as const, arcade };
+        const r = arcadeInput(cur, { drill });
+        expect(r.drill).toBe('gridshot');
+        expect(resolveRoomSettings(r, NOW)).not.toBeNull();
+      }
+      const r = arcadeInput({ drill, durationMs: 30000, twist: 'tiny', match: 'one', arcade: null }, { durationMs: 60000 });
+      expect(r).toMatchObject({ drill: 'gridshot', durationMs: 60000 });
+      expect(resolveRoomSettings(r, NOW)).not.toBeNull();
+    }
   });
 });
 

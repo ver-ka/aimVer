@@ -1,5 +1,5 @@
 import { mulberry32, mulberry32First } from '../rng';
-import type { DrillId } from '../types';
+import type { ClassicDrill } from '../types';
 import { GOLD_EVERY, GOLD_TRACK_GAP_MAX_MS, GOLD_TRACK_GAP_MIN_MS, GOLD_TRACK_MS } from './tuning';
 
 /** The stream every player in a round shares: the same gold targets and windows. */
@@ -12,7 +12,7 @@ export const personalSeed = (seed: number, slot: number): number => (seed ^ 0x85
  * Whether target `id` is gold. Stateless, so the answer never depends on the order of asking, and
  * allocation-free (the renderer asks per target per frame). Not for tracking.
  */
-export function goldTarget(seed: number, drill: Exclude<DrillId, 'tracking'>, id: number): boolean {
+export function goldTarget(seed: number, drill: Exclude<ClassicDrill, 'tracking'>, id: number): boolean {
   return mulberry32First((sharedSeed(seed) ^ Math.imul(id, 0x9e3779b1)) >>> 0) < 1 / GOLD_EVERY[drill];
 }
 

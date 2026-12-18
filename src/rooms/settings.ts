@@ -2,7 +2,7 @@
 
 import { decodePreset, codeRules, repairName, repairStep, type Step } from '../preset';
 import { isTwistId, twistRules, twistsFor, type TwistId } from '../daily/twists';
-import { ARCADE_DRILLS, CLUSTERS_CAP_MS, DRILL_IDS, RULES_VERSION, resolveParams, type ArcadeRound, type ArcadeWin, type DrillId, type RunConfig } from '../sim';
+import { ARCADE_DRILLS, CLASSIC_DRILLS, CLUSTERS_CAP_MS, RULES_VERSION, resolveParams, type ArcadeRound, type ArcadeWin, type DrillId, type RunConfig } from '../sim';
 
 export type RoomMatch = 'one' | 'ft3';
 
@@ -32,14 +32,15 @@ type BuiltinInput = Extract<RoomSettingsInput, { drill: DrillId }>;
 export type ArcadeChange = { mode: 'classic' | 'arcade' } | { win: ArcadeWin } | { drill: DrillId } | { durationMs: number };
 
 /**
- * The settings the picker sends after a change, so arcade's rules hold by construction: no twist, built-in
- * drills of the win, lengths of the win (clusters in a score race at its cap), else the win's default.
+ * The settings the picker sends after a change, so the rooms' rules hold by construction: a classic drill
+ * (a switch drill becomes gridshot); in arcade no twist, built-in drills of the win, lengths of the win (clusters in a score race at its cap), else the win's default.
  * Pure; `resolveRoomSettings` is still the judge (the property test runs every state and change through it).
  */
 export function arcadeInput(current: BuiltinInput, change: ArcadeChange): BuiltinInput {
   const win: ArcadeWin | null = 'win' in change ? change.win : 'mode' in change ? (change.mode === 'arcade' ? (current.arcade?.win ?? 'score') : null) : (current.arcade?.win ?? null);
   let drill = 'drill' in change ? change.drill : current.drill;
-  if (win !== null && !ARCADE_DRILLS[win].includes(drill)) drill = 'gridshot';
+  // Rooms play only the classic five; arcade, only its win's.
+  if (!CLASSIC_DRILLS.includes(drill) || (win !== null && !ARCADE_DRILLS[win].includes(drill))) drill = 'gridshot';
   // clusters' length is its cap, not a pick: leaving clusters takes the new drill's own default
   const wanted = 'durationMs' in change ? change.durationMs : current.drill === 'clusters' && drill !== 'clusters' ? NaN : current.durationMs;
   if (win === null) {
@@ -56,7 +57,8 @@ export const DEFAULT_ROOM_SETTINGS: RoomSettingsInput = { drill: 'gridshot', dur
 const isObject = (v: unknown): v is Record<string, unknown> => typeof v === 'object' && v !== null && !Array.isArray(v);
 const isMatch = (v: unknown): v is RoomMatch => v === 'one' || v === 'ft3';
 const isWin = (v: unknown): v is ArcadeWin => v === 'score' || v === 'knockout';
-const isDrill = (v: unknown): v is DrillId => (DRILL_IDS as readonly unknown[]).includes(v);
+/** Rooms play only the classic five: neither switch drill, built in or from a code. */
+const isDrill = (v: unknown): v is DrillId => (CLASSIC_DRILLS as readonly unknown[]).includes(v);
 
 function builtin(drill: unknown, durationMs: unknown, twist: unknown, match: RoomMatch, arcade?: unknown): StoredRoomSettings | null {
   if (!isDrill(drill)) return null;
@@ -91,7 +93,8 @@ function fromStep(name: string, step: Step, match: RoomMatch): StoredRoomSetting
 
 /**
  * The host's pick resolved for storage: a built-in drill with a room length and a twist it takes, or a
- * custom code of the current rules with one step (`one_drill` for more). Null for anything else.
+ * custom code of the current rules with one step (`one_drill` for more), either on a classic drill
+ * (CLASSIC_DRILLS). Null for anything else.
  */
 export function resolveRoomSettings(input: unknown, now: string): StoredRoomSettings | 'one_drill' | null {
   try {
@@ -103,6 +106,7 @@ export function resolveRoomSettings(input: unknown, now: string): StoredRoomSett
       const preset = decodePreset(code, 'room', now);
       if (!preset || codeRules(code) !== RULES_VERSION) return null;
       if (preset.steps.length > 1) return 'one_drill';
+      if (!isDrill(preset.steps[0].drill)) return null;
       return fromStep(preset.name, preset.steps[0], input.match);
     }
     return builtin(input.drill, input.durationMs, input.twist, input.match, input.arcade);
@@ -131,7 +135,7 @@ export function storedSettingsOf(v: unknown): StoredRoomSettings | null {
     else if (d.kind === 'code') {
       if (v.twist !== null || typeof d.name !== 'string' || repairName(d.name) !== d.name) return null;
       const step = repairStep(d.step);
-      if (!deepEqual(step, d.step)) return null;
+      if (!deepEqual(step, d.step) || !isDrill(step.drill)) return null;
       again = fromStep(d.name, step, v.match);
     }
     return again && deepEqual(again, { drill: v.drill, twist: v.twist, match: v.match, ...(v.arcade !== undefined && { arcade: v.arcade }), config: v.config }) ? again : null;

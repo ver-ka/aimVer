@@ -76,6 +76,11 @@ function fuzzLog(cfg: RunConfig, seed: number, weird = false): RunLog {
       run.down(td);
       w.down(td);
     }
+    // Switchtrack's hold ends now and then (no other drill draws here, so their logs are as before).
+    if (cfg.drill === 'switchtrack' && rand() < 0.2) {
+      run.up(te + 2);
+      w.up(te + 2);
+    }
   }
   return w.finish();
 }
@@ -108,7 +113,13 @@ function checkInvariants(log: RunLog, a: RunAnalysis): void {
       expect(k.flickMs!).toBeLessThanOrEqual(k.gapMs);
     }
   });
-  expect(a.clicks.filter((c) => c.hit).length).toBe(r.hits);
+  if (log.cfg.drill === 'switchtrack') {
+    // Kills come from the hold, on ticks: no click is a shot.
+    expect(a.clicks).toEqual([]);
+    expect(r.shots).toBe(r.hits);
+    expect(r.accuracy).toBeGreaterThanOrEqual(0);
+    expect(r.accuracy).toBeLessThanOrEqual(1);
+  } else expect(a.clicks.filter((c) => c.hit).length).toBe(r.hits);
   expect(a.clicks.length).toBeLessThanOrEqual(r.shots);
   if (log.cfg.drill === 'tracking') {
     expect(a.clicks).toEqual([]);
@@ -150,7 +161,7 @@ describe('analyzeRun result equals replay', () => {
     const a = analyzeRun(log);
     expect(a.result).toEqual(replay(log));
     checkInvariants(log, a);
-    if (drill !== 'tracking') expect(a.result.shots).toBeGreaterThan(0);
+    if (drill !== 'tracking' && drill !== 'switchtrack') expect(a.result.shots).toBeGreaterThan(0);
   });
 
   it.each(DRILL_IDS.flatMap((drill) => MOD_SETS.map(([name, m]) => [drill, name, m] as const)))(
@@ -263,7 +274,8 @@ describe('a run started from free aim', () => {
       const an = analyzeRun(log);
       expect(an.result, drill).toEqual(live);
       expect(replay(log), drill).toEqual(live);
-      if (drill === 'tracking') continue;
+      // Switchtrack's opening click starts a hold, not a kill.
+      if (drill === 'tracking' || drill === 'switchtrack') continue;
       expect(an.kills[0].t, drill).toBe(0);
       expect(an.clicks[0], drill).toMatchObject({ t: 0, hit: true });
     }

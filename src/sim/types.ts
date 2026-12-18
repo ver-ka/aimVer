@@ -1,9 +1,22 @@
 import type { ArcadeConfig } from './arcade/types';
 import type { DrillParamsOf } from './params';
 
-export type DrillId = 'gridshot' | 'flicks' | 'precision' | 'tracking' | 'clusters';
+export type DrillId = 'gridshot' | 'flicks' | 'precision' | 'tracking' | 'clusters' | 'switchtrack' | 'switchflick';
 
-export const DRILL_IDS: readonly DrillId[] = ['gridshot', 'flicks', 'precision', 'tracking', 'clusters'];
+export const DRILL_IDS: readonly DrillId[] = ['gridshot', 'flicks', 'precision', 'tracking', 'clusters', 'switchtrack', 'switchflick'];
+
+/**
+ * The original five drills, in their order: the daily shuffles this list (never DRILL_IDS, so no
+ * daily changes), and arcade and rooms offer only these. Frozen: a change re-picks every daily.
+ */
+export const CLASSIC_DRILLS: readonly DrillId[] = Object.freeze(['gridshot', 'flicks', 'precision', 'tracking', 'clusters'] as DrillId[]);
+
+/** A drill of CLASSIC_DRILLS: the arcade layer's tables are keyed by these. */
+export type ClassicDrill = 'gridshot' | 'flicks' | 'precision' | 'tracking' | 'clusters';
+
+export function isClassicDrill(d: DrillId): d is ClassicDrill {
+  return CLASSIC_DRILLS.includes(d);
+}
 
 /** Bumped whenever a drill's rules change; saved runs only compare within one version. */
 export const RULES_VERSION = 5;
@@ -11,7 +24,8 @@ export const RULES_VERSION = 5;
 export interface Vec3 { x: number; y: number; z: number }
 
 /**
- * Rule changes layered on a clicking drill; null or false is off. Tracking and clusters never have any.
+ * Rule changes layered on a clicking drill; null or false is off. Tracking, clusters, switchtrack and
+ * switchflick never have any.
  * - lifetimeMs: a target not hit within this is a miss and is replaced.
  * - shrinkTo: a target shrinks over its lifetime to this fraction of its full size.
  * - moveDegPerSec: a target slides side to side around its spawn point at this speed.
@@ -81,6 +95,11 @@ export interface DrillLogic {
   targets(): readonly Target[];
   /** True if the click hit. */
   onDown(t: number, aim: Aim): boolean;
+  /**
+   * The button came up (switchtrack only; Run.up). A drill with a hold reads it from onDown to onUp;
+   * every other drill has none and ignores releases.
+   */
+  onUp?(t: number): void;
   /** Called once per fixed tick. */
   onTick(t: number, aim: Aim): void;
   /** True once the drill has ended itself early; `Run` then stops feeding it. */
@@ -90,8 +109,13 @@ export interface DrillLogic {
   /** Hits and shots so far, expired targets included as shots. Allocation-free, side-effect-free. */
   liveHits(): number;
   liveShots(): number;
-  /** Whether the aim was on the target at the latest tick; only tracking has one. Allocation-free, side-effect-free. */
+  /**
+   * Whether the aim was on the target at the latest tick (tracking), or a target took damage on it
+   * (switchtrack); only those two have one. Allocation-free, side-effect-free.
+   */
   liveOnTarget?(): boolean;
+  /** 0..1, the health left on targets()[i] (switchtrack only; 1 after a respawn). Allocation-free, side-effect-free. */
+  liveHealth?(i: number): number;
   /**
    * The id of the target the latest hit hit, set on each hit before the respawn (gridshot, flicks,
    * precision, clusters); the arcade layer looks up gold targets by it. Allocation-free, side-effect-free.

@@ -124,6 +124,16 @@ function numbersOf(board: Board, perf: number, rand: () => number): Pick<RunSumm
     }
     case 'tracking':
       return { score: round(25 + perf * 60, 2), hits: 0, shots: 0, accuracy: 0 };
+    case 'switchtrack': {
+      // Kills; hits = shots = kills, accuracy the held-on share.
+      const kills = Math.round((0.6 + perf * 1.0) * secs);
+      return { score: kills, hits: kills, shots: kills, accuracy: acc };
+    }
+    case 'switchflick': {
+      const hits = Math.round((0.8 + perf * 1.2) * secs);
+      const misses = Math.round(hits * (1 / acc - 1));
+      return { score: Math.max(0, 100 * hits - 50 * misses), hits, shots: hits + misses, accuracy: hits / (hits + misses) };
+    }
     case 'clusters': {
       const misses = Math.round((1 - perf) * 30 + rand() * 5);
       if (perf < 0.08) {

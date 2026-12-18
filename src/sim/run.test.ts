@@ -1,7 +1,7 @@
 import { describe, expect, it } from 'vitest';
 import { resolveParams, type DrillParamsOf } from './params';
 import { Run } from './run';
-import { DRILL_IDS, RULES_VERSION, TICK_MS, type DrillId, type RunConfig } from './types';
+import { CLASSIC_DRILLS, DRILL_IDS, RULES_VERSION, TICK_MS, type DrillId, type RunConfig } from './types';
 
 const cfg: RunConfig = { drill: 'gridshot', seed: 9, durationMs: 1000, degPerCount: 0.01 };
 
@@ -78,8 +78,10 @@ describe('Run', () => {
     expect(drive(true)).toEqual(drive(false));
   });
 
-  it('lists the five drills in order, at rules version 5', () => {
-    expect(DRILL_IDS).toEqual(['gridshot', 'flicks', 'precision', 'tracking', 'clusters']);
+  it('lists the seven drills in order, the classic five frozen, at rules version 5', () => {
+    expect(DRILL_IDS).toEqual(['gridshot', 'flicks', 'precision', 'tracking', 'clusters', 'switchtrack', 'switchflick']);
+    expect(CLASSIC_DRILLS).toEqual(['gridshot', 'flicks', 'precision', 'tracking', 'clusters']);
+    expect(Object.isFrozen(CLASSIC_DRILLS)).toBe(true);
     expect(RULES_VERSION).toBe(5);
   });
 
@@ -117,5 +119,66 @@ describe('Run', () => {
       expect(() => new Run({ ...cfg, drill })).not.toThrow();
     }
     expect(() => new Run({ ...cfg, drill: 'nope' as DrillId })).toThrow(/nope/);
+  });
+});
+
+describe('Run.up', () => {
+  /** A drill that counts its ticks and records its releases. */
+  const counting = (withUp: boolean) => {
+    const seen = { ticks: 0, ups: [] as number[] };
+    const factory = () => ({
+      targets: () => [],
+      onDown: () => false,
+      onTick: () => { seen.ticks++; },
+      ...(withUp && { onUp: (t: number) => { seen.ups.push(t); } }),
+      over: () => false,
+      liveScore: () => 0, liveHits: () => 0, liveShots: () => 0,
+      result: (durationMs: number) => ({ drill: 'switchtrack' as const, durationMs, score: 0, hits: 0, shots: 0, accuracy: 0 }),
+    });
+    return { seen, factory };
+  };
+
+  it('advances to t, then the drill sees the release; nothing once finished', () => {
+    const { seen, factory } = counting(true);
+    const run = new Run({ ...cfg, drill: 'switchtrack' }, factory);
+    run.up(301);
+    expect(seen.ticks).toBe(150);
+    expect(seen.ups).toEqual([301]);
+    run.up(cfg.durationMs);
+    expect(seen.ticks).toBe(cfg.durationMs / TICK_MS);
+    expect(seen.ups).toEqual([301]);
+    expect(run.finished).toBe(true);
+    run.up(cfg.durationMs + 50);
+    expect(seen.ups).toEqual([301]);
+  });
+
+  it('is a no-op on an arcade run', () => {
+    const { seen, factory } = counting(true);
+    const run = new Run({ ...cfg, arcade: { v: 1, win: 'score', slot: 0, roster: 2 } }, factory);
+    run.up(500);
+    expect(seen).toEqual({ ticks: 0, ups: [] });
+  });
+
+  it('on a drill without onUp changes nothing', () => {
+    for (const drill of DRILL_IDS.filter((d) => d !== 'switchtrack')) {
+      for (const modifiers of [undefined, { lifetimeMs: 300, moveDegPerSec: 20 }]) {
+        const drive = (ups: boolean) => {
+          const run = new Run({ ...cfg, drill, modifiers, durationMs: 3000 });
+          let t = 0;
+          for (let i = 0; i < 60; i++) {
+            t += 23;
+            run.move(t, (i * 37) % 200 - 100, (i * 11) % 60 - 30);
+            run.down(t + 1);
+            if (ups) {
+              run.up(t + 1);
+              run.up(t + 9);
+            }
+          }
+          run.advance(3000);
+          return { result: run.result(), targets: run.targets().map((x) => ({ ...x })) };
+        };
+        expect(drive(true), drill).toEqual(drive(false));
+      }
+    }
   });
 });

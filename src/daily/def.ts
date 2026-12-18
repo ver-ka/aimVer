@@ -2,7 +2,7 @@
 // absolute day index alone, so DAILY_EPOCH (day 1) only numbers the dailies and never changes a pick.
 // The seed is not here: it is the server's (src/daily/seed.ts under the server's secret).
 
-import { CLUSTERS_CAP_MS, DRILL_IDS, mulberry32, resolveParams, type DrillId, type RunConfig } from '../sim';
+import { CLASSIC_DRILLS, CLUSTERS_CAP_MS, mulberry32, resolveParams, type DrillId, type RunConfig } from '../sim';
 import { BOARD_LENGTHS } from '../account/boards';
 import { easternDay } from '../time/eastern';
 import { twistRules, twistsFor, type TwistId } from './twists';
@@ -57,10 +57,13 @@ export interface DailyToday extends DailyDef {
   seed: number;
 }
 
-/** Block `b`'s raw order: a seeded Fisher–Yates shuffle of DRILL_IDS. */
+/**
+ * Block `b`'s raw order: a seeded Fisher–Yates shuffle of CLASSIC_DRILLS, the original five (never
+ * DRILL_IDS, which grew to seven: shuffling that would re-pick every daily; dailies-pinned.json).
+ */
 function shuffle(b: number): DrillId[] {
   const r = mulberry32(Math.imul(b, 0x85ebca6b) ^ 0x2545f491);
-  const p = [...DRILL_IDS];
+  const p = [...CLASSIC_DRILLS];
   for (let i = p.length - 1; i > 0; i--) {
     const j = Math.floor(r() * (i + 1));
     [p[i], p[j]] = [p[j], p[i]];

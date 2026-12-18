@@ -561,7 +561,7 @@ test.describe('screens', () => {
       await page.addStyleTag({ content: 'nextjs-portal { display: none !important; }' });
       await page.waitForLoadState('load');
       await shoot(page, `cards-empty-${mode}`);
-      const scores = { gridshot: 3120, flicks: 4.48, precision: 1370, tracking: 81.9 };
+      const scores = { gridshot: 3120, flicks: 4.48, precision: 1370, tracking: 81.9, switchtrack: 24, switchflick: 2400 };
       const runs = DRILL_IDS.map((drill, i) =>
         drill === 'clusters'
           ? summary({ id: randomUUID(), at: `2026-12-0${i + 1}T10:00:00.000Z`, drill, durationMs: CLUSTERS_CAP_MS, endedAtMs: 45_000, score: clustersScore(90, 10, 45_000) })

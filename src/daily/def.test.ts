@@ -1,8 +1,9 @@
 import { describe, expect, it } from 'vitest';
-import { DRILL_IDS, resolveParams } from '../sim';
+import { CLASSIC_DRILLS, DRILL_IDS, resolveParams } from '../sim';
+import pinned from './dailies-pinned.json';
 import { isBoard } from '../account/boards';
 import { DAILY_TWISTS, twistsFor } from './twists';
-import { addDays, dailyConfig, dailyDate, dailyFor, dailyNumber, dayIndex, easternDate, epochOf } from './def';
+import { DAILY_EPOCH, addDays, dailyConfig, dailyDate, dailyFor, dailyNumber, dayIndex, easternDate, epochOf } from './def';
 
 // Every test passes its epoch: none depends on DAILY_EPOCH's value (it moves to the go-live day).
 const EPOCH = '2026-12-01';
@@ -84,10 +85,22 @@ describe('dailyFor', () => {
       counts.set(d.drill, (counts.get(d.drill) ?? 0) + 1);
       prev = d;
     }
-    for (const drill of DRILL_IDS) {
+    for (const drill of CLASSIC_DRILLS) {
       expect(counts.get(drill), drill).toBeGreaterThanOrEqual(190);
       expect(counts.get(drill), drill).toBeLessThanOrEqual(210);
     }
+    // The daily stays on the classic five: never a switch drill.
+    expect([...counts.keys()].sort()).toEqual([...CLASSIC_DRILLS].sort());
+  });
+
+  it('dailies 1..2000 are unchanged', () => {
+    // Captured from the code before DRILL_IDS grew (dailies-pinned.json); never regenerate.
+    expect(pinned.epoch).toBe(DAILY_EPOCH);
+    expect(pinned.dailies.length).toBe(2000);
+    const got = [];
+    for (let n = 1; n <= 2000; n++) got.push(dailyFor(dailyDate(n, DAILY_EPOCH)!, DAILY_EPOCH));
+    expect(got).toEqual(pinned.dailies);
+    expect(DRILL_IDS.length).toBe(7);
   });
 
   it('number below 1 is no daily', () => {

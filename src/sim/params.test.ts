@@ -1,8 +1,9 @@
 import { describe, expect, it } from 'vitest';
-import { DEFAULT_PARAMS, MIN_TARGET_RADIUS, PARAM_BOUNDS, VARIANT_BOUNDS, VIEW_PITCH_DEG, VIEW_YAW_DEG, angularRadiusDeg, clustersFit, resolveParams, resolveVariant, sizedParams, type DrillParamsOf } from './params';
+import { DEFAULT_PARAMS, MIN_TARGET_RADIUS, PARAM_BOUNDS, VARIANT_BOUNDS, VIEW_PITCH_DEG, VIEW_YAW_DEG, angularRadiusDeg, clustersFit, resolveModifiers, resolveParams, resolveVariant, sizedParams, type DrillParamsOf } from './params';
+import { strafeFits } from './strafe';
 import { anglesTo } from './math';
 import { Run } from './run';
-import { DRILL_IDS, NO_VARIANT, type DrillId, type Modifiers, type Target, type Variant } from './types';
+import { DRILL_IDS, NO_MODIFIERS, NO_VARIANT, type DrillId, type Modifiers, type Target, type Variant } from './types';
 
 describe('DEFAULT_PARAMS', () => {
   it('holds the specified defaults', () => {
@@ -12,6 +13,8 @@ describe('DEFAULT_PARAMS', () => {
       precision: { live: 6, radius: 0.14, distance: 14, spreadYawDeg: 22, spreadPitchDeg: 9, minSepDeg: 2 },
       tracking: { radius: 0.5, distance: 14, speedDegPerSec: 22, rangeYawDeg: 24, rangePitchDeg: 9, minHoldMs: 350, maxHoldMs: 1400 },
       clusters: { total: 150, radius1: 0.3, radius2: 0.45, radius3: 0.09, distance: 14, spreadYawDeg: 22, spreadPitchDeg: 13 },
+      switchtrack: { count: 3, radius: 0.45, distance: 14, minSpeedDegPerSec: 10, maxSpeedDegPerSec: 26, rangeYawDeg: 22, minSpawnDeg: 10, killMs: 500 },
+      switchflick: { count: 3, radius: 0.45, distance: 14, minSpeedDegPerSec: 10, maxSpeedDegPerSec: 26, rangeYawDeg: 22, minSpawnDeg: 10 },
     });
   });
 
@@ -48,6 +51,8 @@ describe('resolveParams', () => {
       precision: { live: 12, radius: 0.05, distance: 16, spreadYawDeg: 35, spreadPitchDeg: 1, minSepDeg: 0 },
       tracking: { radius: 1.5, distance: 4, speedDegPerSec: 200, rangeYawDeg: 2, rangePitchDeg: 5, minHoldMs: 50, maxHoldMs: 50 },
       clusters: { total: 60, radius1: 0.4, radius2: 0.6, radius3: 0.05, distance: 12, spreadYawDeg: 27, spreadPitchDeg: 4 },
+      switchtrack: { count: 5, radius: 0.3, distance: 10, minSpeedDegPerSec: 0, maxSpeedDegPerSec: 40, rangeYawDeg: 30, minSpawnDeg: 0, killMs: 1200 },
+      switchflick: { count: 1, radius: 0.8, distance: 16, minSpeedDegPerSec: 15, maxSpeedDegPerSec: 15, rangeYawDeg: 8, minSpawnDeg: 20 },
     };
     for (const drill of DRILL_IDS) expect(resolveParams(drill, sets[drill])).toEqual(sets[drill]);
   });
@@ -91,7 +96,7 @@ describe('resolveParams', () => {
         for (const v of [bounds[k].min, bounds[k].max]) {
           const got = resolveParams(drill, { [k]: v }) as unknown as Record<string, number>;
           // Pair and view rules may still override a single extreme; check those separately below.
-          const repaired = ['minDeg', 'maxDeg', 'maxPitchDeg', 'minHoldMs', 'maxHoldMs', 'rangeYawDeg', 'rangePitchDeg', 'live', 'cols', 'rows', 'spacingX', 'spacingY'];
+          const repaired = ['minDeg', 'maxDeg', 'maxPitchDeg', 'minHoldMs', 'maxHoldMs', 'rangeYawDeg', 'rangePitchDeg', 'live', 'cols', 'rows', 'spacingX', 'spacingY', 'minSpeedDegPerSec', 'maxSpeedDegPerSec'];
           // Clusters' spreads are reduced to what its waves can use, and a bound a whole wave does not fit
           // with the other defaults resets the group (clusters.test.ts).
           const clusters = drill === 'clusters' && (k.startsWith('spread') || !clustersFit({ ...DEFAULT_PARAMS.clusters, [k]: v }));
@@ -254,7 +259,8 @@ describe('every placed target stays visible and fair', () => {
         const a = anglesTo(tg.x, tg.y, tg.z);
         run.move(t, Math.round(-(a.yaw - run.aim.yaw) / 0.01), Math.round(-(a.pitch - run.aim.pitch) / 0.01));
         movedAtId = Math.max(...run.targets().map((x) => x.id));
-        if (drill !== 'tracking' && modifiers === undefined) expect(run.down(t)).toBe(true);
+        // Switchtrack's click is the start of a hold, never a hit.
+        if (drill !== 'tracking' && drill !== 'switchtrack' && modifiers === undefined) expect(run.down(t)).toBe(true);
         else run.down(t);
         check();
       }
@@ -404,5 +410,74 @@ describe('sizedParams', () => {
     expect(clusters).toEqual(resolveParams('clusters'));
     expect(sizedParams('flicks', resolveParams('flicks'), 0.5).radius).toBeCloseTo(0.175, 12);
     expect(sizedParams('tracking', resolveParams('tracking'), 0.6).radius).toBe(0.3);
+  });
+});
+
+describe('switchtrack and switchflick params', () => {
+  it('hold the specified defaults and bounds', () => {
+    const line = { count: 3, radius: 0.45, distance: 14, minSpeedDegPerSec: 10, maxSpeedDegPerSec: 26, rangeYawDeg: 22, minSpawnDeg: 10 };
+    expect(DEFAULT_PARAMS.switchtrack).toEqual({ ...line, killMs: 500 });
+    expect(DEFAULT_PARAMS.switchflick).toEqual(line);
+    for (const drill of ['switchtrack', 'switchflick'] as const) {
+      const b = PARAM_BOUNDS[drill];
+      expect(b.count).toEqual({ min: 1, max: 6, integer: true });
+      expect(b.radius).toEqual({ min: 0.2, max: 0.8 });
+      // 16, not 20: distance + radius stays within 17.5, in front of the back wall.
+      expect(b.distance).toEqual({ min: 8, max: 16 });
+      expect(b.minSpeedDegPerSec).toEqual({ min: 0, max: 40 });
+      expect(b.maxSpeedDegPerSec).toEqual({ min: 0, max: 40 });
+      expect(b.rangeYawDeg).toEqual({ min: 8, max: VIEW_YAW_DEG });
+      expect(b.minSpawnDeg).toEqual({ min: 0, max: 20 });
+    }
+    expect(PARAM_BOUNDS.switchtrack.killMs).toEqual({ min: 100, max: 2000, integer: true, multipleOf: 2 });
+    expect('killMs' in PARAM_BOUNDS.switchflick).toBe(false);
+  });
+
+  it('killMs: a whole even number of ms in 100..2000, else the default', () => {
+    for (const v of [100, 102, 1000, 2000]) expect(resolveParams('switchtrack', { killMs: v }).killMs).toBe(v);
+    for (const v of [99, 98, 101, 500.5, 2002, NaN, -2]) expect(resolveParams('switchtrack', { killMs: v }).killMs, String(v)).toBe(500);
+  });
+
+  it('speeds: min above max resets both to the defaults; equal is kept', () => {
+    for (const drill of ['switchtrack', 'switchflick'] as const) {
+      expect(resolveParams(drill, { minSpeedDegPerSec: 30, maxSpeedDegPerSec: 20 })).toMatchObject({ minSpeedDegPerSec: 10, maxSpeedDegPerSec: 26 });
+      expect(resolveParams(drill, { minSpeedDegPerSec: 40 })).toMatchObject({ minSpeedDegPerSec: 10, maxSpeedDegPerSec: 26 });
+      expect(resolveParams(drill, { minSpeedDegPerSec: 18, maxSpeedDegPerSec: 18 })).toMatchObject({ minSpeedDegPerSec: 18, maxSpeedDegPerSec: 18 });
+      expect(resolveParams(drill, { minSpeedDegPerSec: 0, maxSpeedDegPerSec: 0 })).toMatchObject({ minSpeedDegPerSec: 0, maxSpeedDegPerSec: 0 });
+    }
+  });
+
+  it('rangeYawDeg is cut to the view, less the angular radius', () => {
+    const p = resolveParams('switchflick', { radius: 0.8, distance: 8, rangeYawDeg: 40 });
+    expect(p.rangeYawDeg).toBeCloseTo(VIEW_YAW_DEG - angularRadiusDeg(0.8, 8), 12);
+    expect(resolveParams('switchflick', { rangeYawDeg: 7 }).rangeYawDeg).toBe(22);
+  });
+
+  it('count is lowered until the line holds it, never below 1', () => {
+    // Radius 0.8 at 8: each target takes about 12.5 deg with its gap; a range of 8 (16 of centres) holds one.
+    const one = resolveParams('switchtrack', { count: 6, radius: 0.8, distance: 8, rangeYawDeg: 8 });
+    expect(one.count).toBe(1);
+    expect(strafeFits(one)).toBe(true);
+    for (let count = 1; count <= 6; count++) {
+      for (const radius of [0.2, 0.45, 0.8]) {
+        for (const distance of [8, 12, 16]) {
+          for (const rangeYawDeg of [8, 12, 20, 40]) {
+            const p = resolveParams('switchflick', { count, radius, distance, rangeYawDeg });
+            expect(strafeFits(p)).toBe(true);
+            expect(p.count).toBeLessThanOrEqual(count);
+            // Lowered only as far as needed.
+            if (p.count < count) expect(strafeFits({ ...p, count: p.count + 1 })).toBe(false);
+          }
+        }
+      }
+    }
+    expect(resolveParams('switchflick', { count: 6 }).count).toBe(6);
+  });
+
+  it('take no modifiers; tiny shrinks the radius', () => {
+    for (const drill of ['switchtrack', 'switchflick'] as const) {
+      expect(resolveModifiers(drill, { lifetimeMs: 1000, moveDegPerSec: 10, suddenDeath: true })).toEqual(NO_MODIFIERS);
+      expect(sizedParams(drill, resolveParams(drill), 0.5).radius).toBeCloseTo(0.225, 12);
+    }
   });
 });

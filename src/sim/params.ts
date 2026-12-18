@@ -1,3 +1,4 @@
+import { strafeFits, type StrafeParams } from './strafe';
 import { EYE, NO_MODIFIERS, NO_VARIANT, WALL, type DrillId, type Modifiers, type Variant } from './types';
 
 /** World units for sizes and distances; the grid is centred on the crosshair's rest direction. */
@@ -27,7 +28,20 @@ export interface ClustersParams {
   spreadPitchDeg: number;
 }
 
-export interface DrillParamsOf { gridshot: GridshotParams; flicks: FlicksParams; precision: PrecisionParams; tracking: TrackingParams; clusters: ClustersParams }
+/** Switch flicking: a StrafeLine of `count` targets, one click kills each. */
+export type SwitchFlickParams = StrafeParams;
+/** Switch tracking: the same line; a target dies after `killMs` of damage (TICK_MS a tick, held and on it). */
+export interface SwitchTrackParams extends StrafeParams { killMs: number }
+
+export interface DrillParamsOf {
+  gridshot: GridshotParams;
+  flicks: FlicksParams;
+  precision: PrecisionParams;
+  tracking: TrackingParams;
+  clusters: ClustersParams;
+  switchtrack: SwitchTrackParams;
+  switchflick: SwitchFlickParams;
+}
 
 /** `multipleOf`: the value must be a whole multiple of it (clusters' total, one share per wave). */
 export interface ParamBound { min: number; max: number; integer?: boolean; multipleOf?: number }
@@ -38,6 +52,8 @@ export const DEFAULT_PARAMS: DrillParamsOf = {
   precision: { live: 6, radius: 0.14, distance: 14, spreadYawDeg: 22, spreadPitchDeg: 9, minSepDeg: 2 },
   tracking: { radius: 0.5, distance: 14, speedDegPerSec: 22, rangeYawDeg: 24, rangePitchDeg: 9, minHoldMs: 350, maxHoldMs: 1400 },
   clusters: { total: 150, radius1: 0.3, radius2: 0.45, radius3: 0.09, distance: 14, spreadYawDeg: 22, spreadPitchDeg: 13 },
+  switchtrack: { count: 3, radius: 0.45, distance: 14, minSpeedDegPerSec: 10, maxSpeedDegPerSec: 26, rangeYawDeg: 22, minSpawnDeg: 10, killMs: 500 },
+  switchflick: { count: 3, radius: 0.45, distance: 14, minSpeedDegPerSec: 10, maxSpeedDegPerSec: 26, rangeYawDeg: 22, minSpawnDeg: 10 },
 };
 
 /** Clusters is a race to its kill count: a run ends at this time cap if the count is not reached first. */
@@ -89,6 +105,21 @@ export function viewPitchLimitDeg(r: number, distance: number): number {
   return VIEW_PITCH_DEG - angularRadiusDeg(r, distance);
 }
 
+/**
+ * The strafe line's bounds, both switch drills. Distance stops at 16 (not 20) so that distance +
+ * radius stays within 17.5, in front of the back wall, as every other drill's does. Whether `count`
+ * targets fit the line is a cross-field rule (strafeFits); rangeYawDeg is cut to the view.
+ */
+const STRAFE_BOUNDS: { [K in keyof StrafeParams]: ParamBound } = {
+  count: { min: 1, max: 6, integer: true },
+  radius: { min: 0.2, max: 0.8 },
+  distance: { min: 8, max: 16 },
+  minSpeedDegPerSec: { min: 0, max: 40 },
+  maxSpeedDegPerSec: { min: 0, max: 40 },
+  rangeYawDeg: { min: 8, max: VIEW_YAW_DEG },
+  minSpawnDeg: { min: 0, max: 20 },
+};
+
 export const PARAM_BOUNDS: { [D in DrillId]: { [K in keyof DrillParamsOf[D]]: ParamBound } } = {
   gridshot: {
     cols: { min: 2, max: 8, integer: true },
@@ -133,6 +164,8 @@ export const PARAM_BOUNDS: { [D in DrillId]: { [K in keyof DrillParamsOf[D]]: Pa
     spreadYawDeg: { min: 1, max: 35 },
     spreadPitchDeg: { min: 1, max: 25 },
   },
+  switchtrack: { ...STRAFE_BOUNDS, killMs: { min: 100, max: 2000, integer: true, multipleOf: 2 } },
+  switchflick: STRAFE_BOUNDS,
 };
 
 /**
@@ -159,6 +192,9 @@ export const PARAM_BOUNDS: { [D in DrillId]: { [K in keyof DrillParamsOf[D]]: Pa
  *   fall back to the defaults together (total kept), and if a wave still does not fit (too many
  *   targets for the default sizes), total too. Then spreadYawDeg and spreadPitchDeg are reduced to
  *   the most any wave can use (see waveRoom), which moves no target.
+ * - switchtrack, switchflick: minSpeedDegPerSec <= maxSpeedDegPerSec, else both defaults.
+ *   rangeYawDeg is reduced to the view's yaw limit. Then count is lowered (not below 1, which
+ *   always fits) until the line holds count targets with a spawn gap each (strafeFits).
  */
 export function resolveParams<D extends DrillId>(drill: D, partial?: Partial<DrillParamsOf[D]>): DrillParamsOf[D] {
   const def = DEFAULT_PARAMS[drill] as unknown as Record<string, number>;
@@ -230,6 +266,14 @@ export function resolveParams<D extends DrillId>(drill: D, partial?: Partial<Dri
       }
     }
     capClusterSpreads(c, bounds);
+  }
+  if (drill === 'switchtrack' || drill === 'switchflick') {
+    if (!(out.minSpeedDegPerSec <= out.maxSpeedDegPerSec)) {
+      out.minSpeedDegPerSec = def.minSpeedDegPerSec;
+      out.maxSpeedDegPerSec = def.maxSpeedDegPerSec;
+    }
+    out.rangeYawDeg = Math.min(out.rangeYawDeg, viewYawLimitDeg(out.radius, out.distance));
+    while (out.count > 1 && !strafeFits(out as unknown as StrafeParams)) out.count--;
   }
   return out as unknown as DrillParamsOf[D];
 }
@@ -414,10 +458,10 @@ const within = (v: unknown, b: ParamBound): v is number => typeof v === 'number'
 /**
  * The run's modifiers: each numeric field as given if it is a finite number within its bounds,
  * else off (null); suddenDeath only for the literal true. Shrinking needs a lifetime, so shrinkTo
- * without one sets DEFAULT_SHRINK_LIFETIME_MS. Tracking and clusters always get none.
+ * without one sets DEFAULT_SHRINK_LIFETIME_MS. Tracking, clusters, switchtrack and switchflick always get none.
  */
 export function resolveModifiers(drill: DrillId, partial?: Partial<Modifiers>): Modifiers {
-  if (drill === 'tracking' || drill === 'clusters' || partial === null || typeof partial !== 'object') return { ...NO_MODIFIERS };
+  if (drill === 'tracking' || drill === 'clusters' || drill === 'switchtrack' || drill === 'switchflick' || partial === null || typeof partial !== 'object') return { ...NO_MODIFIERS };
   const given = partial as Record<string, unknown>;
   const shrinkTo = within(given.shrinkTo, MODIFIER_BOUNDS.shrinkTo) ? given.shrinkTo : null;
   let lifetimeMs = within(given.lifetimeMs, MODIFIER_BOUNDS.lifetimeMs) ? given.lifetimeMs : null;
@@ -449,6 +493,8 @@ const RADIUS_KEYS: { [D in DrillId]: readonly (keyof DrillParamsOf[D])[] } = {
   precision: ['radius'],
   tracking: ['radius'],
   clusters: ['radius1', 'radius2', 'radius3'],
+  switchtrack: ['radius'],
+  switchflick: ['radius'],
 };
 
 /**

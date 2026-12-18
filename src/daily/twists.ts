@@ -44,7 +44,10 @@ export function twistRules(t: TwistId): { modifiers?: Partial<Modifiers>; varian
 
 const VARIANT_ONLY: readonly TwistId[] = ['tiny', 'mirrored', 'flashlight'];
 
-/** The twists a drill takes. Tracking and clusters ignore modifiers, so they take only the variant twists and the flashlight. */
+/**
+ * The twists a drill takes. Tracking, clusters, switchtrack and switchflick ignore modifiers, so they
+ * take only the variant twists and the flashlight.
+ */
 export function twistsFor(drill: DrillId): readonly TwistId[] {
-  return drill === 'tracking' || drill === 'clusters' ? VARIANT_ONLY : TWIST_IDS;
+  return drill === 'tracking' || drill === 'clusters' || drill === 'switchtrack' || drill === 'switchflick' ? VARIANT_ONLY : TWIST_IDS;
 }

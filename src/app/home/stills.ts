@@ -14,7 +14,18 @@ import tracking from './stills/tracking.webp';
  * Imported statically, so Next serves them under /_next/static/media/ with hashed names and
  * immutable caching.
  */
-export const STILLS: Readonly<Record<StillName, StaticImageData>> = { gridshot, flicks, precision, tracking, clusters, finder, custom };
+export const STILLS: Readonly<Record<StillName, StaticImageData>> = {
+  gridshot,
+  flicks,
+  precision,
+  tracking,
+  clusters,
+  // Task 5 replaces: the switch drills show the tracking still until their own are made.
+  switchtrack: tracking,
+  switchflick: tracking,
+  finder,
+  custom,
+};
 
 /** The settings crosshair tab's map tile: the gridshot scene in the game's own look (MAP_STILL), written beside the cards' stills. */
 export const MAP_STILL_IMAGE: StaticImageData = map;
