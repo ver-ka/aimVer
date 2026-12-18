@@ -224,13 +224,13 @@ test.describe('boards', () => {
     expect((await rows(page).locator('.lb-handle').allInnerTexts()).slice(0, first.length)).toEqual(first);
   });
 
-  // The controls row at both widths: no option wraps, none is clipped or hidden, no two groups overlap.
+  // The controls row at both widths: no option wraps (at 390 the drills group alone may take a second line), none is clipped or hidden, no two groups overlap.
   for (const [width, height] of [
     [1440, 900],
     [390, 844],
   ] as const) {
     for (const url of ['/leaderboards/gridshot/30', '/leaderboards/clusters/150?period=today', '/leaderboards/tracking/15?period=week']) {
-      test(`controls row at ${width}: every option on one line, whole and visible, the groups apart (${url})`, async ({ page }) => {
+      test(`controls row at ${width}: every option on one line (the drills group may wrap at 390), whole and visible, the groups apart (${url})`, async ({ page }) => {
         await page.setViewportSize({ width, height });
         await useFake(page, fixtureState(FIXTURE_NOW));
         await open(page, url);
@@ -259,8 +259,8 @@ test.describe('boards', () => {
         for (const g of read.groups) {
           // One line: every option shares the first's top and bottom.
           for (const o of g.options) {
-            // seven drills are wider than a phone: that group alone may take a second line, an option never breaks
-            if (g.id !== 'lb-drills') expect(Math.abs(o.top - g.options[0].top), `${g.id} ${o.text} wraps`).toBeLessThanOrEqual(1);
+            // at 390 seven drills are wider than the screen: that group alone may take a second line, an option never breaks
+            if (!(width === 390 && g.id === 'lb-drills')) expect(Math.abs(o.top - g.options[0].top), `${g.id} ${o.text} wraps`).toBeLessThanOrEqual(1);
             expect(inside(o, g.box), `${g.id} ${o.text} is clipped by its group`).toBe(true);
             expect(o.left >= 0 && o.right <= read.width, `${g.id} ${o.text} is off screen`).toBe(true);
           }
@@ -449,8 +449,9 @@ test.describe('boards', () => {
     const drills = (await page.getByTestId('lb-drills').boundingBox())!;
     const lengths = (await page.getByTestId('lb-lengths').boundingBox())!;
     const panel = (await page.getByTestId('lb-empty').boundingBox())!;
-    // the seven drills and the lengths may take two lines: the panel follows the lower of the two
-    expect(panel.y - Math.max(drills.y + drills.height, lengths.y + lengths.height)).toBeLessThanOrEqual(40);
+    // at 1440 the drills take a line and the lengths the line below: the panel follows the lower of the two
+    expect(lengths.y).toBeGreaterThanOrEqual(drills.y + drills.height);
+    expect(panel.y - (lengths.y + lengths.height)).toBeLessThanOrEqual(40);
     expect(panel.y + panel.height).toBeLessThan(600);
     await expect(rows(page)).toHaveCount(0);
     await expect(page.getByTestId('lb-lengths')).toHaveText('150 kills');

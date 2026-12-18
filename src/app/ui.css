@@ -1202,6 +1202,8 @@ a.pf-score:hover { color: var(--accent); }
 /* two rows, each its own line (title and periods, drills and lengths), so one row's widths never size the other's: the groups wrap whole, an option never does */
 .lb-controls { display: grid; gap: 14px; margin-bottom: 8px; }
 .lb-row { display: flex; flex-wrap: wrap; align-items: center; justify-content: space-between; gap: 14px 24px; }
+/* seven drills fill the line: the lengths take the row below, never beside a wrapped switch */
+.lb-drills { flex: 1 0 100%; }
 .lb-when { display: flex; flex-wrap: wrap; align-items: center; justify-content: flex-end; gap: 10px 16px; margin-left: auto; }
 .lb-title { min-width: 0; }
 .lb-seasons { color: var(--dim); font-size: 14px; white-space: nowrap; text-decoration: none; }
@@ -1377,7 +1379,7 @@ td.lb-date { color: var(--fg); }
   .lb-switch { overflow-x: auto; scrollbar-width: none; font-size: 12px; }
   .lb-switch > a { padding: 4px 5px; }
   /* seven drill names are wider than a phone: that group wraps whole onto a second line (an option never does) */
-  .lb-drills.lb-switch { flex-wrap: wrap; overflow-x: visible; }
+  .lb-drills.lb-switch { flex-wrap: wrap; overflow-x: visible; justify-content: flex-start; }
   /* the pinned row keeps the handle and its share: no avatar */
   .ss-month { padding: 16px; }
   .ss-boards { grid-template-columns: max-content minmax(0, 1fr); }
