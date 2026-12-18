@@ -1,19 +1,23 @@
 'use client';
 
+import { useRouter } from 'next/navigation';
 import { useState, type ReactElement } from 'react';
-import type { RoutineId } from '../../preset';
+import { ROUTINES, type RoutineId } from '../../preset';
 import { loadRoutineLevels, saveRoutineLevel, type PlaylistResult, type RunSummary } from '../../store';
-import { ButtonLink } from '../components/Button';
+import { Button, ButtonLink } from '../components/Button';
 import { cardStyle } from '../components/DrillCard';
 import { PlayIcon } from '../components/icons';
+import { newId, nowIso, updatePresets, usePresets } from '../custom/components/usePresets';
+import { canAdd, upsertPreset } from '../custom/logic';
+import { routineCopy } from '../routines/copy';
 import { pickAt, routineResults } from '../routines/logic';
 import { routinesView, type RoutineCardView } from './routinesView';
 import { STILLS } from './stills';
 
 // Home's routines: a card per routine at its level. The level switch and the hint only change the shown level (remembered
-// as the player's pick); the play link starts the routine at it.
+// as the player's pick); the play link starts the routine at it, and `copy to custom` copies it to the player's presets.
 
-function RoutineCard({ view, onLevel }: { view: RoutineCardView; onLevel: (level: number) => void }): ReactElement {
+function RoutineCard({ view, onLevel, onCopy, canCopy }: { view: RoutineCardView; onLevel: (level: number) => void; onCopy: () => void; canCopy: boolean }): ReactElement {
   return (
     <div className="mode tool routine" style={cardStyle('var(--tool)', STILLS.custom)} data-testid="routine-card" data-routine={view.id}>
       <div className="head">
@@ -51,9 +55,14 @@ function RoutineCard({ view, onLevel }: { view: RoutineCardView; onLevel: (level
           {view.reason ? `${view.mark} · ${view.reason}` : view.mark}
         </div>
       )}
-      <ButtonLink className="go" href={view.href} icon={<PlayIcon size={11} />}>
-        play
-      </ButtonLink>
+      <div className="routine-foot">
+        <ButtonLink className="go" href={view.href} icon={<PlayIcon size={11} />}>
+          play
+        </ButtonLink>
+        <Button className="routine-copy" data-testid="routine-copy" disabled={!canCopy} onClick={onCopy}>
+          copy to custom
+        </Button>
+      </div>
     </div>
   );
 }
@@ -61,9 +70,19 @@ function RoutineCard({ view, onLevel }: { view: RoutineCardView; onLevel: (level
 export function RoutinesSection({ playlists, runs, now }: { playlists: readonly PlaylistResult[]; runs: readonly RunSummary[]; now: number }): ReactElement {
   const [picks, setPicks] = useState(() => loadRoutineLevels());
   const views = routinesView(playlists, runs, picks, now);
+  const router = useRouter();
+  const presets = usePresets();
+  const canCopy = presets !== null && canAdd(presets);
+  // The level the card shows, as defined, saved as the result screen's copy saves; then its editor.
+  const copy = (view: RoutineCardView): void => {
+    const level = ROUTINES.find((r) => r.id === view.id)?.levels[view.level - 1];
+    if (!level) return;
+    const p = routineCopy(level, newId(), nowIso());
+    if (updatePresets((list) => upsertPreset(list, p))) router.push(`/custom/${p.id}`);
+  };
   const pick = (id: RoutineId, level: number): void => {
     // after every run of the routine, even one a fast clock stamped ahead, so the pick shows
-    const at = pickAt(routineResults(playlists, id), Date.now());
+    const at = pickAt(routineResults(playlists, id), new Date().getTime());
     saveRoutineLevel(id, level, at);
     setPicks((p) => ({ ...p, [id]: { level, at } }));
   };
@@ -74,7 +93,7 @@ export function RoutinesSection({ playlists, runs, now }: { playlists: readonly 
       </div>
       <div className="tools">
         {views.map((v) => (
-          <RoutineCard key={v.id} view={v} onLevel={(l) => pick(v.id, l)} />
+          <RoutineCard key={v.id} view={v} onLevel={(l) => pick(v.id, l)} onCopy={() => copy(v)} canCopy={canCopy} />
         ))}
       </div>
     </section>

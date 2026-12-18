@@ -1813,3 +1813,8 @@ td.lb-date { color: var(--fg); }
 /* Home's routines: the tools' cards (a row of five, one per row on a phone), each with its level switch and hint under the figures */
 .routine .seg { background: var(--bg); }
 .routine .routine-hint { align-self: flex-start; padding: 5px 12px; color: var(--hi); }
+/* play and copy to custom side by side at the card's foot, the copy under play when the card is too narrow */
+.routine .routine-foot { display: flex; flex-wrap: wrap; align-items: center; gap: 8px; margin-top: auto; }
+.routine .routine-foot .go { margin-top: 0; }
+.routine .routine-copy { padding: 7px 14px; color: var(--hi); border-radius: 8px; }
+.routine .routine-copy:disabled { color: var(--dim); }

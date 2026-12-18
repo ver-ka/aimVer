@@ -1,7 +1,8 @@
 import { expect, test, type Locator, type Page } from '@playwright/test';
 import { FIXTURE_NOW } from '../src/account/fake/fixtures';
 import { formatRating, ratedSteps } from '../src/game/setup';
-import { ROUTINES, presetHash, stepRating, type Preset } from '../src/preset';
+import { MAX_PRESETS, ROUTINES, presetHash, stepRating, type Preset } from '../src/preset';
+import { newPreset } from '../src/app/custom/logic';
 import { SKILLS } from '../src/app/home/skills';
 import { PRESETS_KEY, type PlaylistResult } from '../src/store';
 import { useFake } from './account';
@@ -361,6 +362,37 @@ test('6. copy to custom from a core result makes the preset core level 1 on /cus
   await expect(rows.getByRole('link', { name: 'edit', exact: true })).toBeVisible();
 });
 
+test('6. copy to custom from a home card copies the level it shows and opens the copy in the editor, not the routine', async ({ page }) => {
+  await page.goto('/');
+  await levelButton(page, 'tracking', 2).click();
+  await expect(levelButton(page, 'tracking', 2)).toHaveAttribute('aria-pressed', 'true');
+  const copy = card(page, 'tracking').getByRole('button', { name: 'copy to custom', exact: true });
+  await expect(copy).toBeEnabled();
+  await copy.click();
+  await expect(page).toHaveURL(/\/custom\/[0-9a-f-]{36}$/);
+  await expect(page.getByTestId('name')).toHaveValue('tracking level 2');
+  const stored = await page.evaluate((key) => JSON.parse(localStorage.getItem(key) ?? '[]') as Preset[], PRESETS_KEY);
+  expect(stored).toHaveLength(1);
+  expect(stored[0].name).toBe('tracking level 2');
+  expect(stored[0].builtin).toBeUndefined();
+  expect(page.url()).toContain(`/custom/${stored[0].id}`);
+  expect(stored[0].steps).toEqual(JSON.parse(JSON.stringify(routine('tracking').levels[1].steps)));
+  // nothing played: the card's play link was not followed
+  expect(await storedPlaylists(page)).toEqual([]);
+});
+
+test('6. copy to custom on a home card is disabled at the preset limit', async ({ page }) => {
+  const list = Array.from({ length: MAX_PRESETS }, (_, i) => newPreset(`p${i}`, '2026-12-01T10:00:00.000Z'));
+  await page.addInitScript((json) => localStorage.setItem('aimver.presets.v1', json), JSON.stringify(list));
+  await page.goto('/');
+  const copies = page.getByTestId('routines').getByRole('button', { name: 'copy to custom', exact: true });
+  await expect(copies).toHaveCount(5);
+  for (const c of await copies.all()) await expect(c).toBeDisabled();
+  await card(page, 'core').getByRole('button', { name: 'copy to custom', exact: true }).click({ force: true });
+  await expect(page).toHaveURL(/\/$/);
+  expect(await page.evaluate((key) => (JSON.parse(localStorage.getItem(key) ?? '[]') as Preset[]).length, PRESETS_KEY)).toBe(MAX_PRESETS);
+});
+
 test('7. /custom with no presets of the player lists none, and a retired built-in still plays at its address', async ({ page }) => {
   await page.goto('/custom');
   await expect(page.getByTestId('preset-head')).toBeVisible();
@@ -455,7 +487,7 @@ test('9. layout at 390 and 1440: the routine cards inside the viewport, none ove
       const cb = (await c.boundingBox())!;
       const box = { x: cb.x, r: cb.x + cb.width };
       // the card's parts, and the pieces inside its head and its figures
-      for (const sel of [':scope > *', '.head > *', '.tool-stats > *', '.seg > button']) {
+      for (const sel of [':scope > *', '.head > *', '.tool-stats > *', '.seg > button', '.routine-foot > *']) {
         const parts = await boxes(c, sel);
         for (const [i, p] of parts.entries()) {
           expect(p.x, `${width}: ${p.what} starts inside its card`).toBeGreaterThanOrEqual(box.x - 0.5);
