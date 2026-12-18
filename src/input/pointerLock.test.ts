@@ -11,10 +11,11 @@ function stubLock(el: HTMLElement, impl: (opts: Opts) => Promise<void>) {
   (el as unknown as { requestPointerLock: (o?: Opts) => Promise<void> }).requestPointerLock = (o) => impl(o);
 }
 
-function pointer(type: string, init: { ts: number; dx?: number; dy?: number; button?: number; pointerType?: string }) {
+function pointer(type: string, init: { ts: number; dx?: number; dy?: number; button?: number; buttons?: number; pointerType?: string }) {
   const e = new Event(type, { bubbles: true });
   Object.defineProperty(e, 'timeStamp', { value: init.ts });
   Object.assign(e, { movementX: init.dx ?? 0, movementY: init.dy ?? 0, button: init.button ?? 0 });
+  if (init.buttons !== undefined) Object.assign(e, { buttons: init.buttons });
   if (init.pointerType !== undefined) Object.assign(e, { pointerType: init.pointerType });
   return e;
 }
@@ -279,7 +280,7 @@ describe('createPointerLockInput', () => {
       input.dispose();
     });
 
-    it('ignores releases of other buttons, touch and pen, and releases while not locked', async () => {
+    it('ignores releases of other buttons, touch and pen, and releases while not locked, when no left press is held', async () => {
       const { input, log } = await locked();
       document.dispatchEvent(pointer('pointerup', { ts: 1, button: 2, pointerType: 'mouse' }));
       document.dispatchEvent(pointer('pointerup', { ts: 2, button: 0, pointerType: 'touch' }));
@@ -289,6 +290,45 @@ describe('createPointerLockInput', () => {
       lockEl = document.body;
       document.dispatchEvent(pointer('pointerup', { ts: 5, button: 0 }));
       expect(log).toEqual([]);
+      input.dispose();
+    });
+
+    it('chord: left, right, left up (a move with buttons 2), right up gives one up at the move', async () => {
+      const { input, log } = await locked();
+      document.dispatchEvent(pointer('pointerdown', { ts: 1, button: 0, buttons: 1, pointerType: 'mouse' }));
+      document.dispatchEvent(pointer('pointermove', { ts: 2, button: 2, buttons: 3, pointerType: 'mouse' }));
+      document.dispatchEvent(pointer('pointermove', { ts: 3, button: 0, buttons: 2, pointerType: 'mouse' }));
+      document.dispatchEvent(pointer('pointerup', { ts: 4, button: 2, buttons: 0, pointerType: 'mouse' }));
+      expect(log.filter((l) => l[0] === 'u')).toEqual(['u 3']);
+      expect(log.filter((l) => l[0] === 'd')).toEqual(['d 1']);
+      input.dispose();
+    });
+
+    it('chord: left, right, right up, left up gives one up at the final pointerup', async () => {
+      const { input, log } = await locked();
+      document.dispatchEvent(pointer('pointerdown', { ts: 1, button: 0, buttons: 1, pointerType: 'mouse' }));
+      document.dispatchEvent(pointer('pointermove', { ts: 2, button: 2, buttons: 3, pointerType: 'mouse' }));
+      document.dispatchEvent(pointer('pointermove', { ts: 3, button: 2, buttons: 1, pointerType: 'mouse' }));
+      document.dispatchEvent(pointer('pointerup', { ts: 4, button: 0, buttons: 0, pointerType: 'mouse' }));
+      expect(log.filter((l) => l[0] === 'u')).toEqual(['u 4']);
+      input.dispose();
+    });
+
+    it('a move with buttons undefined does nothing to a held press', async () => {
+      const { input, log } = await locked();
+      document.dispatchEvent(pointer('pointerdown', { ts: 1, button: 0, pointerType: 'mouse' }));
+      document.dispatchEvent(pointer('pointermove', { ts: 2, button: 2, pointerType: 'mouse' }));
+      expect(log.filter((l) => l[0] === 'u')).toEqual([]);
+      input.dispose();
+    });
+
+    it('a plain left click gives one down and one up', async () => {
+      const { input, log } = await locked();
+      document.dispatchEvent(pointer('pointerdown', { ts: 1, button: 0, buttons: 1, pointerType: 'mouse' }));
+      document.dispatchEvent(pointer('pointermove', { ts: 2, button: -1, buttons: 1, pointerType: 'mouse' }));
+      document.dispatchEvent(pointer('pointerup', { ts: 3, button: 0, buttons: 0, pointerType: 'mouse' }));
+      document.dispatchEvent(pointer('pointermove', { ts: 4, button: -1, buttons: 0, pointerType: 'mouse' }));
+      expect(log.filter((l) => l[0] !== 'm')).toEqual(['d 1', 'u 3']);
       input.dispose();
     });
 

@@ -2339,6 +2339,16 @@ describe('switchtrack: holding', () => {
     expect(upsOf(finishedOf(c).log)).toEqual([]);
   });
 
+  it('a run that ends while held logs no EV_UP and still replays', () => {
+    const h = holding();
+    h.follow(START + 20);
+    h.input.emitDown(START + 21);
+    h.play(START + 32, START + 3008);
+    const end = finishedOf(h);
+    expect(upsOf(end.log)).toEqual([]);
+    expect(replay(end.log)).toEqual(end.result);
+  });
+
   it('gridshot logs no EV_UP from pointerup (logs stay byte-identical)', () => {
     /** One gridshot session: clicks on its targets and off them, each followed by an up when `ups`. */
     const session = (ups: boolean) => {

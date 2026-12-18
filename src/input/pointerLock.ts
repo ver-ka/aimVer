@@ -8,6 +8,7 @@ interface PointerEventLike {
   movementX: number;
   movementY: number;
   button?: number;
+  buttons?: number;
   pointerType?: string;
   getCoalescedEvents?: () => PointerEventLike[];
 }
@@ -57,6 +58,10 @@ export function createPointerLockInput(now: () => number = () => performance.now
   let watching = false;
   let zeroRun = 0;
   let pmMoved = false;
+  // A left press was reported to the sink and its release has not been. Pointer Events fire pointerup only when the
+  // LAST button goes up, so with a chord (left, right, left up, right up) the left release arrives as a move or as
+  // another button's pointerup; `buttons` without bit 0 then ends the hold.
+  let leftDown = false;
   const lostCallbacks = new Set<() => void>();
   const ring = new Float64Array(RING);
   let tail = 0;
@@ -78,6 +83,7 @@ export function createPointerLockInput(now: () => number = () => performance.now
     if (watching) watchRaw(e); // with or without a sink, like onWatch
     const s = sink; // captured once: the sink may detach itself mid-event
     if (s === null) return;
+    chordRelease(s, e);
     const list = typeof e.getCoalescedEvents === 'function' ? e.getCoalescedEvents() : null;
     if (list !== null && listUsable(list, e)) {
       for (let i = 0; i < list.length; i++) emit(s, list[i]);
@@ -116,11 +122,20 @@ export function createPointerLockInput(now: () => number = () => performance.now
   const leftMouse = (e: PointerEventLike): boolean =>
     e.button === 0 && (e.pointerType === undefined || e.pointerType === 'mouse') && lockHeld();
 
+  /** The left release a chord hides: a reported press, and `buttons` known and without the left bit. Unknown (undefined) does nothing. */
+  function chordRelease(s: InputSink, e: PointerEventLike): void {
+    if (!leftDown || e.buttons === undefined || (e.buttons & 1) !== 0) return;
+    if (e.pointerType !== undefined && e.pointerType !== 'mouse') return;
+    leftDown = false;
+    s.up(e.timeStamp);
+  }
+
   const onDown = (ev: Event): void => {
     const s = sink;
     if (s === null) return;
     const e = ev as unknown as PointerEventLike;
     if (!leftMouse(e)) return;
+    leftDown = true;
     s.down(e.timeStamp);
   };
 
@@ -129,7 +144,11 @@ export function createPointerLockInput(now: () => number = () => performance.now
     const s = sink;
     if (s === null) return;
     const e = ev as unknown as PointerEventLike;
-    if (!leftMouse(e)) return;
+    if (!leftMouse(e)) {
+      chordRelease(s, e);
+      return;
+    }
+    leftDown = false;
     s.up(e.timeStamp);
   };
 
@@ -175,6 +194,7 @@ export function createPointerLockInput(now: () => number = () => performance.now
   function detachPointer(): void {
     if (!pointerAttached) return;
     pointerAttached = false;
+    leftDown = false;
     document.removeEventListener(eventName, onMove);
     stopWatching();
     document.removeEventListener('pointerdown', onDown);
@@ -294,6 +314,7 @@ export function createPointerLockInput(now: () => number = () => performance.now
 
     setSink(s: InputSink | null): void {
       sink = s;
+      leftDown = false;
       if (s !== null) attachRelay();
     },
 
