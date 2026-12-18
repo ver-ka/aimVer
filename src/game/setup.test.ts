@@ -1,5 +1,5 @@
 import { describe, expect, it } from 'vitest';
-import { BUILTIN_PRESETS, playlistTotal, presetHash, stepConfig, stepRating } from '../preset';
+import { RETIRED_PRESETS, playlistTotal, presetHash, stepConfig, stepRating } from '../preset';
 import { DEFAULT_FOV, GAMES, verticalFovDeg } from '../sens';
 import { DEFAULT_PARAMS, LogWriter, NO_MODIFIERS, RULES_VERSION, type RunResult } from '../sim';
 import { DEFAULT_SETTINGS, type PlaylistResult } from '../store';
@@ -263,7 +263,7 @@ describe('ratePlaylist and formatRating', () => {
     expect(r.ratings[1]).toBeCloseTo(16, 12);
   });
   it('a stored result\'s steps take each clusters count from the preset as played', () => {
-    const preset = { ...BUILTIN_PRESETS[0], steps: [BUILTIN_PRESETS[0].steps[0], { drill: 'clusters' as const, durationMs: 120000, params: { ...DEFAULT_PARAMS.clusters, total: 30 }, modifiers: NO_MODIFIERS }] };
+    const preset = { ...RETIRED_PRESETS[0], steps: [RETIRED_PRESETS[0].steps[0], { drill: 'clusters' as const, durationMs: 120000, params: { ...DEFAULT_PARAMS.clusters, total: 30 }, modifiers: NO_MODIFIERS }] };
     const step = { runId: 'a', plannedMs: 30000, endedAtMs: 30000, hits: 1, shots: 1, accuracy: 1 };
     const result = { preset, steps: [{ ...step, drill: preset.steps[0].drill, score: 10 }, { ...step, drill: 'clusters' as const, plannedMs: 120000, score: 240 }] } as unknown as PlaylistResult;
     expect(ratedSteps(result)).toEqual([
@@ -274,7 +274,7 @@ describe('ratePlaylist and formatRating', () => {
     expect(ratedSteps({ ...result, preset: {} } as unknown as PlaylistResult)[1].total).toBe(150);
   });
   it('marks warm-up steps from the preset as played and totals without them', () => {
-    const preset = { ...BUILTIN_PRESETS[0], steps: [{ ...BUILTIN_PRESETS[0].steps[0], warmup: true as const }, BUILTIN_PRESETS[0].steps[1]] };
+    const preset = { ...RETIRED_PRESETS[0], steps: [{ ...RETIRED_PRESETS[0].steps[0], warmup: true as const }, RETIRED_PRESETS[0].steps[1]] };
     const step = { runId: 'a', plannedMs: 30000, endedAtMs: 30000, hits: 1, shots: 1, accuracy: 1 };
     const result = { preset, steps: [{ ...step, drill: preset.steps[0].drill, score: 3000 }, { ...step, drill: preset.steps[1].drill, score: 10 }] } as unknown as PlaylistResult;
     const rated = ratedSteps(result);
@@ -298,7 +298,7 @@ describe('ratePlaylist and formatRating', () => {
 });
 
 describe('playlistRecord', () => {
-  const preset = BUILTIN_PRESETS[0];
+  const preset = RETIRED_PRESETS[0];
   const steps = preset.steps.map((_, i) => {
     const cfg = stepConfig(preset, i, 77, 0.01);
     const endedAtMs = i === 0 ? 12000 : cfg.durationMs;
