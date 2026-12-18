@@ -100,22 +100,22 @@ Names are ours, in lowercase. `daily` is already the daily challenge, so the eve
 - **Builder's call:** the exact precedence between the local pick and the latest run. The rule a player sees: "it opens where I left it".
 
 ### Level suggestion
+The drills measure accuracy on different scales (hits/shots for clicking is often 90%+, tracking's on-target % averages ~50%, switchtrack's held-on accuracy is a third scale), so each drill has its own pair of thresholds, as named constants (my call, starting values to tune after real runs):
 
-- Take the **last 3 saved runs at the current level**. A run's accuracy is the mean of its scored steps' accuracies:
-  - clicking drills use hits/shots;
-  - tracking uses on-target %;
-  - switchtrack uses its held-on accuracy.
-- **Up:** if all 3 runs are at 85% or higher and a higher level exists, suggest `level N+1`.
-- **Down:** if all 3 runs are below 70% and a lower level exists, suggest `level N-1`.
-- The thresholds are named constants.
-- The suggestion appears on the routine's card and on its result screen as one line with a button that switches level, for example `ready for level 3` or `try level 1`. Nothing changes until the player presses it.
+| measure | drills | up at ≥ | down below |
+|---|---|---|---|
+| hits/shots | gridshot, flicks, precision, switchflick | 85% | 70% |
+| on-target % | tracking | 65% | 40% |
+| held-on accuracy | switchtrack | 80% | 60% |
+
+A saved run is **strong** when every scored (non-warm-up) step meets its drill's up threshold, and **weak** when half or more of its scored steps are below their down threshold. The **last 3 saved runs at the current level** all strong → suggest `level N+1`; all weak → suggest `level N-1` (only when that level exists). The suggestion shows on the routine's card and its result screen as one line with a button that switches level (`ready for level 3`, `try level 1`); nothing changes until the player presses it.
 
 ### Suggested routine
 
 There is one per home view, using the same day boundary the daily challenge uses (Eastern).
 
 1. If `core` has no saved run today, suggest `core`, with the reason `not done today`.
-2. Otherwise, take the focus routine (`tracking`, `clicking` or `switching`) whose skill has the **least played time in the last 7 days**. That time counts every saved run of that skill's drills (plain runs, playlist steps, dailies, rooms), excluding warm-ups.
+2. Otherwise, take the focus routine (`tracking`, `clicking` or `switching`) whose skill has the **least played time this week**: the Eastern calendar week starting Monday, as `home/week.ts` and the week strip already define it. That time counts every saved run of that skill's drills (plain runs, playlist steps, dailies, rooms), excluding warm-ups.
    - If several are tied at zero, use the order tracking, clicking, switching.
    - The reason is `least played this week`.
 3. If that focus routine also has a run today, show no suggestion. Every routine played today gets a quiet `done today` mark.
@@ -144,6 +144,9 @@ Pressing the card starts that routine at that level.
 
 **Builder's call:** whether the card stays compact by showing the step list only on hover or focus.
 
+### /history
+History gets a **routines** tab beside the existing tabs (my call, since routines under `custom` is the tester complaint). It groups results per routine and level, labelled `core · level 2`. The `custom` tab keeps only the player's own presets and the retired built-ins. History totals (`Recent.tsx`, `totalOf`) exclude warm-up steps, like the result screen.
+
 ### /custom
 
 - `/custom` lists only the player's own presets.
@@ -152,10 +155,11 @@ Pressing the card starts that routine at that level.
 - The home `custom` card counts only the player's presets.
 
 ### Runner: pause instead of abort
-
-- **Losing pointer lock mid-step** (Esc, alt-tab, blur) discards *that step's* partial run and shows a paused overlay: `paused · step 4 of 7 · click to resume`.
+- **Losing pointer lock mid-step** (Esc, alt-tab, blur) discards *that step's* partial run and shows a paused overlay: `paused · step 4 of 7 · click to resume`, with `quit`.
+- **Settings are frozen while paused** (my call): the paused overlay has no settings panel, so sensitivity, mouse, FOV and start mode cannot change mid-routine. The step configs computed at start are reused, and the saved record keeps its one cm360, dpi, mouse and start mode. Settings open again once the routine ends or is quit.
+- **Esc on the paused overlay** quits; quitting discards the whole run, as today.
+- **Raw input on re-lock** (my call): the record's `raw` is true only if every step ran with raw input. Re-locking may return a different value, and the stricter value is the honest one.
 - **Resuming** replays the interrupted step from its start, with the same step seed. Completed steps keep their results.
-- **Quitting from the overlay** discards the whole run, as today.
 - **R/Tab** still restarts the whole playlist.
 - This applies to every playlist, routines and custom alike.
 
