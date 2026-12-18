@@ -169,3 +169,9 @@ export function stepLine(drill: DrillId, score: number, accuracy: number, last: 
   const now = `${drill} ${formatScoreFigure(drill, score)} · ${pct(score, accuracy)}`;
   return last ? `${now} · last ${formatScoreFigure(drill, last.score)} · ${pct(last.score, last.accuracy)}` : now;
 }
+
+/** The `last` cell: `3.98 · 88%`; tracking, whose score is its on-target %, `48.1%`. */
+export function lastCellText(drill: DrillId, last: { score: number; scoreText: string; accuracy: number }): string {
+  if (drill === 'tracking') return `${last.scoreText}%`;
+  return `${last.scoreText} · ${Math.round(stepAccuracy(drill, last.score, last.accuracy) * 100)}%`;
+}

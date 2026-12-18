@@ -35,7 +35,8 @@ import { PauseSettings } from '../../PauseSettings';
 import { Stage, StartOverlay } from '../../ui';
 import { getSettings } from '../../../components/useSettings';
 import { emitLocal } from '../../../../sync/hooks';
-import { andRaw, lastStep, levelHintText, nextNote, pausedHeading, routineCopy, stepRows } from './paused';
+import { routineCopy } from '../../../routines/copy';
+import { andRaw, lastStep, levelHintText, nextNote, pausedHeading, stepRows } from './paused';
 
 interface ResultView {
   rows: StepRow[];

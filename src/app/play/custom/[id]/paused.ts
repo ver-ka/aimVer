@@ -1,11 +1,10 @@
 import { formatScore, formatScoreFigure, scoresPoints } from '../../../../game/setup';
-import { repairName, routineOf, type Preset } from '../../../../preset';
 import type { DrillId } from '../../../../sim';
 import type { PlaylistResult } from '../../../../store';
-import { stepAccuracy, type LevelHint } from '../../../routines/logic';
+import type { LevelHint } from '../../../routines/logic';
 import type { StepRow } from '../../result/PlaylistResult';
 
-// The playlist page's pure helpers: the paused overlay, the result rows with last time, and a routine's copy. No DOM.
+// The playlist page's pure helpers: the paused overlay and the result rows with last time. No DOM.
 
 /** The paused overlay's heading: `index` is the 0-based step to resume at, of `n`. */
 export function pausedHeading(index: number, n: number): string {
@@ -15,24 +14,6 @@ export function pausedHeading(index: number, n: number): string {
 /** The record's raw flag across the locks of one run: raw only if every lock was. */
 export function andRaw(a: boolean, b: boolean): boolean {
   return a && b;
-}
-
-/** A routine level copied to custom is named `core level 2` (`pre-game` alone); null for any other preset. */
-export function copyName(presetId: string): string | null {
-  const r = routineOf(presetId);
-  if (!r) return null;
-  return r.routine.levels.length > 1 ? `${r.routine.name} level ${r.level}` : r.routine.name;
-}
-
-/** A routine level as the player's own preset: a new id and dates, its copy name, the steps cloned (warm-ups kept), no builtin mark. */
-export function routineCopy(p: Preset, id: string, now: string): Preset {
-  return {
-    id,
-    name: repairName(copyName(p.id) ?? p.name),
-    steps: p.steps.map((s) => structuredClone(s)),
-    createdAt: now,
-    updatedAt: now,
-  };
 }
 
 /** Score with its unit as the playlist table prints it: points, bits/s, percent or kills. */
@@ -79,12 +60,6 @@ export function stepRows(steps: readonly PlayedStep[], last: Pick<PlaylistResult
       last: before && { score: before.score, scoreText: formatScoreFigure(s.drill, before.score), accuracy: before.accuracy },
     };
   });
-}
-
-/** The `last` cell: `3.98 · 88%`; tracking, whose score is its on-target %, `48.1%`. */
-export function lastCellText(drill: DrillId, last: NonNullable<StepRow['last']>): string {
-  if (drill === 'tracking') return `${last.scoreText}%`;
-  return `${last.scoreText} · ${Math.round(stepAccuracy(drill, last.score, last.accuracy) * 100)}%`;
 }
 
 /** Under `countdown`, the next step's note: the finished step's line, then the next drill. */

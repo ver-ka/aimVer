@@ -9,7 +9,7 @@ import { sparkPath } from './geometry';
 import { BestLine, CountUp, RunDetail } from './RunDetail';
 import { bestDiff, formatSignedDiff, scoreParts } from './stats';
 import { DASH } from '../../components/dash';
-import { lastCellText } from '../custom/[id]/paused';
+import { lastCellText } from '../../routines/logic';
 
 // The playlist result: the total and best, a row per step (with a sparkline of its graph), and the
 // selected step's detail below. Styles: `.pr-*` and `.rv-*` in ui.css.

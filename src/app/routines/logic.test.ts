@@ -6,6 +6,7 @@ import {
   ACCURACY_THRESHOLDS,
   currentLevel,
   doneToday,
+  lastCellText,
   lastResult,
   levelOf,
   levelSuggestion,
@@ -353,6 +354,13 @@ describe('stepLine', () => {
   });
   it('tracking shows on-target as the percent', () => {
     expect(stepLine('tracking', 62.34, 0, { score: 50, accuracy: 0 })).toBe('tracking 62.3 · 62% · last 50.0 · 50%');
+  });
+});
+
+describe('lastCellText', () => {
+  it('is the last figure and accuracy; tracking its on-target % alone', () => {
+    expect(lastCellText('flicks', { score: 3.98, scoreText: '3.98', accuracy: 0.88 })).toBe('3.98 · 88%');
+    expect(lastCellText('tracking', { score: 48.1, scoreText: '48.1', accuracy: 0 })).toBe('48.1%');
   });
 });
 
