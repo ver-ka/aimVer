@@ -12,6 +12,7 @@ import {
   flickTop,
   graphModel,
   groupSize,
+  hasHitMap,
   linear,
   mapDots,
   runGraphLegend,
@@ -257,6 +258,29 @@ describe('mapDots', () => {
     expect(dots.map((d) => [d.hit, d.clipped])).toEqual([[false, true], [true, false]]);
     expect(dots[1].x).toBe(0.5);
     expect(mapDots(clicks)).toHaveLength(3);
+  });
+});
+
+describe('the switching drills', () => {
+  it('switch tracking: its kills a second, no misses, no hit map', () => {
+    const m = graphModel(analysis({ drill: 'switchtrack', endedAtMs: 3000, seconds: [sec(0, 1, 0), sec(1, 2, 0), sec(2, 1, 0)] }));
+    expect([m.kind, m.label]).toEqual(['rate', 'kills/s']);
+    expect(m.main.map((p) => p.y)).toEqual([1, 1.5, 4 / 3]);
+    expect(m.raw.map((p) => p.y)).toEqual([1, 2, 1]);
+    expect(m.misses).toEqual([]);
+    expect(hasHitMap('switchtrack')).toBe(false);
+  });
+
+  it('switch flicking: as gridshot, kills/s with misses and a hit map', () => {
+    const seconds = [sec(0, 3, 0), sec(1, 5, 2, 1600)];
+    const m = graphModel(analysis({ drill: 'switchflick', endedAtMs: 2600, seconds }));
+    expect(m).toEqual(graphModel(analysis({ drill: 'gridshot', endedAtMs: 2600, seconds })));
+    expect(m.label).toBe('kills/s');
+    expect(hasHitMap('switchflick')).toBe(true);
+  });
+
+  it('a hit map for every clicking drill, none for tracking', () => {
+    expect(DRILL_IDS.filter((d) => !hasHitMap(d))).toEqual(['tracking', 'switchtrack']);
   });
 });
 

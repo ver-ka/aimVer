@@ -7,6 +7,7 @@ import { formatScore, formatScoreFigure } from '../../../game/setup';
 import type { DrillId } from '../../../sim';
 import type { RunStatus } from '../../../sync/hooks';
 import type { RunAnalysis } from '../../../stats';
+import { hasHitMap } from './geometry';
 import { HitMap } from './HitMap';
 import { RunGraph } from './RunGraph';
 import { ShareMenu } from './ShareMenu';
@@ -105,7 +106,7 @@ export interface ResultNumbersProps {
   shareKey?: boolean;
 }
 
-/** Score (and acc for clicking drills), then the best with this run's difference to the previous best. */
+/** Score (and accuracy, but for tracking: switchtrack's is held on a target / held), then the best with this run's difference to the previous best. */
 export function ResultNumbers(props: ResultNumbersProps) {
   const { drill } = props;
   const diff = bestDiff(props.previous, props.score);
@@ -177,13 +178,13 @@ export function RunStats({ analysis }: { analysis: RunAnalysis }) {
 }
 
 /**
- * The left column (`numbers`), graph and (clicking drills) hit map side by side, the secondary row
+ * The left column (`numbers`), graph and (clicking drills: hasHitMap) hit map side by side, the secondary row
  * below. `compact` is the shorter row the playlist result uses under its table. `pending` stands
  * where the graph goes while there is no analysis (a stored log still loading, or its failure).
  */
 export function RunDetail(props: { analysis: RunAnalysis | null; numbers: ReactNode; compact?: boolean; pending?: ReactNode }) {
   const { analysis } = props;
-  const map = analysis !== null && analysis.drill !== 'tracking';
+  const map = analysis !== null && hasHitMap(analysis.drill);
   const cls = ['rv-main', map ? '' : 'rv-nomap', props.compact ? 'rv-compact' : ''].filter(Boolean).join(' ');
   return (
     <div className="rv-body">

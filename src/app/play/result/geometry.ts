@@ -61,10 +61,15 @@ export interface Pt {
   y: number;
 }
 
+/** Whether the result shows a hit map: the clicking drills; not tracking or switchtrack, which hold rather than click. */
+export function hasHitMap(drill: DrillId): boolean {
+  return drill !== 'tracking' && drill !== 'switchtrack';
+}
+
 export type GraphKind = 'rate' | 'flick' | 'tracking' | 'score';
 
 export interface GraphModel {
-  /** rate: kills per second (gridshot, precision); flick: each flick's time in ms (flicks); tracking: on-target %; score: points so far (clusters). */
+  /** rate: kills per second (gridshot, precision, switchtrack, switchflick); flick: each flick's time in ms (flicks); tracking: on-target %; score: points so far (clusters). */
   kind: GraphKind;
   /** The y axis label. */
   label: string;
@@ -145,8 +150,8 @@ export function flickTop(times: readonly number[], running: readonly number[]): 
 /**
  * The run graph's data in axis units, Monkeytype's way: the main line is the running average so far,
  * the raw values sit under it, so the last point of the main line is the run's own number.
- * - gridshot, precision: at the end of each second, hits so far / seconds so far (main) and that
- *   second's hits per second (raw). The last main point is kills/s.
+ * - gridshot, precision, switchflick, switchtrack (its kills): at the end of each second, hits so far /
+ *   seconds so far (main) and that second's hits per second (raw). The last main point is kills/s.
  * - flicks: at each flick (see flickPoints), the mean flick time so far (main) and that flick's
  *   time (raw). The last main point is the flick time. Lower is better; the axis still starts at 0
  *   and is capped (see flickTop): a raw flick above the cap is drawn at the top edge.

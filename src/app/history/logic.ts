@@ -338,7 +338,11 @@ export function clustersTotalOf(r: RunSummary): number {
   return typeof r.endedAtMs === 'number' && Number.isFinite(r.endedAtMs) ? r.hits : SAVED_WITHOUT_TOTAL;
 }
 
-/** A recent row's text. Accuracy: none for tracking; a playlist's over its clicking steps. */
+/**
+ * A recent row's text. Accuracy: none for tracking; switchtrack's own (held on a target / held); a
+ * playlist's, hits over shots of its clicking steps (not tracking, nor switchtrack, whose hits are its
+ * kills and never miss).
+ */
 export function rowText(e: Entry, played: ReadonlyMap<string, PlayedEntry>, now: Date): RowText {
   if (e.kind === 'run') {
     const r = e.run;
@@ -363,7 +367,7 @@ export function rowText(e: Entry, played: ReadonlyMap<string, PlayedEntry>, now:
   let hits = 0;
   let shots = 0;
   for (const s of steps) {
-    if (s.drill === 'tracking') continue;
+    if (s.drill === 'tracking' || s.drill === 'switchtrack') continue;
     hits += s.hits;
     shots += s.shots;
   }

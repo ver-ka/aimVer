@@ -29,15 +29,20 @@ function cell(key: string, label: string, v: number | null, digits: number, unit
  * The secondary row for a run:
  * clusters: time to the end (s to the hundredth, cut: the last kill, or the cap),
  *   hits, misses, kill time (ms), consistency;
- * gridshot, precision: hits, misses, kills/s, kill time (ms), consistency;
+ * gridshot, precision, switchflick: hits, misses, kills/s, kill time (ms), consistency;
  * flicks: hits, misses, throughput (bits/s), flick time (ms), error (deg), consistency;
- * tracking: best second (%), streak (s), consistency.
+ * tracking: best second (%), streak (s), consistency;
+ * switchtrack (no misses: its hits are its kills): accuracy (%, held on a target / held), kills/s,
+ *   kill time (ms), consistency.
  */
 export function secondaryStats(a: RunAnalysis): StatCell[] {
   const r = a.result;
   const consistency = cell('consistency', 'consistency', a.consistency, 0, '%');
   if (a.drill === 'tracking') {
     return [cell('best-second', 'best second', a.bestSecond, 0, '%'), cell('streak', 'streak', a.longestStreakS, 1, 's'), consistency];
+  }
+  if (a.drill === 'switchtrack') {
+    return [cell('accuracy', 'accuracy', r.accuracy * 100, 1, '%'), cell('kps', 'kills/s', a.killsPerSec, 1), cell('kill', 'kill time', a.meanKillMs, 0, 'ms'), consistency];
   }
   const hits = cell('hits', 'hits', r.hits, 0);
   const misses = cell('misses', 'misses', r.shots - r.hits, 0);

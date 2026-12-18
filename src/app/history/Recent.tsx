@@ -122,7 +122,7 @@ function RunOpen({ run, model, cache }: { run: RunSummary; model: HistoryModel; 
   );
 }
 
-/** Score with its unit as the playlist table prints it: points, bits/s or percent. */
+/** Score with its unit as the playlist table prints it: points, bits/s, percent or kills. */
 function scoreWithUnit(drill: DrillId, score: number): string {
   const s = formatScore(drill, score);
   return scoresPoints(drill) ? `${s} points` : s;

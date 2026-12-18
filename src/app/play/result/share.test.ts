@@ -36,6 +36,8 @@ describe('share', () => {
     expect(shareMessage(run({ drill: 'flicks', durationMs: 60000, score: 4.48 }))).toBe('i got 4.48 bits/s in flicks 60 s on aimVer');
     expect(shareMessage(run({ drill: 'tracking', score: 81.9 }))).toBe('i got 81.9% in tracking 30 s on aimVer');
     expect(shareMessage(run({ drill: 'clusters', durationMs: 60000, score: 912, handle: 'vex' }))).toBe('vex got 912 in clusters on aimVer');
+    expect(shareMessage(run({ drill: 'switchtrack', score: 41 }))).toBe('i got 41 kills in switch tracking 30 s on aimVer');
+    expect(shareMessage(run({ drill: 'switchflick', durationMs: 15000, score: 3650 }))).toBe('i got 3650 in switch flicking 15 s on aimVer');
   });
 
   it('shareLine: the message, a colon, a space and the link', () => {

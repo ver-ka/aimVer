@@ -42,6 +42,14 @@ describe('ogModel', () => {
     expect(m.cells[1].figure).toBe('50.0%');
   });
 
+  it('the switching boards: named in words, switch tracking with its kills', () => {
+    const m = ogModel(data({ bests: [{ board: { drill: 'switchtrack', durationMs: 30000 }, score: 41, rank: 1 }, { board: { drill: 'switchflick', durationMs: 15000 }, score: 3650, rank: 2 }] }));
+    expect(m.cells).toEqual([
+      { drill: 'switchtrack', label: 'switch tracking 30 s', figure: '41 kills', rank: '#1' },
+      { drill: 'switchflick', label: 'switch flicking 15 s', figure: '3650', rank: '#2' },
+    ]);
+  });
+
   it('fewer bests give fewer cells, none give none', () => {
     expect(ogModel(data({ bests: [{ board: grid30, score: 300, rank: 1 }] })).cells).toEqual([{ drill: 'gridshot', label: 'gridshot 30 s', figure: '300', rank: '#1' }]);
     expect(ogModel(data({ bests: [] })).cells).toEqual([]);

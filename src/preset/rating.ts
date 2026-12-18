@@ -6,6 +6,18 @@ export const RATING_VERSION = 1;
 const clamp100 = (v: number): number => (Number.isFinite(v) ? Math.min(100, Math.max(0, v)) : 0);
 
 /**
+ * The drills rated by their score per second of the step (points a second; switchtrack's kills a
+ * second): the rate that rates 50. Four times it rates 80. Switchflick's (60) puts a strong run, 250
+ * points a second, at about 81; switchtrack's (0.33) puts 1.3 kills a second at about 80.
+ */
+const HALF_RATE: Readonly<Record<Exclude<DrillId, 'tracking' | 'clusters' | 'flicks'>, number>> = {
+  gridshot: 250,
+  precision: 250,
+  switchflick: 60,
+  switchtrack: 0.33,
+};
+
+/**
  * 0..100 from a step's raw score; bad input rates 0. Clusters' points already weigh speed (they drain
  * with time) and are capped at 10 a kill, so they are rated as a share of that cap, 10 x `total`
  * (the step's kill count): 100 is every kill at once, 50 half the cap.
@@ -23,7 +35,7 @@ export function stepRating(drill: DrillId, score: number, plannedMs: number, tot
     default: {
       if (typeof plannedMs !== 'number' || !Number.isFinite(plannedMs) || plannedMs <= 0) return 0;
       const rate = score / (plannedMs / 1000);
-      return clamp100(100 / (1 + 250 / rate));
+      return clamp100(100 / (1 + HALF_RATE[drill] / rate));
     }
   }
 }

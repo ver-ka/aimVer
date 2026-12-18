@@ -3,7 +3,7 @@ import type { BoardRow } from '../../account/backend';
 import { BOARDS, parseBoard } from '../../account/boards';
 import { CLUSTERS_CAP_MS } from '../../sim';
 import { labelCaseOk } from '../copy';
-import { ERROR_TEXT, PERIOD_NAME, accCell, boardHref, boardName, boardRunMatches, pageCount, ownTop, pageOf, pinned, prerenderedBoards, seasonName } from './logic';
+import { ERROR_TEXT, PERIOD_NAME, accCell, boardHref, boardName, boardRunMatches, pageCount, ownTop, pageOf, pinned, prerenderedBoards, seasonName, tableUnit } from './logic';
 
 describe('boardRunMatches', () => {
   it('a run of the board\'s drill and length; any clusters run for clusters; never a daily or funbox run', () => {
@@ -95,6 +95,32 @@ describe('accCell', () => {
     expect(accCell('gridshot', 0.934)).toBe('93.4%');
     expect(accCell('flicks', 1)).toBe('100.0%');
     expect(accCell('clusters', 0)).toBe('0.0%');
+    // switch tracking's accuracy is held on a target over held
+    expect(accCell('switchtrack', 0.734)).toBe('73.4%');
+    expect(accCell('switchflick', 0.9)).toBe('90.0%');
+  });
+});
+
+describe('tableUnit', () => {
+  it('bits/s for flicks, kills for switch tracking, none for points or tracking', () => {
+    expect(tableUnit('flicks')).toBe('bits/s');
+    expect(tableUnit('switchtrack')).toBe('kills');
+    for (const d of ['gridshot', 'precision', 'tracking', 'clusters', 'switchflick'] as const) expect(tableUnit(d)).toBe('');
+  });
+});
+
+describe('the switching boards', () => {
+  it('named in words with their length', () => {
+    expect(boardName({ drill: 'switchtrack', durationMs: 30000 })).toBe('switch tracking 30 s');
+    expect(boardName({ drill: 'switchflick', durationMs: 15000 })).toBe('switch flicking 15 s');
+    expect(labelCaseOk(boardName({ drill: 'switchflick', durationMs: 60000 }))).toBe(true);
+  });
+
+  it('a run matches its drill and length', () => {
+    const st30 = { drill: 'switchtrack', durationMs: 30000 } as const;
+    expect(boardRunMatches(st30, { drill: 'switchtrack', durationMs: 30000 })).toBe(true);
+    expect(boardRunMatches(st30, { drill: 'switchtrack', durationMs: 60000 })).toBe(false);
+    expect(boardRunMatches(st30, { drill: 'switchflick', durationMs: 30000 })).toBe(false);
   });
 });
 

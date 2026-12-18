@@ -42,11 +42,12 @@ export function scoreUnit(drill: DrillId): string {
   return 'points';
 }
 
-/** Score as shown on the result view: points and kills bare, flicks with bits/s, tracking with %. */
+/** Score as shown on the result view: points bare, flicks with bits/s, tracking with %, switchtrack with kills. */
 export function formatScore(drill: DrillId, score: number): string {
   const n = formatScoreFigure(drill, score);
   if (drill === 'flicks') return `${n} bits/s`;
   if (drill === 'tracking') return `${n}%`;
+  if (drill === 'switchtrack') return `${n} kills`;
   return n;
 }
 

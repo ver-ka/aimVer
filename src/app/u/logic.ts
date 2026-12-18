@@ -6,7 +6,7 @@ import { addDays } from '../../daily/def';
 import { easternDay, easternWeekday } from '../../time/eastern';
 import type { SetupCard } from '../../account/profile';
 import { formatSens, getGame, sensFromCm360 } from '../../sens';
-import type { DrillId } from '../../sim';
+import { DRILL_IDS, type DrillId } from '../../sim';
 import { formatCm360, mouseLabel } from '../settings/logic';
 import { boardName, monthName, seasonName } from '../leaderboards/logic';
 
@@ -77,9 +77,10 @@ export function heatmapMonths(cells: readonly HeatCell[]): { col: number; label:
   return out;
 }
 
-const TIMED: readonly DrillId[] = ['gridshot', 'flicks', 'precision', 'tracking'];
+/** The drills played for a length (all but clusters), in the drills' order. */
+const TIMED: readonly DrillId[] = DRILL_IDS.filter((d) => d !== 'clusters');
 
-/** The bests by board: the four timed drills by 15, 30 and 60 s (null where none), and clusters' one. */
+/** The bests by board: the timed drills by 15, 30 and 60 s (null where none), and clusters' one. */
 export function bestsGrid(rows: readonly BestRow[]): { rows: { drill: DrillId; cells: (BestRow | null)[] }[]; clusters: BestRow | null } {
   const at = (drill: DrillId, ms: number | null) => rows.find((r) => r.board.drill === drill && (ms === null || r.board.durationMs === ms)) ?? null;
   return {

@@ -28,8 +28,8 @@ function analysis(drill: DrillId, over: Partial<RunAnalysis>): RunAnalysis {
 const shown = (cells: ReturnType<typeof secondaryStats>) => cells.map((c) => [c.key, c.label, c.value, c.unit]);
 
 describe('secondaryStats', () => {
-  it('gridshot and precision: hits, misses, kills/s, kill, consistency', () => {
-    for (const drill of ['gridshot', 'precision'] as const) {
+  it('gridshot, precision and switch flicking: hits, misses, kills/s, kill, consistency', () => {
+    for (const drill of ['gridshot', 'precision', 'switchflick'] as const) {
       const a = analysis(drill, {
         result: { drill, durationMs: 30000, score: 1520, hits: 182, shots: 193, accuracy: 182 / 193, endedAtMs: 30000 },
         killsPerSec: 6.0667,
@@ -81,6 +81,26 @@ describe('secondaryStats', () => {
     // Not cleared: the time is the cap.
     expect(secondaryStats(analysis('clusters', { endedAtMs: 120000 }))[0].value).toBe('120.00');
   });
+  it('switch tracking: accuracy (held on a target / held), kills/s, kill time, consistency; no hits or misses (its hits are its kills)', () => {
+    const a = analysis('switchtrack', {
+      result: { drill: 'switchtrack', durationMs: 30000, score: 41, hits: 41, shots: 41, accuracy: 0.7346, endedAtMs: 30000 },
+      killsPerSec: 1.3667,
+      meanKillMs: 731.7,
+      consistency: 70.2,
+    });
+    expect(shown(secondaryStats(a))).toEqual([
+      ['accuracy', 'accuracy', '73.5', '%'],
+      ['kps', 'kills/s', '1.4', ''],
+      ['kill', 'kill time', '732', 'ms'],
+      ['consistency', 'consistency', '70', '%'],
+    ]);
+    expect(shown(secondaryStats(analysis('switchtrack', {})))).toEqual([
+      ['accuracy', 'accuracy', '0.0', '%'],
+      ['kps', 'kills/s', '0.0', ''],
+      ['kill', 'kill time', '-', ''],
+      ['consistency', 'consistency', '-', ''],
+    ]);
+  });
   it('tracking: best second, streak, consistency', () => {
     const a = analysis('tracking', { bestSecond: 96.4, longestStreakS: 3.416, consistency: 88.2 });
     expect(shown(secondaryStats(a))).toEqual([
@@ -122,10 +142,38 @@ describe('secondaryStats', () => {
   it('works on a real analysis of every drill', () => {
     for (const drill of DRILL_IDS) {
       const cfg = { drill, seed: 7, durationMs: 3000, degPerCount: 0.01 };
+      if (drill === 'switchtrack') {
+        // Held from 100 ms to 2900 ms, the aim put on the first target every 10 ms: kills on the hold.
+        const run = new Run(cfg);
+        const w = new LogWriter(cfg);
+        run.down(100);
+        w.down(100);
+        for (let t = 110; t < 2900; t += 10) {
+          run.advance(t);
+          const tg = run.targets()[0];
+          const want = anglesTo(tg.x, tg.y, tg.z);
+          const dx = Math.round(-(want.yaw - run.aim.yaw) / 0.01);
+          const dy = Math.round(-(want.pitch - run.aim.pitch) / 0.01);
+          run.move(t, dx, dy);
+          w.move(t, dx, dy);
+        }
+        run.up(2900);
+        w.up(2900);
+        const a = analyzeRun(w.finish());
+        const cells = secondaryStats(a);
+        expect(cells.map((c) => c.key)).toEqual(['accuracy', 'kps', 'kill', 'consistency']);
+        expect(a.result.score).toBeGreaterThanOrEqual(3);
+        expect(cells[0].value).toBe((a.result.accuracy * 100).toFixed(1));
+        expect(Number(cells[0].value)).toBeGreaterThan(80);
+        expect(Number(cells[1].value)).toBeGreaterThan(0);
+        continue;
+      }
       const run = new Run(cfg);
       const w = new LogWriter(cfg);
       for (let i = 0; i < 6; i++) {
         const t = 200 + i * 400;
+        // brought to t first, as the move is: the switch drills' targets move
+        run.advance(t);
         const tg = run.targets()[0];
         const want = anglesTo(tg.x, tg.y, tg.z);
         const dx = Math.round(-(want.yaw - run.aim.yaw) / 0.01);
@@ -166,6 +214,9 @@ describe('scoreParts', () => {
     expect(scoreParts('gridshot', 1520)).toEqual({ figure: '1520', unit: '' });
     expect(scoreParts('flicks', 4.256)).toEqual({ figure: '4.26', unit: ' bits/s' });
     expect(scoreParts('tracking', 87.34)).toEqual({ figure: '87.3', unit: '%' });
+    // the big number of switch tracking: its kills, with their unit
+    expect(scoreParts('switchtrack', 41)).toEqual({ figure: '41', unit: ' kills' });
+    expect(scoreParts('switchflick', 3650)).toEqual({ figure: '3650', unit: '' });
     for (const drill of DRILL_IDS) {
       const p = scoreParts(drill, 12.345);
       expect(p.figure + p.unit).toBe(formatScore(drill, 12.345));

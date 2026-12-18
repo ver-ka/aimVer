@@ -66,6 +66,18 @@ describe('repairStep', () => {
   it('gives tracking no modifiers', () => {
     expect(repairStep({ drill: 'tracking', modifiers: { lifetimeMs: 900 } }).modifiers).toEqual(resolveModifiers('tracking'));
   });
+  it('gives the switch drills no modifiers, and keeps their params inside the bounds', () => {
+    for (const drill of ['switchtrack', 'switchflick'] as const) {
+      const s = repairStep({ drill, durationMs: 15000, params: { count: 5, distance: 20, minSpeedDegPerSec: 12 }, modifiers: { lifetimeMs: 900, suddenDeath: true } });
+      expect(s.drill).toBe(drill);
+      expect(s.durationMs).toBe(15000);
+      expect(s.modifiers).toEqual(resolveModifiers(drill));
+      // distance 20 is past the line's 16: the default
+      expect(s.params).toEqual(resolveParams(drill, { count: 5, minSpeedDegPerSec: 12 }));
+    }
+    expect((repairStep({ drill: 'switchtrack', params: { killMs: 800 } }).params as { killMs: number }).killMs).toBe(800);
+    expect((repairStep({ drill: 'switchtrack', params: { killMs: 801 } }).params as { killMs: number }).killMs).toBe(500);
+  });
   it('ignores getters, inherited fields and __proto__ keys', () => {
     const evil = { get drill(): string { throw new Error('boom'); }, get params(): object { throw new Error('boom'); } };
     expect(repairStep(evil)).toEqual(defaultStep('gridshot'));

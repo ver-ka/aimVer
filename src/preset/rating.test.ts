@@ -14,7 +14,7 @@ describe('stepRating', () => {
     expect(stepRating('tracking', 140, 30000)).toBe(100);
   });
   it('is monotonic and below 100', () => {
-    for (const d of ['gridshot', 'precision', 'flicks'] as const) {
+    for (const d of ['gridshot', 'precision', 'flicks', 'switchtrack', 'switchflick'] as const) {
       let prev = -1;
       for (const s of [0, 1, 10, 100, 1000, 10000, 1e6]) {
         const r = stepRating(d, s, 30000);
@@ -25,7 +25,7 @@ describe('stepRating', () => {
     }
   });
   it('cannot overflow and stays monotonic at the extremes', () => {
-    for (const d of ['gridshot', 'precision', 'flicks'] as const) {
+    for (const d of ['gridshot', 'precision', 'flicks', 'switchtrack', 'switchflick'] as const) {
       const scores = [Number.MIN_VALUE, 1e-300, 1e-10, 1, 1e100, 1e307, 1e308, Number.MAX_VALUE];
       let prev = -1;
       for (const s of scores) {
@@ -63,6 +63,27 @@ describe('stepRating', () => {
       prev = r;
     }
     for (const total of [0, -3, NaN, Infinity]) expect(stepRating('clusters', 900, 120000, total)).toBe(0);
+  });
+  it('switchtrack: its kills a second, 0.33 rating 50 and 1.3 about 80', () => {
+    expect(stepRating('switchtrack', 0, 30000)).toBe(0);
+    expect(stepRating('switchtrack', 0.33 * 30, 30000)).toBeCloseTo(50, 12);
+    expect(stepRating('switchtrack', 1.3 * 30, 30000)).toBeCloseTo(100 / (1 + 0.33 / 1.3), 12);
+    expect(Math.round(stepRating('switchtrack', 1.3 * 30, 30000))).toBe(80);
+    expect(Math.round(stepRating('switchtrack', 1.3 * 60, 60000))).toBe(80);
+    expect(stepRating('switchtrack', 1e308, 1)).toBeGreaterThan(99);
+  });
+  it('switchflick: its points a second, 60 rating 50 and 250 about 81', () => {
+    expect(stepRating('switchflick', 0, 30000)).toBe(0);
+    expect(stepRating('switchflick', 60 * 30, 30000)).toBeCloseTo(50, 12);
+    expect(stepRating('switchflick', 250 * 30, 30000)).toBeCloseTo(100 / (1 + 60 / 250), 12);
+    expect(Math.round(stepRating('switchflick', 250 * 15, 15000))).toBe(81);
+  });
+  it('the other drills rate as before', () => {
+    expect(stepRating('gridshot', 1000 * 30, 30000)).toBeCloseTo(80, 12);
+    expect(stepRating('precision', 1000 * 30, 30000)).toBeCloseTo(80, 12);
+    expect(stepRating('flicks', 16, 30000)).toBeCloseTo(80, 12);
+    expect(stepRating('tracking', 80, 30000)).toBe(80);
+    expect(stepRating('clusters', 1200, 120000)).toBeCloseTo(80, 12);
   });
   it('a step\'s kill count comes from its stored params as the step loads', () => {
     expect(stepTotal('clusters', { total: 60 })).toBe(60);

@@ -8,7 +8,7 @@ import { formatCm360 } from '../../settings/logic';
 import type { Part } from '../logic';
 import { Failed } from './Failed';
 import { DASH } from '../../components/dash';
-import { runHref } from '../../leaderboards/logic';
+import { runHref, tableUnit } from '../../leaderboards/logic';
 import { drillName } from '../../copy';
 
 /** At most this many rows: the newest. */
@@ -17,7 +17,7 @@ const RECENT_ROWS = 10;
 const pct = (v: number) => `${(v * 100).toFixed(1)}%`;
 
 /**
- * The newest verified runs: score (flicks with its unit), drill and length, accuracy, then the day,
+ * The newest verified runs: score (with its unit, tableUnit), drill and length, accuracy, then the day,
  * dim and last. cm/360 shows only where it differs from the setup card's (`setupCm`), the column
  * only when some run does. A score opens the run's result view when its log is stored; the owner's
  * held run reads `held` instead.
@@ -73,7 +73,7 @@ function Table({ rows, userId, setupCm }: { rows: readonly RecentRow[]; userId: 
                   figure
                 )}
               </td>
-              <td className="pf-tunit">{r.board.drill === 'flicks' ? 'bits/s' : ''}</td>
+              <td className="pf-tunit">{tableUnit(r.board.drill)}</td>
               <td className="pf-tdrill">
                 {drillName(r.board.drill)} <span className="pf-tlen">{runLabel(r.board.drill, r.board.durationMs)}</span>
               </td>

@@ -9,7 +9,7 @@ import { compactScore } from '../../history/logic';
 import { runLabel } from '../../play/result/stats';
 import { bestsGrid, type Part } from '../logic';
 import { drillName } from '../../copy';
-import { boardName, runHref } from '../../leaderboards/logic';
+import { boardName, runHref, tableUnit } from '../../leaderboards/logic';
 import { DASH } from '../../components/dash';
 import { Failed } from './Failed';
 
@@ -62,7 +62,7 @@ function Readout({ row }: { row: BestRow | null }): ReactElement {
   );
 }
 
-/** Verified bests: a table of the four timed drills by length, then clusters at its count; `-` with none. */
+/** Verified bests: a table of the timed drills by length, then clusters at its count; `-` with none. */
 export function Bests({ part, userId, onRetry }: { part: Part<BestRow[]>; userId: string; onRetry: () => void }): ReactElement {
   const [on, setOn] = useState<BestRow | null>(null);
   return (
@@ -106,7 +106,7 @@ function Grid({ rows, userId, onShow }: { rows: readonly BestRow[]; userId: stri
             <tr key={r.drill}>
               <th scope="row">
                 {drillName(r.drill)}
-                {r.drill === 'flicks' && <span className="pf-unit">bits/s</span>}
+                {tableUnit(r.drill) !== '' && <span className="pf-unit">{tableUnit(r.drill)}</span>}
               </th>
               {r.cells.map((c, i) => (
                 <Cell key={BOARD_LENGTHS[i]} row={c} userId={userId} testId={`best-${r.drill}-${BOARD_LENGTHS[i]}`} onShow={onShow} />

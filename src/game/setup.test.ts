@@ -58,8 +58,8 @@ describe('formatScoreFigure and scoreUnit', () => {
 });
 
 describe('the switching drills', () => {
-  it('switchtrack scores bare kills', () => {
-    expect(formatScore('switchtrack', 12)).toBe('12');
+  it('switchtrack scores kills, shown with their unit', () => {
+    expect(formatScore('switchtrack', 12)).toBe('12 kills');
     expect(formatScoreFigure('switchtrack', 12)).toBe('12');
     expect(scoreUnit('switchtrack')).toBe('kills');
     expect(scoresPoints('switchtrack')).toBe(false);

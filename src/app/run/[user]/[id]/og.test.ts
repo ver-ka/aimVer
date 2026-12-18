@@ -34,6 +34,14 @@ describe('runOgModel', () => {
     expect(m).toMatchObject({ drill: 'tracking', score: '71.3%', accuracy: null });
   });
 
+  it('switch tracking: its kills with their unit, and its accuracy (held on a target / held)', () => {
+    expect(runOgModel(data({ drill: 'switchtrack', score: 41, accuracy: 0.734 }))).toMatchObject({ drill: 'switchtrack', length: '30 s', score: '41 kills', accuracy: '73.4%' });
+  });
+
+  it('switch flicking: as gridshot', () => {
+    expect(runOgModel(data({ drill: 'switchflick', durationMs: 60000, score: 15200, accuracy: 0.91 }))).toMatchObject({ drill: 'switchflick', length: '60 s', score: '15200', accuracy: '91.0%' });
+  });
+
   it('clusters is as long as its kills', () => {
     expect(runOgModel(data({ drill: 'clusters', durationMs: CLUSTERS_CAP_MS, total: 150 })).length).toBe('150 kills');
   });

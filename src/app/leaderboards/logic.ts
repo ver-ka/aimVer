@@ -75,7 +75,15 @@ export function pinned(rows: readonly BoardRow[], own: { row: BoardRow; total: n
   return own;
 }
 
-/** The accuracy cell: tracking has none (`-`); else `93.4%`. */
+/**
+ * The unit a table prints beside a drill's bare scores (compactScore): flicks' `bits/s`, switchtrack's
+ * `kills`; none for points, nor for tracking (its % is in the figure).
+ */
+export function tableUnit(drill: DrillId): string {
+  return drill === 'flicks' ? 'bits/s' : drill === 'switchtrack' ? 'kills' : '';
+}
+
+/** The accuracy cell: tracking has none (`-`); else `93.4%` (switchtrack's: held on a target / held). */
 export function accCell(drill: DrillId, accuracy: number): string {
   return drill === 'tracking' ? DASH : `${(accuracy * 100).toFixed(1)}%`;
 }

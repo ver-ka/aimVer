@@ -116,14 +116,20 @@ describe('heatmapMonths', () => {
 });
 
 describe('bestsGrid', () => {
-  it('places 13 rows: four timed drills by 15, 30 and 60, and clusters', () => {
-    const rows = BOARDS.map((b) => best(b));
+  it('places every board: the six timed drills by 15, 30 and 60, and clusters', () => {
+    const timed = ['gridshot', 'flicks', 'precision', 'tracking', 'switchtrack', 'switchflick'] as const;
+    const boards: Board[] = [...timed.flatMap((drill) => [15000, 30000, 60000].map((durationMs) => ({ drill, durationMs }))), { drill: 'clusters', durationMs: CLUSTERS_CAP_MS }];
+    const rows = boards.map((b) => best(b));
     const g = bestsGrid([...rows].reverse());
-    expect(g.rows.map((r) => r.drill)).toEqual(['gridshot', 'flicks', 'precision', 'tracking']);
+    expect(g.rows.map((r) => r.drill)).toEqual([...timed]);
     for (const r of g.rows) {
       expect(r.cells.map((c) => c?.board)).toEqual([15000, 30000, 60000].map((durationMs) => ({ drill: r.drill, durationMs })));
     }
     expect(g.clusters?.board).toEqual({ drill: 'clusters', durationMs: CLUSTERS_CAP_MS });
+  });
+
+  it('the boards have every board the grid places', () => {
+    for (const b of BOARDS) expect(bestsGrid([best(b)]).rows.some((r) => r.cells.some((c) => c !== null)) || bestsGrid([best(b)]).clusters !== null).toBe(true);
   });
 
   it('leaves gaps null', () => {

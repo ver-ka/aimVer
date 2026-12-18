@@ -15,7 +15,7 @@ import { tipHandlers, useTipClosers } from '../components/tips';
 import { compactScore } from '../history/logic';
 import { formatCm360 } from '../settings/logic';
 import { BadgeIcon } from '../u/parts/BadgeIcon';
-import { ERROR_TEXT, accCell, boardHref, ownTop, pageCount, pinned, runHref } from './logic';
+import { ERROR_TEXT, accCell, boardHref, ownTop, pageCount, pinned, runHref, tableUnit } from './logic';
 
 // A board's page as a table: rank, player, score, accuracy, cm/360 and the Eastern day (pre-flight N19).
 // Ranks 1 to 3 in the podium colours. A score opens its run when the log is stored. The signed-in
@@ -93,7 +93,7 @@ export function BoardTable({ rows, rowsKey, own, ownId, onRetry, onRetryOwn, pag
               </th>
               <th scope="col" className="lb-num lb-score">
                 score
-                {board.drill === 'flicks' && <span className="lb-unit">bits/s</span>}
+                {tableUnit(board.drill) !== '' && <span className="lb-unit">{tableUnit(board.drill)}</span>}
               </th>
               <th scope="col" className="lb-num lb-acc">
                 acc

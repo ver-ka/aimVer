@@ -24,6 +24,37 @@ import {
   type ParamBound,
 } from '../../sim';
 
+/** The step editor's plain lowercase labels, one per parameter key of every drill. */
+export const PARAM_LABEL: Readonly<Record<string, string>> = {
+  cols: 'columns',
+  rows: 'rows',
+  spacingX: 'spacing x',
+  spacingY: 'spacing y',
+  radius: 'radius',
+  distance: 'distance',
+  live: 'live targets',
+  minDeg: 'min angle',
+  maxDeg: 'max angle',
+  maxPitchDeg: 'max pitch',
+  spreadYawDeg: 'spread x',
+  spreadPitchDeg: 'spread y',
+  minSepDeg: 'min gap',
+  speedDegPerSec: 'speed',
+  rangeYawDeg: 'range x',
+  rangePitchDeg: 'range y',
+  minHoldMs: 'min hold',
+  maxHoldMs: 'max hold',
+  total: 'kills',
+  radius1: 'wave 1 radius',
+  radius2: 'wave 2 radius',
+  radius3: 'wave 3 radius',
+  count: 'targets',
+  minSpeedDegPerSec: 'min speed',
+  maxSpeedDegPerSec: 'max speed',
+  minSpawnDeg: 'spawn gap',
+  killMs: 'kill time',
+};
+
 /** Every function here returns a new preset or list and never mutates its argument; a refusal returns the argument itself. */
 
 const touch = (p: Preset, steps: Step[], now: string): Preset => ({ ...p, steps, updatedAt: now });
@@ -109,15 +140,20 @@ const isParamKey = (s: Step, key: string): boolean => Object.prototype.hasOwnPro
 
 const inBound = (v: number, b: ParamBound): boolean => v >= b.min && v <= b.max && (!b.integer || Number.isInteger(v)) && (!b.multipleOf || v % b.multipleOf === 0);
 
-/** Clusters' spreads are only ever reduced to what its waves can use, never reset: the edit is kept, reduced. */
-const reducedOnly = (s: Step, key: string): boolean => s.drill === 'clusters' && (key === 'spreadYawDeg' || key === 'spreadPitchDeg');
+/**
+ * Clusters' spreads are only ever reduced to what its waves can use, and the switching drills' range to
+ * the view's yaw limit, never reset: the edit is kept, reduced.
+ */
+const reducedOnly = (s: Step, key: string): boolean =>
+  (s.drill === 'clusters' && (key === 'spreadYawDeg' || key === 'spreadPitchDeg')) || ((s.drill === 'switchtrack' || s.drill === 'switchflick') && key === 'rangeYawDeg');
 
 /**
  * The edit goes through repairStep, so other values may move to fit it (a spacing raised for a larger
  * radius) and a value outside its own bounds is stored repaired. A value inside its own bounds that the
  * simulation would not keep beside the step's other values (a maximum below its minimum) is refused:
  * the repair would reset both, and a half-typed number must not undo the field next to it. A clusters
- * spread past what its waves can use is kept at that, and the field shows it.
+ * spread past what its waves can use, or a switching range past the view, is kept at that, and the
+ * field shows it. A switching count the line cannot hold beside the radius and range is refused.
  */
 export function setStepParam(p: Preset, index: number, key: string, value: number, now: string): Preset {
   if (!has(p, index) || !isParamKey(p.steps[index], key)) return p;
@@ -170,8 +206,14 @@ export function resetStepParam(p: Preset, index: number, key: string, now: strin
   return replaceStep(p, index, repairStep({ ...s, params }), now);
 }
 
+/** Whether a drill's step takes modifiers (lifetime, shrink, moving, sudden death): not tracking, clusters or the switching drills. */
+export function takesModifiers(drill: DrillId): boolean {
+  return drill !== 'tracking' && drill !== 'clusters' && drill !== 'switchtrack' && drill !== 'switchflick';
+}
+
+/** Refused for a drill that takes none (takesModifiers). */
 export function setStepModifier(p: Preset, index: number, patch: Partial<Modifiers>, now: string): Preset {
-  if (!has(p, index) || p.steps[index].drill === 'tracking' || p.steps[index].drill === 'clusters') return p;
+  if (!has(p, index) || !takesModifiers(p.steps[index].drill)) return p;
   const s = p.steps[index];
   return replaceStep(p, index, repairStep({ ...s, modifiers: { ...s.modifiers, ...patch } }), now);
 }

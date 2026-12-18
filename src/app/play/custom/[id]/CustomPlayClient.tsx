@@ -51,7 +51,7 @@ function analysisOf(log: RunLog): RunAnalysis | null {
   }
 }
 
-/** Score with its unit: points, bits/s or percent. */
+/** Score with its unit: points, bits/s, percent or kills. */
 function scoreWithUnit(drill: DrillId, score: number): string {
   const s = formatScore(drill, score);
   return scoresPoints(drill) ? `${s} points` : s;

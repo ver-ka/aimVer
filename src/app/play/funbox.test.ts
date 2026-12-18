@@ -144,6 +144,30 @@ describe('the picker copy', () => {
   });
 });
 
+describe('the switching drills in the funbox', () => {
+  it("take tracking's twists: tiny, mirrored and the flashlight, never a modifier", () => {
+    for (const d of ['switchtrack', 'switchflick'] as const) {
+      expect(twistsFor(d)).toEqual(twistsFor('tracking'));
+      expect(twistsFor(d)).toEqual(['tiny', 'mirrored', 'flashlight']);
+      for (const t of ['shrinking', 'moving', 'short', 'sudden'] as const) expect(funboxOf(`?twist=${t}&len=30`, d, 30000)).toBeNull();
+      expect(funboxOf('?twist=tiny&len=15', d, 30000)).toEqual({ twist: 'tiny', durationMs: 15000 });
+      expect(funboxOf('?twist=mirrored', d, 60000)).toEqual({ twist: 'mirrored', durationMs: 60000 });
+    }
+  });
+
+  it('a length like the timed drills, and named in words', () => {
+    expect(funboxHref('switchtrack', 'tiny', 15000)).toBe('/play/switchtrack?twist=tiny&len=15');
+    expect(funboxHref('switchflick', 'flashlight', 60000)).toBe('/play/switchflick?twist=flashlight&len=60');
+    expect(pickLabel({ drill: 'switchtrack', durationMs: 30000, twist: 'mirrored' })).toBe('mirrored aim · switch tracking 30 s');
+    expect(pickLabel({ drill: 'switchflick', durationMs: 15000, twist: 'tiny' })).toBe('tiny targets · switch flicking 15 s');
+  });
+
+  it("the flashlight closes in on switch tracking's kills (they never miss), so its note says so", () => {
+    expect(twistNote('flashlight', 'switchtrack')).toBe(TWIST_NOTE.flashlight);
+    expect(twistNote('flashlight', 'switchflick')).toBe(TWIST_NOTE.flashlight);
+  });
+});
+
 describe('the last pick', () => {
   const store = new Map<string, string>();
   const ls = {

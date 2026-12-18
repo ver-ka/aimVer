@@ -7,33 +7,7 @@ import { DeleteIcon } from '../../components/icons';
 import { drillName } from '../../copy';
 import { NumberField } from '../../settings/NumberField';
 import { parseBounded } from '../../settings/logic';
-import { clustersFieldMax, modifierOnValue } from '../logic';
-
-/** Plain lowercase labels, one per parameter key. */
-const LABELS: Record<string, string> = {
-  cols: 'columns',
-  rows: 'rows',
-  spacingX: 'spacing x',
-  spacingY: 'spacing y',
-  radius: 'radius',
-  distance: 'distance',
-  live: 'live targets',
-  minDeg: 'min angle',
-  maxDeg: 'max angle',
-  maxPitchDeg: 'max pitch',
-  spreadYawDeg: 'spread x',
-  spreadPitchDeg: 'spread y',
-  minSepDeg: 'min gap',
-  speedDegPerSec: 'speed',
-  rangeYawDeg: 'range x',
-  rangePitchDeg: 'range y',
-  minHoldMs: 'min hold',
-  maxHoldMs: 'max hold',
-  total: 'kills',
-  radius1: 'wave 1 radius',
-  radius2: 'wave 2 radius',
-  radius3: 'wave 3 radius',
-};
+import { PARAM_LABEL as LABELS, clustersFieldMax, modifierOnValue, takesModifiers } from '../logic';
 
 const fmt = (n: number): string => String(Number(n.toFixed(3)));
 const pct = (v: number): number => Number((v * 100).toFixed(6));
@@ -115,7 +89,7 @@ export function StepCard({ step, index, last, actions }: { step: Step; index: nu
           </div>
         ))}
       </div>
-      {step.drill !== 'tracking' && step.drill !== 'clusters' && (
+      {takesModifiers(step.drill) && (
         <div className="mods">
           <div className="mod">
             {/* Shrinking needs a lifetime: while shrink is on, lifetime stays on (the simulation would switch it back on at its default). */}

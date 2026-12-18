@@ -9,7 +9,8 @@ import {
   presetHash,
   type Preset,
 } from '../../preset';
-import { DEFAULT_PARAMS, MODIFIER_BOUNDS, clustersFit, resolveParams, type ClustersParams } from '../../sim';
+import { DEFAULT_PARAMS, DRILL_IDS, MODIFIER_BOUNDS, NO_MODIFIERS, PARAM_BOUNDS, VIEW_YAW_DEG, angularRadiusDeg, clustersFit, resolveParams, strafeFits, type ClustersParams } from '../../sim';
+import { labelCaseOk } from '../copy';
 import {
   addStep,
   canAdd,
@@ -20,6 +21,8 @@ import {
   listedPresets,
   modifierOnValue,
   moveStep,
+  PARAM_LABEL,
+  takesModifiers,
   newPreset,
   removeStep,
   renamePreset,
@@ -467,5 +470,78 @@ describe('immutability', () => {
       deletePreset(list, 'zz');
     }).not.toThrow();
     expect(snapshot(list)).toBe(before);
+  });
+});
+
+describe('the switching drills in the editor', () => {
+  const STRAFE = {
+    count: { min: 1, max: 6, integer: true },
+    radius: { min: 0.2, max: 0.8 },
+    distance: { min: 8, max: 16 },
+    minSpeedDegPerSec: { min: 0, max: 40 },
+    maxSpeedDegPerSec: { min: 0, max: 40 },
+    rangeYawDeg: { min: 8, max: VIEW_YAW_DEG },
+    minSpawnDeg: { min: 0, max: 20 },
+  };
+
+  it('every field of every drill has a lowercase label', () => {
+    for (const d of DRILL_IDS) {
+      for (const key of Object.keys(PARAM_BOUNDS[d])) {
+        expect(PARAM_LABEL[key], `${d} ${key}`).toBeDefined();
+        expect(labelCaseOk(PARAM_LABEL[key])).toBe(true);
+      }
+    }
+  });
+
+  it("offers the line's fields and bounds, and switch tracking's kill time; the distance stops at 16", () => {
+    expect(PARAM_BOUNDS.switchflick).toEqual(STRAFE);
+    expect(PARAM_BOUNDS.switchtrack).toEqual({ ...STRAFE, killMs: { min: 100, max: 2000, integer: true, multipleOf: 2 } });
+    for (const d of ['switchtrack', 'switchflick'] as const) {
+      expect(Object.keys(PARAM_BOUNDS[d]).sort()).toEqual(Object.keys(DEFAULT_PARAMS[d]).sort());
+      const p = setStepDrill(fresh(), 0, d, T0);
+      expect(p.steps[0]).toEqual(defaultStep(d));
+      expect(p.steps[0].durationMs).toBe(30000);
+      // at the bounds: kept
+      expect(setStepParam(p, 0, 'distance', 16, T1).steps[0].params).toMatchObject({ distance: 16 });
+      expect(setStepParam(p, 0, 'distance', 8, T1).steps[0].params).toMatchObject({ distance: 8 });
+      expect(setStepParam(p, 0, 'minSpawnDeg', 20, T1).steps[0].params).toMatchObject({ minSpawnDeg: 20 });
+      expect(setStepParam(p, 0, 'count', 1, T1).steps[0].params).toMatchObject({ count: 1 });
+      // past them: stored repaired (the default)
+      expect(setStepParam(p, 0, 'distance', 20, T1).steps[0].params).toMatchObject({ distance: DEFAULT_PARAMS[d].distance });
+      expect(setStepParam(p, 0, 'count', 7, T1).steps[0].params).toMatchObject({ count: DEFAULT_PARAMS[d].count });
+    }
+    const t = setStepDrill(fresh(), 0, 'switchtrack', T0);
+    expect(setStepParam(t, 0, 'killMs', 2000, T1).steps[0].params).toMatchObject({ killMs: 2000 });
+    expect(setStepParam(t, 0, 'killMs', 100, T1).steps[0].params).toMatchObject({ killMs: 100 });
+    expect(setStepParam(t, 0, 'killMs', 501, T1).steps[0].params).toMatchObject({ killMs: 500 });
+  });
+
+  it('a count the line cannot hold beside the radius is refused; a range past the view is kept, reduced', () => {
+    let p = setStepDrill(fresh(), 0, 'switchflick', T0);
+    p = setStepParam(p, 0, 'distance', 8, T0);
+    p = setStepParam(p, 0, 'radius', 0.8, T0);
+    expect(p.steps[0].params).toMatchObject({ distance: 8, radius: 0.8 });
+    const six = { ...(p.steps[0].params as typeof DEFAULT_PARAMS.switchflick), count: 6 };
+    expect(strafeFits(six)).toBe(false);
+    expect(setStepParam(p, 0, 'count', 6, T1)).toBe(p);
+    const wide = setStepParam(p, 0, 'rangeYawDeg', VIEW_YAW_DEG, T1);
+    expect(wide).not.toBe(p);
+    expect((wide.steps[0].params as typeof DEFAULT_PARAMS.switchflick).rangeYawDeg).toBe(VIEW_YAW_DEG - angularRadiusDeg(0.8, 8));
+    // a min speed over the max is refused until the max is raised
+    const q = setStepDrill(fresh(), 0, 'switchtrack', T0);
+    expect(setStepParam(q, 0, 'minSpeedDegPerSec', 30, T1)).toBe(q);
+    expect(setStepParam(setStepParam(q, 0, 'maxSpeedDegPerSec', 35, T1), 0, 'minSpeedDegPerSec', 30, T1).steps[0].params).toMatchObject({ minSpeedDegPerSec: 30, maxSpeedDegPerSec: 35 });
+  });
+
+  it('no modifiers for either drill: none offered, none set, none kept from the drill before', () => {
+    expect(DRILL_IDS.filter((d) => !takesModifiers(d))).toEqual(['tracking', 'clusters', 'switchtrack', 'switchflick']);
+    const before = setStepModifier(fresh(), 0, { suddenDeath: true, lifetimeMs: 900 }, T0);
+    for (const d of ['switchtrack', 'switchflick'] as const) {
+      const p = setStepDrill(before, 0, d, T0);
+      expect(p.steps[0].modifiers).toEqual(NO_MODIFIERS);
+      expect(setStepModifier(p, 0, { suddenDeath: true }, T1)).toBe(p);
+    }
+    // the params are ones the simulation keeps as they are
+    for (const d of ['switchtrack', 'switchflick'] as const) expect(resolveParams(d, DEFAULT_PARAMS[d])).toEqual(DEFAULT_PARAMS[d]);
   });
 });

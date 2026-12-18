@@ -331,6 +331,40 @@ describe('formatting', () => {
   });
 });
 
+describe('the switching drills', () => {
+  const now = new Date(2026, 11, 3, 18, 0);
+  const played = new Map<string, { previous: number | null; pb: boolean }>();
+
+  it('row text: switch tracking with its kills and its held accuracy; switch flicking as gridshot', () => {
+    const t = rowText({ kind: 'run', run: run({ at: at(1), drill: 'switchtrack', score: 41, hits: 41, shots: 41, accuracy: 0.734 }) }, played, now);
+    expect([t.name, t.length, t.figure, t.unit, t.acc]).toEqual(['switch tracking', '30 s', '41', ' kills', '73.4%']);
+    expect(labelCaseOk(t.name)).toBe(true);
+    const f = rowText({ kind: 'run', run: run({ at: at(2), drill: 'switchflick', durationMs: 15000, score: 3650, accuracy: 0.91 }) }, played, now);
+    expect([f.name, f.length, f.figure, f.unit, f.acc]).toEqual(['switch flicking', '15 s', '3650', '', '91.0%']);
+  });
+
+  it('a playlist\'s accuracy leaves out switch tracking (its hits are its kills) as it does tracking', () => {
+    const p = playlist({ id: 'p7', at: at(3) });
+    p.steps = [...p.steps, { runId: 'p7-c', drill: 'switchtrack', plannedMs: 30000, endedAtMs: 30000, score: 40, hits: 40, shots: 40, accuracy: 0.6 }];
+    expect(rowText({ kind: 'playlist', result: p, total: 50 }, played, now).acc).toBe('90.0%');
+  });
+
+  it('compact bests: figures, the unit is the table\'s', () => {
+    expect(compactScore('switchtrack', 41)).toBe('41');
+    expect(compactScore('switchflick', 3650.4)).toBe('3650');
+  });
+
+  it('their own series and lengths, as the timed drills', () => {
+    const m = buildModel(newest([run({ at: at(1), drill: 'switchtrack', score: 30 }), run({ at: at(2), drill: 'switchtrack', score: 35 }), run({ at: at(3), drill: 'switchflick', durationMs: 60000, score: 9000 })]), []);
+    expect(m.byKey.get(keyOf('switchtrack', 30000))?.values).toEqual([30, 35]);
+    expect(m.byKey.get(keyOf('switchflick', 60000))?.values).toEqual([9000]);
+    expect(lengthOptions(m, 'switchtrack')).toEqual([15000, 30000, 60000]);
+    const t = bestsTable(m);
+    expect(t.rows.find((r) => r.drill === 'switchtrack')?.cells).toEqual([null, 35, null]);
+    expect(t.rows.find((r) => r.drill === 'switchflick')?.cells).toEqual([null, null, 9000]);
+  });
+});
+
 describe('funbox and daily runs', () => {
   const runs = [
     run({ at: at(1), score: 100 }),
