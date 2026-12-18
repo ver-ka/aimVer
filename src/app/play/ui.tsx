@@ -163,10 +163,14 @@ export function StartOverlay(props: {
   onSettings?: () => void;
   /** The settings card shows at the right: the prompt centres in the space left of it. */
   besideSettings?: boolean;
+  /** In place of the start mode's prompt (a paused playlist's `click to resume`). */
+  prompt?: string;
+  /** A `quit` action beside home (a paused playlist); none without it. */
+  onQuit?: () => void;
 }) {
   const { status } = props;
   const ready = props.ready && status === undefined;
-  const prompt = props.start === undefined ? 'click to start' : START_PROMPT[props.start];
+  const prompt = props.prompt ?? (props.start === undefined ? 'click to start' : START_PROMPT[props.start]);
   const [first, ...rest] = prompt.split(' ');
   return (
     <div
@@ -222,6 +226,19 @@ export function StartOverlay(props: {
               style={{ ...homeLink, marginTop: 0, background: 'none', border: 0, padding: 0, fontFamily: 'inherit', lineHeight: 'inherit', cursor: 'pointer' }}
             >
               settings
+            </button>
+          )}
+          {props.onQuit && (
+            <button
+              type="button"
+              data-testid="overlay-quit"
+              onClick={(ev) => {
+                ev.stopPropagation();
+                props.onQuit?.();
+              }}
+              style={{ ...homeLink, marginTop: 0, background: 'none', border: 0, padding: 0, fontFamily: 'inherit', lineHeight: 'inherit', cursor: 'pointer' }}
+            >
+              quit
             </button>
           )}
           <Link href="/" onClick={(ev) => ev.stopPropagation()} style={{ ...homeLink, marginTop: 0 }}>

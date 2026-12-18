@@ -1,6 +1,6 @@
 'use client';
 
-import { useEffect, useRef, useState } from 'react';
+import { useEffect, useRef, useState, type ReactNode } from 'react';
 import { drillName } from '../../copy';
 import { formatRating } from '../../../game/setup';
 import type { DrillId } from '../../../sim';
@@ -9,6 +9,7 @@ import { sparkPath } from './geometry';
 import { BestLine, CountUp, RunDetail } from './RunDetail';
 import { bestDiff, formatSignedDiff, scoreParts } from './stats';
 import { DASH } from '../../components/dash';
+import { lastCellText } from '../custom/[id]/paused';
 
 // The playlist result: the total and best, a row per step (with a sparkline of its graph), and the
 // selected step's detail below. Styles: `.pr-*` and `.rv-*` in ui.css.
@@ -22,6 +23,10 @@ export interface StepRow {
   rating: number;
   /** Null if the step's analysis failed: its detail then shows the numbers alone. */
   analysis: RunAnalysis | null;
+  /** A warm-up step: dimmed, labelled `warm-up`, with no rating, no last and no change. */
+  warmup: boolean;
+  /** The same step of the preset's previous result (score figure as shown); null with none, or for a warm-up. */
+  last: { score: number; scoreText: string; accuracy: number } | null;
 }
 
 const SPARK_W = 80;
@@ -32,6 +37,18 @@ function Sparkline({ analysis }: { analysis: RunAnalysis | null }) {
     <svg width={SPARK_W} height={SPARK_H} viewBox={`0 0 ${SPARK_W} ${SPARK_H}`} className="pr-spark" preserveAspectRatio="none" aria-hidden="true" data-testid="result-spark">
       {analysis && <path d={sparkPath(analysis, SPARK_W, SPARK_H)} vectorEffect="non-scaling-stroke" />}
     </svg>
+  );
+}
+
+/** The `last` cell: last time's score and accuracy, coloured by the change (up when this run scored more); `warm-up` on a warm-up row. */
+function LastCell({ row }: { row: StepRow }) {
+  if (row.warmup) return <span className="pr-last">warm-up</span>;
+  if (row.last === null) return <span className="pr-last">{DASH}</span>;
+  const change = row.score > row.last.score ? ' rv-up' : row.score < row.last.score ? ' rv-down' : '';
+  return (
+    <span className={`pr-last${change}`} data-testid="result-last">
+      {lastCellText(row.drill, row.last)}
+    </span>
   );
 }
 
@@ -53,10 +70,12 @@ function StepNumbers({ row }: { row: StepRow }) {
           <b data-testid="step-accuracy">{`${(row.accuracy * 100).toFixed(1)}%`}</b>
         </div>
       )}
-      <div className="rv-big rv-acc">
-        <span className="rv-label">rating</span>
-        <b data-testid="step-rating">{formatRating(row.rating)}</b>
-      </div>
+      {!row.warmup && (
+        <div className="rv-big rv-acc">
+          <span className="rv-label">rating</span>
+          <b data-testid="step-rating">{formatRating(row.rating)}</b>
+        </div>
+      )}
     </div>
   );
 }
@@ -69,12 +88,16 @@ export function PlaylistResult(props: {
   newBest: boolean;
   /** Up and down select steps from anywhere on the page (default). Off where the page must scroll with them. */
   arrowKeys?: boolean;
+  /** Below the steps (a routine's level line and copy); none by default. */
+  footer?: ReactNode;
 }) {
   const { rows } = props;
   const [selected, setSelected] = useState(0);
   const buttons = useRef<(HTMLButtonElement | null)[]>([]);
   const diff = bestDiff(props.previous, props.total);
   const row = rows[Math.min(selected, rows.length - 1)];
+  // The `last` column shows once any row has a last time or is a warm-up (which it labels).
+  const lastColumn = rows.some((r) => r.last !== null || r.warmup);
 
   // Up and down select the previous or next step from anywhere on the page (Tab restarts, so the
   // rows cannot be tabbed to). Focus follows only if it was on a row.
@@ -112,7 +135,17 @@ export function PlaylistResult(props: {
             diff={diff === null ? null : formatSignedDiff(diff, formatRating)}
           />
         </div>
-        <div className="pr-table" data-testid="result-steps">
+        <div className={lastColumn ? 'pr-table pr-haslast' : 'pr-table'} data-testid="result-steps">
+          {lastColumn && (
+            <div className="pr-row pr-head" aria-hidden="true">
+              <span />
+              <span />
+              <span className="pr-spark" />
+              <span />
+              <span className="pr-last">last</span>
+              <span />
+            </div>
+          )}
           {rows.map((r, i) => (
             <button
               key={i}
@@ -120,8 +153,9 @@ export function PlaylistResult(props: {
                 buttons.current[i] = el;
               }}
               type="button"
-              className="pr-row"
+              className={r.warmup ? 'pr-row pr-warm' : 'pr-row'}
               data-testid="result-row"
+              data-warmup={r.warmup ? '' : undefined}
               aria-pressed={i === selected}
               onClick={() => setSelected(i)}
             >
@@ -129,8 +163,9 @@ export function PlaylistResult(props: {
               <span className="pr-drill">{drillName(r.drill)}</span>
               <Sparkline analysis={r.analysis} />
               <span className="pr-score">{r.scoreText}</span>
+              {lastColumn && <LastCell row={r} />}
               <span className="pr-rating" data-testid="result-rating">
-                {formatRating(r.rating)}
+                {r.warmup ? '' : formatRating(r.rating)}
               </span>
             </button>
           ))}
@@ -139,6 +174,11 @@ export function PlaylistResult(props: {
       {row && (
         <div className="pr-detail" data-testid="result-step">
           <RunDetail key={selected} analysis={row.analysis} numbers={<StepNumbers row={row} />} compact />
+        </div>
+      )}
+      {props.footer !== undefined && (
+        <div className="pr-foot" data-testid="result-foot">
+          {props.footer}
         </div>
       )}
     </>

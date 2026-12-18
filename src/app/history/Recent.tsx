@@ -144,7 +144,8 @@ function PlaylistOpen({ result, total, model, cache }: { result: PlaylistRecord;
     };
   }, [cache, result.steps, replayable]);
   if (replayable && loaded === null) return null;
-  const { ratings } = ratePlaylist(ratedSteps(result));
+  const rated = ratedSteps(result);
+  const { ratings } = ratePlaylist(rated);
   const rows: StepRow[] = steps.map((s, i) => ({
     drill: s.drill,
     score: s.score,
@@ -152,6 +153,8 @@ function PlaylistOpen({ result, total, model, cache }: { result: PlaylistRecord;
     accuracy: s.accuracy,
     rating: ratings[i],
     analysis: loaded?.[i] ?? null,
+    warmup: rated[i]?.warmup === true,
+    last: null,
   }));
   const best = bestOf(model.groups.find((g) => g.hash === result.presetHash)?.series.values);
   const played = model.played.get(result.id);

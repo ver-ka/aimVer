@@ -8,5 +8,6 @@ const CustomPlayClient = dynamic(() => import('./CustomPlayClient'), { ssr: fals
 
 export default function CustomPlayPage({ params }: { params: Promise<{ id: string }> }) {
   const { id } = use(params);
-  return <CustomPlayClient id={id} />;
+  // Keyed by id: another level of a routine (its suggestion button) is a fresh page.
+  return <CustomPlayClient key={id} id={id} />;
 }

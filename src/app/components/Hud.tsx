@@ -117,10 +117,13 @@ export function HudExtra({ name, num, tag, hidden = false, testId }: { name: str
 export function CountdownHud({
   drill,
   seconds,
+  line,
   visible,
 }: {
   drill: RefObject<HTMLElement | null>;
   seconds: RefObject<HTMLElement | null>;
+  /** A line above `next`, written by the page (the finished step against last time); none without it. */
+  line?: RefObject<HTMLElement | null>;
   visible: boolean;
 }) {
   return (
@@ -129,6 +132,7 @@ export function CountdownHud({
       style={{ position: 'fixed', inset: 0, display: visible ? 'grid' : 'none', placeItems: 'center', pointerEvents: 'none' }}
     >
       <div style={{ ...label, textAlign: 'center', marginTop: -160 }}>
+        {line && <span ref={line} style={{ ...value, fontSize: 15, letterSpacing: 1, marginBottom: 14 }} data-testid="countdown-line" />}
         next
         <b ref={drill} style={{ ...value, fontSize: 30 }} data-testid="countdown-drill" />
         <b ref={seconds} style={{ ...value, fontSize: 64, marginTop: 6 }} data-testid="countdown-seconds" />
