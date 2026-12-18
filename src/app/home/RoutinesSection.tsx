@@ -1,7 +1,7 @@
 'use client';
 
 import { useRouter } from 'next/navigation';
-import { useState, type ReactElement } from 'react';
+import { useMemo, useState, type ReactElement } from 'react';
 import { ROUTINES, type RoutineId } from '../../preset';
 import { loadRoutineLevels, saveRoutineLevel, type PlaylistResult, type RunSummary } from '../../store';
 import { Button, ButtonLink } from '../components/Button';
@@ -13,6 +13,7 @@ import { routineCopy } from '../routines/copy';
 import { pickAt, routineResults } from '../routines/logic';
 import { routinesView, type RoutineCardView } from './routinesView';
 import { STILLS } from './stills';
+import { useDayClock } from './useDayClock';
 
 // Home's routines: a card per routine at its level. The level switch and the hint only change the shown level (remembered
 // as the player's pick); the play link starts the routine at it, and `copy to custom` copies it to the player's presets.
@@ -69,7 +70,9 @@ function RoutineCard({ view, onLevel, onCopy, canCopy }: { view: RoutineCardView
 
 export function RoutinesSection({ playlists, runs, now }: { playlists: readonly PlaylistResult[]; runs: readonly RunSummary[]; now: number }): ReactElement {
   const [picks, setPicks] = useState(() => loadRoutineLevels());
-  const views = routinesView(playlists, runs, picks, now);
+  // left open past midnight, done today, the suggestion and the last time are read for the new day
+  const clock = useDayClock(now);
+  const views = useMemo(() => routinesView(playlists, runs, picks, clock), [playlists, runs, picks, clock]);
   const router = useRouter();
   const presets = usePresets();
   const canCopy = presets !== null && canAdd(presets);
