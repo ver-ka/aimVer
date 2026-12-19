@@ -1,11 +1,12 @@
 export interface NavLink {
-  href: '/history' | '/leaderboards' | '/settings';
-  label: 'history' | 'leaderboard' | 'settings';
+  href: '/history' | '/routines' | '/leaderboards' | '/settings';
+  label: 'history' | 'routines' | 'leaderboard' | 'settings';
 }
 
 /** The navbar's links after the mark, in order. */
 export const NAV_LINKS: readonly NavLink[] = [
   { href: '/history', label: 'history' },
+  { href: '/routines', label: 'routines' },
   { href: '/leaderboards', label: 'leaderboard' },
   { href: '/settings', label: 'settings' },
 ];

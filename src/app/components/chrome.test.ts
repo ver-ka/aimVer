@@ -2,8 +2,10 @@ import { describe, expect, it } from 'vitest';
 import { FOOTER_LINKS, footerShown, NAV_LINKS, navActive, navShown } from './chrome';
 
 describe('chrome', () => {
-  it('lists history, leaderboard and settings', () => {
-    expect(NAV_LINKS.map((l) => l.label)).toEqual(['history', 'leaderboard', 'settings']);
+  it('lists history, routines, leaderboard and settings', () => {
+    expect(NAV_LINKS.map((l) => l.label)).toEqual(['history', 'routines', 'leaderboard', 'settings']);
+    expect(NAV_LINKS.find((l) => l.label === 'routines')?.href).toBe('/routines');
+    expect(navActive('/routines', '/routines')).toBe(true);
   });
 
   it('lists convert, privacy, then supporter in the footer', () => {
