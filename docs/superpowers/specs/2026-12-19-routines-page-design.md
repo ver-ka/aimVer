@@ -17,9 +17,9 @@ The owner finds routines "too long" in two ways. First, the five tall routine ca
 2. **Top menu.** Add `routines` between `history` and `leaderboard` (chrome.ts nav). It is highlighted on `/routines`.
 3. **Home.**
    - The routines section is removed.
-   - In its place, under the daily, is one line: `suggested · core · level 2` with a `▷ play` link to that level.
-   - When nothing is suggested (core and the focus routine are both done today), the line reads `routines · done today` and links to `/routines`.
-   - The line always links its first word to `/routines`. It appears only once runs and playlists have loaded, as the section does now.
+   - In its place, under the daily, is one line: `routines · suggested · core · level 2` with a `▷ play` link to that level.
+   - When nothing is suggested (core and the focus routine are both done today), the line reads `routines · done today`.
+   - The leading `routines` always links to `/routines`. It appears only once runs and playlists have loaded, as the section does now.
 4. **Shorter routines.**
    - Every scored step in core, tracking, clicking and switching goes from 45 s to 30 s.
    - Every warm-up becomes 30 s, including core's gridshot warm-up, which is 60 s now.
