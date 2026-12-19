@@ -10,6 +10,7 @@ import { drillName } from '../copy';
 import { BUILTIN_PRESETS } from '../../preset/builtin';
 import { presetLabel } from '../custom/logic';
 import { routineOf } from '../../preset/routines';
+import { presetHash } from '../../preset/hash';
 
 // The history page's numbers, from the stored summaries alone: series for the progress graph, bests,
 // totals and the recent rows. Pure; no DOM, no store access.
@@ -113,6 +114,27 @@ export function presetNameOf(p: PlaylistResult): { name: string; player: boolean
   return { name: typeof p.presetName === 'string' ? presetLabel(p.presetName) : '', player: true };
 }
 
+/**
+ * A routine group's name: the plain level name at the routine's current hash; a group at an older
+ * hash gets its step length (the most common non-warm-up step, ties to the larger), `core · level 1 · 45 s`.
+ */
+function routineGroupName(name: string, hash: string, newest: PlaylistResult): string {
+  const found = routineOf(newest.presetId);
+  if (!found || hash === presetHash(found.routine.levels[found.level - 1])) return name;
+  const steps = newest.preset?.steps;
+  if (!Array.isArray(steps)) return name;
+  const counts = new Map<number, number>();
+  for (const st of steps) {
+    if (st?.warmup || typeof st?.durationMs !== 'number' || !(st.durationMs > 0)) continue;
+    const sec = st.durationMs / 1000;
+    counts.set(sec, (counts.get(sec) ?? 0) + 1);
+  }
+  let best = 0;
+  let bestCount = 0;
+  for (const [sec, c] of counts) if (c > bestCount || (c === bestCount && sec > best)) [best, bestCount] = [sec, c];
+  return bestCount === 0 ? name : `${name} \u00b7 ${Number(best.toFixed(1))} s`;
+}
+
 export interface PlaylistGroup {
   hash: string;
   /** The newest result's preset name, numbered when another group has the same name. */
@@ -183,24 +205,25 @@ export function buildModel(runs: readonly RunSummary[], playlists: readonly Play
 
   const totals = new Map<string, number | null>();
   for (const p of playlists) totals.set(p.id, totalOf(p));
-  const byHash = new Map<string, { series: Series; name: string; player: boolean; at: string; routine: boolean; hash: string }>();
+  const byHash = new Map<string, { series: Series; name: string; player: boolean; at: string; routine: boolean; hash: string; newest: PlaylistResult }>();
   for (const p of [...playlists].sort(oldestFirst)) {
     const total = totals.get(p.id);
     if (!isCurrentPlaylist(p) || typeof p.presetHash !== 'string' || total === null || total === undefined) continue;
     const routine = routineOf(p.presetId) !== null;
     const key = `${routine ? 'r' : 'c'}:${p.presetHash}`;
     let g = byHash.get(key);
-    if (!g) byHash.set(key, (g = { series: { ids: [], values: [] }, name: '', player: true, at: '', routine, hash: p.presetHash }));
+    if (!g) byHash.set(key, (g = { series: { ids: [], values: [] }, name: '', player: true, at: '', routine, hash: p.presetHash, newest: p }));
     g.series.ids.push(p.id);
     g.series.values.push(total);
     ({ name: g.name, player: g.player } = presetNameOf(p));
     g.at = p.at;
+    g.newest = p;
   }
   const sorted = [...byHash.entries()].sort((a, b) => (a[1].at < b[1].at ? 1 : a[1].at > b[1].at ? -1 : 0));
   const seen = new Map<string, number>();
   const routineGroups: PlaylistGroup[] = sorted
     .filter(([, g]) => g.routine)
-    .map(([, g]) => ({ hash: g.hash, name: g.name, player: false, series: g.series }));
+    .map(([, g]) => ({ hash: g.hash, name: routineGroupName(g.name, g.hash, g.newest), player: false, series: g.series }));
   const groups: PlaylistGroup[] = sorted.filter(([, g]) => !g.routine).map(([, g]) => {
     const k = (seen.get(g.name) ?? 0) + 1;
     seen.set(g.name, k);

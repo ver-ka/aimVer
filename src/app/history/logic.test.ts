@@ -1,7 +1,7 @@
 import { describe, expect, it } from 'vitest';
 import { DEFAULT_PARAMS, NO_MODIFIERS, RULES_VERSION, type DrillId } from '../../sim';
 import type { PlaylistResult, RunSummary } from '../../store';
-import type { Step } from '../../preset';
+import { ROUTINES, presetHash, type Step } from '../../preset';
 import { TWIST_IDS, type TwistId } from '../../daily/twists';
 import { labelCaseOk } from '../copy';
 import {
@@ -488,6 +488,29 @@ describe('routine results', () => {
     const m = buildModel([], newest([rt('r1', 'routine-core-2', 'hc2', 1), playlist({ id: 'c1', at: at(2), presetHash: 'hx' })]));
     expect(m.routineGroups.map((g) => [g.hash, g.name, g.player])).toEqual([['hc2', 'core \u00b7 level 2', false]]);
     expect(m.groups.map((g) => g.hash)).toEqual(['hx']);
+  });
+
+  it('routine results at an older length get their own group named with the step length', () => {
+    const level = ROUTINES.find((r) => r.id === 'core')!.levels[0];
+    const at45: Step[] = [
+      { ...level.steps[0], durationMs: 45000, warmup: true },
+      ...level.steps.slice(1).map((s) => ({ ...s, durationMs: 45000 })),
+    ];
+    const old = rt('old', 'routine-core-1', 'old-hash', 1);
+    old.preset = { ...level, steps: at45 };
+    const cur = rt('cur', 'routine-core-1', presetHash(level), 2);
+    cur.preset = level;
+    const m = buildModel([], newest([old, cur]));
+    expect(m.routineGroups.map((g) => [g.name, g.series.ids])).toEqual([
+      ['core \u00b7 level 1', ['cur']],
+      ['core \u00b7 level 1 \u00b7 45 s', ['old']],
+    ]);
+  });
+
+  it('an old-hash routine result with unreadable steps keeps the plain name', () => {
+    const old = rt('old', 'routine-core-1', 'old-hash', 1);
+    (old.preset as { steps: unknown }).steps = undefined;
+    expect(buildModel([], [old]).routineGroups.map((g) => g.name)).toEqual(['core \u00b7 level 1']);
   });
 
   it('a retired built-in stays in groups under its name', () => {
