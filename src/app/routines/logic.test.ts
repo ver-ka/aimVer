@@ -148,6 +148,17 @@ describe('routineResults and levelOf', () => {
   });
 });
 
+describe('results of the old 45 s steps', () => {
+  it('a 45 s result still sets the level and done today', () => {
+    const old = result(core(2), '2026-12-18T15:00:00.000Z', [{ warmup: true }, {}, {}]);
+    (old.preset as { steps: { durationMs?: number }[] }).steps.forEach((s) => (s.durationMs = 45000));
+    old.presetHash = 'hash-of-the-45s-level';
+    const results = routineResults([old], 'core');
+    expect(currentLevel(results, null)).toBe(2);
+    expect(doneToday(results, Date.parse('2026-12-18T17:00:00.000Z'))).toBe(true);
+  });
+});
+
 describe('currentLevel', () => {
   const r2 = result(core(2), '2026-12-10T10:00:00.000Z', [{}]);
   it('no results: pick level, else 1', () => {

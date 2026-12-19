@@ -48,6 +48,7 @@ describe('routinesView', () => {
     expect(v.map((c) => c.name)).toEqual(['core', 'tracking', 'clicking', 'switching', 'pre-game']);
     expect(v.map((c) => c.levels)).toEqual(ROUTINES.map((r) => r.levels.length));
     expect(v.find((c) => c.id === 'pre-game')!.levels).toBe(1);
+    expect(v.map((c) => c.minutes)).toEqual([3.5, 3, 3, 2.5, 2]);
     for (const c of v) {
       const ms = ROUTINES.find((r) => r.id === c.id)!.levels[0].steps.reduce((s, x) => s + x.durationMs, 0);
       expect(c.minutes).toBe(Math.round((ms / 60000) * 2) / 2);

@@ -1,5 +1,5 @@
 import { describe, expect, it } from 'vitest';
-import { ROUTINES } from '../../preset';
+import { ROUTINES, repairPreset, type Preset } from '../../preset';
 import { copyName, routineCopy } from './copy';
 
 const core = ROUTINES.find((r) => r.id === 'core')!;
@@ -43,5 +43,13 @@ describe('routineCopy', () => {
 
   it('names pre-game pre-game', () => {
     expect(routineCopy(preGame.levels[0], 'x', '2026-12-18T10:00:00.000Z').name).toBe('pre-game');
+  });
+
+  it('a custom copy of an old 45 s level keeps its lengths', () => {
+    const old: Preset = { ...core.levels[1], steps: core.levels[1].steps.map((s, i) => ({ ...s, durationMs: i === 0 ? 60000 : 45000 })) };
+    const copy = routineCopy(old, 'mine', '2026-12-18T10:00:00.000Z');
+    expect(copy.steps.map((s) => s.durationMs)).toEqual([60000, 45000, 45000, 45000, 45000, 45000, 45000]);
+    const repaired = repairPreset(copy, 'mine', '2026-12-18T10:00:00.000Z');
+    expect(repaired).toEqual(copy);
   });
 });

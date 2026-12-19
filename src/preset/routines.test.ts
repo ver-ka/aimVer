@@ -25,8 +25,10 @@ describe('routines', () => {
     expect(seq('clicking')).toEqual(['gridshot', 'gridshot', 'flicks', 'precision', 'flicks', 'precision']);
     expect(seq('switching')).toEqual(['switchflick', 'switchflick', 'switchtrack', 'switchflick', 'switchtrack']);
     expect(seq('pre-game')).toEqual(['gridshot', 'tracking', 'flicks', 'switchflick']);
-    expect(L2('core').map((s) => s.durationMs)).toEqual([60000, 45000, 45000, 45000, 45000, 45000, 45000]);
-    expect(L2('tracking').map((s) => s.durationMs)).toEqual(Array(6).fill(45000));
+    expect(L2('core').map((s) => s.durationMs)).toEqual(Array(7).fill(30000));
+    expect(L2('tracking').map((s) => s.durationMs)).toEqual(Array(6).fill(30000));
+    expect(L2('clicking').map((s) => s.durationMs)).toEqual(Array(6).fill(30000));
+    expect(L2('switching').map((s) => s.durationMs)).toEqual(Array(5).fill(30000));
     expect(L2('pre-game').map((s) => s.durationMs)).toEqual(Array(4).fill(30000));
   });
 
