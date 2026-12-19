@@ -2,7 +2,7 @@ import { describe, expect, it } from 'vitest';
 import { ROUTINES } from '../../preset';
 import { RULES_VERSION } from '../../sim';
 import type { PlaylistResult } from '../../store';
-import { routinesView } from './routinesView';
+import { routinesLineView, routinesView } from './routinesView';
 
 const NOW = Date.parse('2026-12-18T17:00:00.000Z');
 let seq = 0;
@@ -120,5 +120,21 @@ describe('routinesView', () => {
     const pre = v.find((c) => c.id === 'pre-game')!;
     expect(pre.level).toBe(1);
     expect(pre.href).toBe(`/play/custom/${ROUTINES[4].levels[0].id}`);
+  });
+});
+
+describe('routinesLineView', () => {
+  it('the line names the suggested routine and its level', () => {
+    expect(routinesLineView([], [], {}, NOW)).toMatchObject({ kind: 'suggested', name: 'core', level: 1, href: '/play/custom/routine-core-1' });
+  });
+
+  it('the line says done today when nothing is suggested', () => {
+    const played = [result('core', 1, '2026-12-18T15:00:00.000Z'), result('tracking', 1, '2026-12-18T15:30:00.000Z')];
+    expect(routinesLineView(played, [], {}, NOW)).toEqual({ kind: 'done' });
+  });
+
+  it('the line follows the level pick', () => {
+    const picks = { core: { level: 2, at: '2026-12-17T10:00:00.000Z' } };
+    expect(routinesLineView([], [], picks, NOW)).toMatchObject({ kind: 'suggested', name: 'core', level: 2 });
   });
 });

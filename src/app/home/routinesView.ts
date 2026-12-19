@@ -62,3 +62,16 @@ export function routinesView(
     };
   });
 }
+
+export type RoutinesLineView = { kind: 'suggested'; name: string; level: number; levels: number; href: string } | { kind: 'done' };
+
+/** Home's one routines line: the suggested routine at its level, or done today when nothing is suggested. */
+export function routinesLineView(
+  playlists: readonly PlaylistResult[],
+  runs: readonly RunSummary[],
+  picks: Partial<Record<RoutineId, { level: number; at: string }>>,
+  now: number,
+): RoutinesLineView {
+  const card = routinesView(playlists, runs, picks, now).find((c) => c.mark === 'suggested');
+  return card ? { kind: 'suggested', name: card.name, level: card.level, levels: card.levels, href: card.href } : { kind: 'done' };
+}

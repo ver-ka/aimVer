@@ -19,7 +19,7 @@ import { finderCardView } from './home/finder';
 import { FunboxCard } from './home/FunboxCard';
 import { FinderCard } from './home/FinderCard';
 import { RoomsCard } from './home/RoomsCard';
-import { RoutinesSection } from './home/RoutinesSection';
+import { RoutinesLine } from './home/RoutinesLine';
 import { SKILLS } from './home/skills';
 import { STILLS } from './home/stills';
 import { useShowDelay } from './home/useShowDelay';
@@ -136,7 +136,7 @@ export default function Home() {
           <DailyCard view={dailyView} previewing={preview.shown === 'daily'} onPreview={(on) => preview.show(on ? 'daily' : null)} />
         </section>
       )}
-      {history !== null && playlistList !== null && <RoutinesSection playlists={playlistList.list} runs={history.runs} now={playlistList.at} />}
+      {history !== null && playlistList !== null && <RoutinesLine playlists={playlistList.list} runs={history.runs} now={playlistList.at} />}
       {SKILLS.map((skill, i) => (
         <section key={skill.label} className="home-sec">
           <div className="home-line">
