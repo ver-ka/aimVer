@@ -7,7 +7,7 @@ import { OPEN_ATTEMPTS } from './db';
 import { setStatus } from '../sync/db';
 import { runsToSend } from '../sync/merge';
 import { FINDER_DB, deleteFinderSessions, listFinderSessions, putFinderSessions, saveBlockLog, type FinderSession } from './finder';
-import { MAX_LOGS, OPEN_TIMEOUT_MS, VERIFIED_WAIT_MS, bestKey, bestOf, bestScore, bestsOf, dailyBestOf, isFunboxRun, isPlainRun, getLog, getRun, isCurrentRun, listRuns, putSummaries, saveRun, scoredAsClusters, type RunSummary } from './history';
+import { MAX_LOGS, OPEN_TIMEOUT_MS, VERIFIED_WAIT_MS, bestKey, bestOf, bestScore, bestsOf, recentScores, dailyBestOf, isFunboxRun, isPlainRun, getLog, getRun, isCurrentRun, listRuns, putSummaries, saveRun, scoredAsClusters, type RunSummary } from './history';
 import { putPlaylists, type PlaylistResult } from './playlists';
 
 function summary(i: number, over: Partial<RunSummary> = {}): RunSummary {
@@ -522,6 +522,21 @@ describe('funbox and daily runs', () => {
     const runs = [daily, tiny, dailyPlain, plain];
     expect(bestOf(runs, 'gridshot', 30000)).toBe(100);
     expect(bestsOf(runs).get(bestKey('gridshot', 30000))).toBe(100);
+  });
+
+  it('recentScores: bestOf runs only, oldest first, last n', () => {
+    const day = (d: number) => `2026-12-${String(d).padStart(2, '0')}T12:00:00.000Z`;
+    const order = [4, 9, 1, 7, 10, 2, 8, 5, 3, 6];
+    const runs = order.map((d) => summary(d, { id: `r${d}`, at: day(d), score: d }));
+    runs.push(
+      summary(20, { at: day(20), score: 99, durationMs: 15000 }),
+      summary(21, { at: day(21), score: 98, drill: 'flicks' }),
+      summary(22, { at: day(22), score: 97, twist: 'tiny' }),
+      summary(23, { at: day(23), score: 96, rules: RULES_VERSION - 1 }),
+    );
+    expect(recentScores(runs, 'gridshot', 30000)).toEqual([3, 4, 5, 6, 7, 8, 9, 10]);
+    expect(recentScores(runs, 'gridshot', 30000, 3)).toEqual([8, 9, 10]);
+    expect(recentScores(runs, 'tracking', 30000)).toEqual([]);
   });
 
   it('bestsOf keys funbox runs under their twisted key; daily runs under none', () => {

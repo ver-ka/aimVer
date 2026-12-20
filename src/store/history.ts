@@ -282,6 +282,13 @@ export function bestOf(runs: readonly RunSummary[], drill: DrillId, durationMs: 
   return best;
 }
 
+/** Scores of the last n bestOf-eligible runs of this drill and duration, oldest first (by `at`). */
+export function recentScores(runs: readonly RunSummary[], drill: DrillId, durationMs: number, n = 8): number[] {
+  const kept = runs.filter((r) => isPlainRun(r) && isCurrentRun(r) && r.drill === drill && r.durationMs === durationMs);
+  kept.sort((a, b) => (a.at < b.at ? -1 : a.at > b.at ? 1 : 0));
+  return kept.slice(-n).map((r) => r.score);
+}
+
 /** A drill and length as one key of bestsOf; with a twist, its funbox best's key. */
 export const bestKey = (drill: DrillId, durationMs: number, twist?: TwistId): string =>
   twist === undefined ? `${drill}:${durationMs}` : `${drill}:${durationMs}:${twist}`;
