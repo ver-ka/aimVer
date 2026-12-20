@@ -95,6 +95,11 @@ body > main.page { flex: 1 0 auto; width: 100%; }
 .home-sec + .home-sec { margin-top: 28px; }
 .home-line { display: flex; flex-wrap: wrap; align-items: center; justify-content: space-between; gap: 8px 16px; min-height: 36px; margin: 0 0 12px; }
 .home-h { margin: 0; font-size: 14px; font-weight: 400; color: var(--dim); }
+.home-line a:not(.btn) { color: var(--fg); text-decoration: none; }
+.home-line a:not(.btn):hover, .home-line a:not(.btn):focus-visible { color: var(--hi); }
+.home-line .go { display: inline-flex; align-items: center; gap: 8px; padding: 8px 16px; background: var(--bg); color: var(--hi); border-color: var(--edge); border-radius: 8px; }
+.home-line .go > svg { margin: 0; }
+.home-line .go:hover { border-color: var(--fg); }
 .modes { display: grid; grid-template-columns: repeat(5, minmax(0, 1fr)); gap: 14px; }
 /*
  * A home card. Its figures (--card-n) and labels (--card-dim) sit over its still, so ice lifts the labels
@@ -353,9 +358,10 @@ html[data-session] .wk-slot:empty { height: 85px; margin: 0 0 16px; background: 
   .wk-places .wk-label { white-space: normal; }
   .tabs { width: 100%; justify-content: space-between; }
   .tabs button { padding: 5px 8px; }
-  /* the phone's navbar: the mark, the three links and the account end wrap to two rows at most */
+  /* the phone's navbar: the mark, the four links and the account end wrap to two rows at most */
   .nav { flex-wrap: wrap; gap: 8px 14px; padding: 10px 16px; min-height: 0; }
   .nav .logo-word { position: absolute; width: 1px; height: 1px; overflow: hidden; clip-path: inset(50%); white-space: nowrap; }
+  .nav .sp { display: none; }
   .nav-links { gap: 14px; font-size: 13px; }
   /* the chip keeps its cm/360 alone */
   .nav .chip { padding: 2px 8px; font-size: 13px; }
@@ -1810,7 +1816,7 @@ td.lb-date { color: var(--fg); }
 .pause-head h2 { margin: 0; font-size: 15px; font-weight: 600; color: var(--hi); }
 .pause-note { flex: 1; color: var(--dim); font-size: 12px; }
 .pause > .st-embedded { flex: 1 1 auto; min-height: 0; overflow-y: auto; padding: 16px 20px 24px; max-width: none; }
-/* Home's routines: the tools' cards (a row of five, one per row on a phone), each with its level switch and hint under the figures */
+/* The routines page: the tools' cards (a row of five, one per row on a phone), each with its level switch and hint under the figures */
 .routine .seg { background: var(--bg); }
 .routine .routine-hint { align-self: flex-start; padding: 5px 12px; color: var(--hi); }
 /* play and copy to custom side by side at the card's foot, the copy under play when the card is too narrow */

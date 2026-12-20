@@ -15,7 +15,7 @@ import { routinesView, type RoutineCardView } from './routinesView';
 import { STILLS } from './stills';
 import { useDayClock } from './useDayClock';
 
-// Home's routines: a card per routine at its level. The level switch and the hint only change the shown level (remembered
+// The routines page's cards: a card per routine at its level. The level switch and the hint only change the shown level (remembered
 // as the player's pick); the play link starts the routine at it, and `copy to custom` copies it to the player's presets.
 
 function RoutineCard({ view, onLevel, onCopy, canCopy }: { view: RoutineCardView; onLevel: (level: number) => void; onCopy: () => void; canCopy: boolean }): ReactElement {

@@ -4,7 +4,7 @@ import { isCurrentPlaylist, type PlaylistResult, type RunSummary } from '../../s
 import { totalOf } from '../history/logic';
 import { currentLevel, doneToday, levelOf, levelSuggestion, routineResults, suggestedRoutine, type LevelHint } from '../routines/logic';
 
-// Home's routines section: one card per routine, at its current level. Pure; no DOM.
+// The routines page's cards (and home's one line): one card per routine, at its current level. Pure; no DOM.
 
 export interface RoutineCardView {
   id: RoutineId;

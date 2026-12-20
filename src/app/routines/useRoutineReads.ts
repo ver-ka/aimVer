@@ -19,7 +19,7 @@ export function useRoutineReads(): RoutineReads | null {
     let alive = true;
     Promise.all([listPlaylists(), listRuns()])
       .then(([playlists, runs]) => alive && setValue({ playlists, runs, at: Date.now() }))
-      .catch(() => undefined); // the page stays empty
+      .catch(() => alive && setValue({ playlists: [], runs: [], at: Date.now() })); // a failed read shows the cards with nothing played
     return () => {
       alive = false;
     };

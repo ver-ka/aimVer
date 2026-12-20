@@ -649,6 +649,13 @@ test('home: no routine cards, one line suggesting core at level 1 with a play li
   const play = routinesLine(page).getByRole('link', { name: 'play' });
   await expect(play).toHaveAttribute('href', '/play/custom/routine-core-1');
   await expect(play).toHaveClass(/\bgo\b/);
+  // the word is styled as the other links, not the browser's default blue, purple or underline
+  const word = routinesLine(page).getByRole('link', { name: 'routines', exact: true });
+  const look = await word.evaluate((e) => ({ colour: getComputedStyle(e).color, line: getComputedStyle(e).textDecorationLine }));
+  expect(['rgb(0, 0, 238)', 'rgb(85, 26, 139)', 'rgb(158, 158, 255)']).not.toContain(look.colour);
+  expect(look.line).toBe('none');
+  // and the play link looks as a drill card's: a bordered button, not bare text
+  expect(await play.evaluate((e) => getComputedStyle(e).borderTopWidth)).not.toBe('0px');
   // under the daily, over the first skill
   const order = await page.locator('[data-testid="daily-card"], [data-testid="routines-line"], .home-sec:has([data-testid="drill-card"])').evaluateAll((els) => els.map((e) => e.getAttribute('data-testid') ?? 'skill'));
   expect(order.slice(0, 2)).toEqual(['daily-card', 'routines-line']);

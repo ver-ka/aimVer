@@ -17,7 +17,7 @@ export function RoutinesLine({ playlists, runs, now }: { playlists: readonly Pla
   return (
     <section className="home-sec" data-testid="routines-line">
       <div className="home-line">
-        <span>
+        <span className="home-h">
           <Link href="/routines">routines</Link>
           {view.kind === 'done' ? ' · done today' : ` · suggested · ${view.name}${view.levels > 1 ? ` · level ${view.level}` : ''}`}
         </span>

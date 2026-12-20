@@ -3,7 +3,7 @@ import { FIXTURE_NOW, fixtureState } from '../src/account/fake/fixtures';
 import { seasonStandings } from '../src/account/fake/state';
 import { DARK_THEME_KEY, LIGHT_THEME_KEY, MODE_KEY, themeAttr, type Theme } from '../src/app/mode';
 import { profileSeasons } from '../src/app/u/logic';
-import { SEASONS_NOW, asPlayer, fixture, useFake, withJanuaryRuns } from './account';
+import { SEASONS_NOW, asPlayer, fixture, signedIn, useFake, withJanuaryRuns } from './account';
 import { THEMES, contrast, declaredToken, noSentences, paletteColour, textContrasts, withTheme, withoutDevIndicator } from './helpers';
 
 /** <html> marked for a theme: data-mode on the light side, data-theme for any but the defaults. */
@@ -129,8 +129,22 @@ test('at 390 the navbar takes at most two rows', async ({ page }) => {
   await page.setViewportSize({ width: 390, height: 844 });
   await page.goto('/');
   // a row is its items' vertical centre (the row centres its items, so their tops differ within it)
-  const rows = await page.locator('nav.nav > *').evaluateAll((els) => [...new Set(els.map((e) => Math.round((e.getBoundingClientRect().top + e.getBoundingClientRect().bottom) / 2 / 10)))]);
+  const rows = await page.locator('nav.nav > *').evaluateAll((els) => [...new Set(els.filter((e) => e.getBoundingClientRect().width > 0).map((e) => Math.round((e.getBoundingClientRect().top + e.getBoundingClientRect().bottom) / 2 / 10)))]);
   expect(rows.length).toBeLessThanOrEqual(2);
+});
+
+test('at 390 a signed-in player with a 16-character handle takes at most two rows', async ({ page }) => {
+  await useFake(page, signedIn('abcdefghijklmnop'));
+  await page.setViewportSize({ width: 390, height: 844 });
+  await page.goto('/');
+  await expect(page.locator('nav.nav')).toContainText('abcdefghijklmnop');
+  const items = await page.locator('nav.nav > *').evaluateAll((els) => els.map((e) => ({ cls: e.className, top: e.getBoundingClientRect().top, bottom: e.getBoundingClientRect().bottom, left: e.getBoundingClientRect().left, w: e.getBoundingClientRect().width })));
+  const rows = [...new Set(items.filter((i) => i.w > 0).map((i) => Math.round((i.top + i.bottom) / 2 / 10)))];
+  expect(rows.length).toBeLessThanOrEqual(2);
+  // the second row starts at the left edge, as the spacer does not wrap onto it
+  const last = Math.max(...rows);
+  const second = items.filter((i) => i.w > 0 && Math.round((i.top + i.bottom) / 2 / 10) === last);
+  if (rows.length === 2) expect(Math.min(...second.map((i) => i.left))).toBeLessThanOrEqual(20);
 });
 
 test('the footer is labels only', async ({ page }) => {
