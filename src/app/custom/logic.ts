@@ -54,6 +54,7 @@ export const PARAM_LABEL: Readonly<Record<string, string>> = {
   killMs: 'kill time',
   lanes: 'lanes',
   laneGapDeg: 'lane gap',
+  holdMs: 'hold time',
 };
 
 /** Every function here returns a new preset or list and never mutates its argument; a refusal returns the argument itself. */

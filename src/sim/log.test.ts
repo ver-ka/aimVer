@@ -236,7 +236,7 @@ const NON_DEFAULT: { [D in DrillId]: Partial<DrillParamsOf[D]> } = {
   tracking: { radius: 0.4, distance: 15, speedDegPerSec: 45, rangeYawDeg: 15, rangePitchDeg: 6, minHoldMs: 200, maxHoldMs: 900 },
   clusters: { total: 240, radius1: 0.2, radius2: 0.3, radius3: 0.08, distance: 12, spreadYawDeg: 20, spreadPitchDeg: 9 },
   switchtrack: { count: 4, radius: 0.6, distance: 12, minSpeedDegPerSec: 6, maxSpeedDegPerSec: 18, rangeYawDeg: 26, minSpawnDeg: 8, killMs: 300, lanes: 2, laneGapDeg: 9 },
-  switchflick: { count: 5, radius: 0.5, distance: 13, minSpeedDegPerSec: 12, maxSpeedDegPerSec: 30, rangeYawDeg: 28, minSpawnDeg: 12 },
+  switchflick: { count: 5, radius: 0.5, distance: 13, spreadYawDeg: 28, spreadPitchDeg: 9, minSpawnDeg: 12, holdMs: 300 },
 };
 
 describe('LogWriter copies the arcade config', () => {
@@ -268,10 +268,11 @@ describe('replay for every drill', () => {
         if (i % 7 === 0) yaw += 3;
       } else {
         const ts = run.targets();
-        // Switchtrack holds on one target until it dies, so it kills; the others switch every step.
-        const tg = ts[drill === 'switchtrack' ? 0 : i % ts.length];
+        // The switching drills hold on one target until it dies, so they kill; the others switch every step.
+        const tg = ts[drill === 'switchtrack' || drill === 'switchflick' ? 0 : i % ts.length];
         ({ yaw, pitch } = anglesTo(tg.x, tg.y, tg.z));
-        if (i % 5 === 4) pitch += 20;
+        // Switch flicking needs a whole hold on one target, so it looks away less often.
+        if (drill === 'switchflick' ? i % 50 === 49 : i % 5 === 4) pitch += 20;
       }
       const dx = Math.round(-(yaw - run.aim.yaw) / c.degPerCount);
       const dy = Math.round(-(pitch - run.aim.pitch) / c.degPerCount);
@@ -281,7 +282,7 @@ describe('replay for every drill', () => {
         run.down(t + 1);
         w.down(t + 1);
       }
-      if (drill === 'switchtrack' && i % 40 === 39) {
+      if ((drill === 'switchtrack' || drill === 'switchflick') && i % 40 === 39) {
         run.up(t + 2);
         w.up(t + 2);
       }
@@ -289,7 +290,7 @@ describe('replay for every drill', () => {
     run.advance(c.durationMs);
     const live = run.result();
     if (drill === 'tracking') expect(live.onTargetPct).toBeGreaterThan(0);
-    else if (drill === 'switchtrack') {
+    else if (drill === 'switchtrack' || drill === 'switchflick') {
       expect(live.hits).toBeGreaterThan(2);
       expect(live.shots).toBe(live.hits);
       // Every fifth step looks 20 deg above the line.
@@ -365,7 +366,7 @@ describe('replay with modifiers', () => {
     if (drill === 'tracking' || drill === 'switchtrack' || drill === 'switchflick') {
       // Modifiers do not apply to tracking or the switch drills.
       expect(live).toEqual(replay({ ...w.finish(), cfg: { ...c, modifiers: undefined } }));
-      if (drill === 'switchflick') expect(live.shots).toBe(clicks);
+      if (drill === 'switchflick') expect(live.shots).toBe(live.hits);
     } else {
       expect(live.shots).toBeGreaterThan(0);
       if (mods.suddenDeath) {

@@ -28,8 +28,12 @@ export interface ClustersParams {
   spreadPitchDeg: number;
 }
 
-/** Switch flicking: a StrafeLine of `count` targets, one click kills each. */
-export type SwitchFlickParams = StrafeParams;
+/**
+ * Switch flicking: `count` still targets spread over yaw within +-spreadYawDeg and pitch within
+ * +-spreadPitchDeg (half-extents, as precision's); the button is held and a target dies after the aim
+ * rests on it for `holdMs`. minSpawnDeg is the 2D angle a respawn keeps from the aim.
+ */
+export interface SwitchFlickParams { count: number; radius: number; distance: number; spreadYawDeg: number; spreadPitchDeg: number; minSpawnDeg: number; holdMs: number }
 /** Switch tracking: the same line in `lanes` height lanes; a target dies after `killMs` of damage (TICK_MS a tick, held and on it). */
 export interface SwitchTrackParams extends LanedStrafeParams { killMs: number }
 
@@ -53,7 +57,7 @@ export const DEFAULT_PARAMS: DrillParamsOf = {
   tracking: { radius: 0.5, distance: 14, speedDegPerSec: 22, rangeYawDeg: 24, rangePitchDeg: 9, minHoldMs: 350, maxHoldMs: 1400 },
   clusters: { total: 150, radius1: 0.3, radius2: 0.45, radius3: 0.09, distance: 14, spreadYawDeg: 22, spreadPitchDeg: 13 },
   switchtrack: { count: 3, radius: 0.45, distance: 14, minSpeedDegPerSec: 10, maxSpeedDegPerSec: 26, rangeYawDeg: 22, minSpawnDeg: 10, killMs: 500, lanes: 3, laneGapDeg: 6 },
-  switchflick: { count: 3, radius: 0.45, distance: 14, minSpeedDegPerSec: 10, maxSpeedDegPerSec: 26, rangeYawDeg: 22, minSpawnDeg: 10 },
+  switchflick: { count: 3, radius: 0.45, distance: 14, spreadYawDeg: 20, spreadPitchDeg: 7.5, minSpawnDeg: 10, holdMs: 200 },
 };
 
 /** Clusters is a race to its kill count: a run ends at this time cap if the count is not reached first. */
@@ -106,7 +110,7 @@ export function viewPitchLimitDeg(r: number, distance: number): number {
 }
 
 /**
- * The strafe line's bounds, both switch drills. Distance stops at 16 (not 20) so that distance +
+ * The strafe line's bounds, switch tracking. Distance stops at 16 (not 20) so that distance +
  * radius stays within 17.5, in front of the back wall, as every other drill's does. Whether `count`
  * targets fit the line is a cross-field rule (strafeFits); rangeYawDeg is cut to the view.
  */
@@ -170,7 +174,15 @@ export const PARAM_BOUNDS: { [D in DrillId]: { [K in keyof DrillParamsOf[D]]: Pa
     lanes: { min: 1, max: 4, integer: true },
     laneGapDeg: { min: 0, max: 15 },
   },
-  switchflick: STRAFE_BOUNDS,
+  switchflick: {
+    count: { min: 1, max: 6, integer: true },
+    radius: { min: 0.2, max: 0.8 },
+    distance: { min: 8, max: 16 },
+    spreadYawDeg: { min: 4, max: 35 },
+    spreadPitchDeg: { min: 2, max: 25 },
+    minSpawnDeg: { min: 0, max: 20 },
+    holdMs: { min: 100, max: 1000, integer: true, multipleOf: 2 },
+  },
 };
 
 /**
@@ -197,7 +209,10 @@ export const PARAM_BOUNDS: { [D in DrillId]: { [K in keyof DrillParamsOf[D]]: Pa
  *   fall back to the defaults together (total kept), and if a wave still does not fit (too many
  *   targets for the default sizes), total too. Then spreadYawDeg and spreadPitchDeg are reduced to
  *   the most any wave can use (see waveRoom), which moves no target.
- * - switchtrack, switchflick: minSpeedDegPerSec <= maxSpeedDegPerSec, else both defaults.
+ * - switchflick: spreadYawDeg and spreadPitchDeg are reduced to the view's limits (the spread's
+ *   lower pitch is also held to the floor limit, see flickRoom). Then count is lowered (not below 1,
+ *   which always fits) until the spread holds count + 1 spaced cells (flickFits).
+ * - switchtrack: minSpeedDegPerSec <= maxSpeedDegPerSec, else both defaults.
  *   rangeYawDeg is reduced to the view's yaw limit. Then count is lowered (not below 1, which
  *   always fits) until the line holds count targets with a spawn gap each (strafeFits).
  * - switchtrack lanes: the lanes sit at +-(lanes - 1) / 2 * laneGapDeg, so the outer ones must stay
@@ -277,7 +292,12 @@ export function resolveParams<D extends DrillId>(drill: D, partial?: Partial<Dri
     }
     capClusterSpreads(c, bounds);
   }
-  if (drill === 'switchtrack' || drill === 'switchflick') {
+  if (drill === 'switchflick') {
+    out.spreadYawDeg = Math.min(out.spreadYawDeg, viewYawLimitDeg(out.radius, out.distance));
+    out.spreadPitchDeg = Math.min(out.spreadPitchDeg, viewPitchLimitDeg(out.radius, out.distance));
+    while (out.count > 1 && !flickFits(out as unknown as SwitchFlickParams)) out.count--;
+  }
+  if (drill === 'switchtrack') {
     if (!(out.minSpeedDegPerSec <= out.maxSpeedDegPerSec)) {
       out.minSpeedDegPerSec = def.minSpeedDegPerSec;
       out.maxSpeedDegPerSec = def.maxSpeedDegPerSec;
@@ -293,6 +313,52 @@ export function resolveParams<D extends DrillId>(drill: D, partial?: Partial<Dri
     if (out.lanes > 1) out.laneGapDeg = Math.min(Math.max(out.laneGapDeg, least), (reach * 2) / (out.lanes - 1));
   }
   return out as unknown as DrillParamsOf[D];
+}
+
+/** Where switch flicking's still targets may be (degrees): centres' yaw within +-yaw, pitch from low to high. */
+export interface FlickRoom { yaw: number; low: number; high: number }
+
+/**
+ * The spread's room for `p`'s targets (written to `out`): yaw within min(spreadYawDeg, view limit),
+ * pitch from max(-spreadPitchDeg, floor limit) to min(spreadPitchDeg, view limit); high never below low.
+ * Allocation-free.
+ */
+export function flickRoom(p: SwitchFlickParams, out: FlickRoom): FlickRoom {
+  out.yaw = Math.max(0, Math.min(p.spreadYawDeg, viewYawLimitDeg(p.radius, p.distance)));
+  out.low = Math.max(-p.spreadPitchDeg, minPitchDeg(p.radius, p.distance));
+  out.high = Math.max(out.low, Math.min(p.spreadPitchDeg, viewPitchLimitDeg(p.radius, p.distance)));
+  return out;
+}
+
+/** On the sphere a yaw step shrinks towards the poles (stretched by 1 / cos(pitch)); 1% covers the rest, as roomGrid's. */
+const FLICK_GRID_MARGIN = 1.01;
+
+/** The lattice flickFits counts: `cols` x `rows` cells, spaced `yawStep` x `pitchStep`, centred in the room. */
+export interface FlickGrid { cols: number; rows: number; yawStep: number; pitchStep: number }
+
+/**
+ * Spacing 2a + SPAWN_GAP_DEG (the yaw step stretched for the highest pitch in the room) and how many
+ * cells of it the room holds (written to `out`). Allocation-free.
+ */
+export function flickGrid(p: SwitchFlickParams, room: FlickRoom, out: FlickGrid): FlickGrid {
+  const step = 2 * angularRadiusDeg(p.radius, p.distance) + SPAWN_GAP_DEG;
+  const top = Math.max(Math.abs(room.low), Math.abs(room.high));
+  out.pitchStep = step;
+  out.yawStep = (step / Math.cos(top * DEG_RAD)) * FLICK_GRID_MARGIN;
+  out.cols = Math.floor((2 * room.yaw) / out.yawStep + 1e-9) + 1;
+  out.rows = Math.floor((room.high - room.low) / out.pitchStep + 1e-9) + 1;
+  return out;
+}
+
+/**
+ * `count` still targets fit the spread: a grid of spacing 2a + SPAWN_GAP_DEG over it (flickGrid) holds
+ * at least count + 1 cells, so a respawn has room to go to (the fallback scan takes any spot that clears the
+ * others, which the seeded fuzz in field.test.ts finds at every edge). One target always fits.
+ */
+export function flickFits(p: SwitchFlickParams): boolean {
+  if (p.count <= 1) return true;
+  const g = flickGrid(p, flickRoom(p, { yaw: 0, low: 0, high: 0 }), { cols: 0, rows: 0, yawStep: 0, pitchStep: 0 });
+  return g.cols * g.rows >= p.count + 1;
 }
 
 /** Targets in each wave of a clusters run. */
