@@ -450,3 +450,42 @@ test('the ui font is JetBrains Mono', async ({ page }) => {
   await page.goto('/');
   expect(await page.evaluate(() => getComputedStyle(document.body).fontFamily)).toMatch(/JetBrains Mono/);
 });
+
+test('tools menu: opens, lists the five tools, follows a link', async ({ page }) => {
+  await page.goto('/');
+  const button = page.getByTestId('tools-menu-button');
+  await expect(button).toHaveAttribute('aria-expanded', 'false');
+  await button.click();
+  await expect(button).toHaveAttribute('aria-expanded', 'true');
+  const menu = page.getByTestId('tools-menu');
+  await expect(menu.getByRole('link')).toHaveText(['finder', 'custom', 'funbox', 'rooms', 'convert']);
+  await menu.getByRole('link', { name: 'rooms', exact: true }).click();
+  await expect(page).toHaveURL(/\/rooms$/);
+  await expect(page.getByTestId('tools-menu')).toHaveCount(0);
+});
+
+test('tools menu: escape closes and returns focus', async ({ page }) => {
+  await page.goto('/');
+  const button = page.getByTestId('tools-menu-button');
+  await button.click();
+  await expect(page.getByTestId('tools-menu')).toBeVisible();
+  await page.keyboard.press('Escape');
+  await expect(page.getByTestId('tools-menu')).toHaveCount(0);
+  await expect(button).toBeFocused();
+  await expect(button).toHaveAttribute('aria-expanded', 'false');
+});
+
+test('tools menu: outside click closes', async ({ page }) => {
+  await page.goto('/');
+  await page.getByTestId('tools-menu-button').click();
+  await expect(page.getByTestId('tools-menu')).toBeVisible();
+  await page.mouse.click(5, 400);
+  await expect(page.getByTestId('tools-menu')).toHaveCount(0);
+});
+
+test('tools menu: on a tool page the button is on', async ({ page }) => {
+  await page.goto('/finder');
+  await expect(page.getByTestId('tools-menu-button')).toHaveClass(/\bon\b/);
+  await page.goto('/history');
+  await expect(page.getByTestId('tools-menu-button')).not.toHaveClass(/\bon\b/);
+});

@@ -1,5 +1,5 @@
 import { describe, expect, it } from 'vitest';
-import { FOOTER_LINKS, footerShown, NAV_LINKS, navActive, navShown } from './chrome';
+import { FOOTER_LINKS, footerShown, NAV_LINKS, navActive, navShown, TOOL_LINKS, toolsActive } from './chrome';
 
 describe('chrome', () => {
   it('lists history, routines, leaderboard and settings', () => {
@@ -28,5 +28,17 @@ describe('chrome', () => {
   it('hides the footer on the play, check and dev pages', () => {
     for (const p of ['/play/flicks', '/play/custom/x', '/check', '/dev/still/gridshot']) expect(footerShown(p), p).toBe(false);
     for (const p of ['/', '/finder', '/privacy', '/account', '/u/demo', '/leaderboards']) expect(footerShown(p), p).toBe(true);
+  });
+
+  it('lists the five tools in order', () => {
+    expect(TOOL_LINKS.map((l) => l.label)).toEqual(['finder', 'custom', 'funbox', 'rooms', 'convert']);
+    expect(TOOL_LINKS.map((l) => l.href)).toEqual(['/finder', '/custom', '/funbox', '/rooms', '/convert']);
+  });
+
+  it('marks the tools menu active on a tool page and the pages under it', () => {
+    expect(toolsActive('/finder')).toBe(true);
+    expect(toolsActive('/custom/abc')).toBe(true);
+    expect(toolsActive('/')).toBe(false);
+    expect(toolsActive('/history')).toBe(false);
   });
 });

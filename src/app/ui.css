@@ -362,7 +362,7 @@ html[data-session] .wk-slot:empty { height: 85px; margin: 0 0 16px; background: 
   .nav { flex-wrap: wrap; gap: 8px 14px; padding: 10px 16px; min-height: 0; }
   .nav .logo-word { position: absolute; width: 1px; height: 1px; overflow: hidden; clip-path: inset(50%); white-space: nowrap; }
   .nav .sp { display: none; }
-  .nav-links { gap: 14px; font-size: 13px; }
+  .nav-links { gap: 8px; font-size: 12px; }
   /* the chip keeps its cm/360 alone */
   .nav .chip { padding: 2px 8px; font-size: 13px; }
   .chip-more { display: none; }
@@ -891,6 +891,13 @@ input[aria-invalid='true']:focus, input[aria-invalid='true']:focus-visible { out
 .ac-menu { position: absolute; top: calc(100% + 10px); right: 0; z-index: 10; display: grid; min-width: 140px; padding: 6px; background: var(--bg2); border: 1px solid var(--line); border-radius: 8px; }
 .ac-menu a, .ac-menu .btn { font: inherit; text-align: left; color: var(--fg); background: transparent; border: 0; border-radius: 5px; padding: 6px 10px; cursor: pointer; text-decoration: none; }
 .ac-menu a:hover, .ac-menu .btn:hover { color: var(--hi); background: var(--bg3); }
+/* the tools menu: the account menu's look, under its own button, left edges together */
+.tools-nav { position: relative; display: inline-flex; align-items: center; }
+.nav .tools-btn { font: inherit; padding: 0; color: var(--dim); background: transparent; border: 0; cursor: pointer; }
+.nav .tools-btn:hover, .nav .tools-btn.on, .nav .tools-btn[aria-expanded='true'] { color: var(--hi); }
+.tools-menu { right: auto; left: 0; }
+.nav .tools-menu a { color: var(--fg); }
+.nav .tools-menu a:hover, .nav .tools-menu a.on { color: var(--hi); }
 .ac { max-width: 764px; display: grid; justify-items: start; align-content: start; gap: 24px; padding-top: 28px; padding-bottom: 64px; }
 /* signed out, claiming or offline: one card in the middle of the viewport */
 .ac.ac-entry { max-width: none; align-content: center; justify-items: center; padding-top: 0; }

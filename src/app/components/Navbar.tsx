@@ -2,7 +2,7 @@
 
 import Link from 'next/link';
 import { usePathname } from 'next/navigation';
-import { useEffect, useId, useRef, useState, type ReactNode } from 'react';
+import { Fragment, useEffect, useId, useRef, useState, type ReactNode } from 'react';
 import { activeMouse } from '../../store';
 import { formatCm360 } from '../settings/logic';
 import { Avatar } from './Avatar';
@@ -10,6 +10,7 @@ import { signOut, useAccount } from './useAccount';
 import { useSettings } from './useSettings';
 import { DASH } from './dash';
 import { NAV_LINKS, navActive, navShown } from './chrome';
+import { ToolsMenu } from './ToolsMenu';
 import { Button, IconButton } from './Button';
 import { ChevronIcon, MarkIcon, SignOutIcon } from './icons';
 import { ModeToggle } from './ModeToggle';
@@ -30,9 +31,12 @@ export function Navbar() {
       {/* On a phone the links share the first row's space and the navbar wraps to two rows at most. */}
       <span className="nav-links">
         {NAV_LINKS.map((l) => (
-          <Link key={l.href} href={l.href} className={navActive(path, l.href) ? 'on' : undefined} aria-current={navActive(path, l.href) ? 'page' : undefined}>
-            {l.label}
-          </Link>
+          <Fragment key={l.href}>
+            <Link href={l.href} className={navActive(path, l.href) ? 'on' : undefined} aria-current={navActive(path, l.href) ? 'page' : undefined}>
+              {l.label}
+            </Link>
+            {l.href === '/leaderboards' && <ToolsMenu path={path} />}
+          </Fragment>
         ))}
       </span>
       <span className="sp" />
