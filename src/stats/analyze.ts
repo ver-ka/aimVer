@@ -287,7 +287,7 @@ function observe(
         spawnT = t;
         expired = true;
       }
-      // Switchtrack kills on ticks (its hold), not on clicks: each is a kill at this tick.
+      // The switching drills kill on ticks (their hold), not on clicks: each is a kill at this tick.
       for (let k = 0; k < dh; k++) {
         kills.push({ t, spawnT, afterExpiry: expired });
         spawnT = t;

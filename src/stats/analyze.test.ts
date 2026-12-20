@@ -11,6 +11,7 @@ import {
   anglesTo,
   angularRadiusDeg,
   clustersScore,
+  isSwitchDrill,
   mulberry32,
   replay,
   trackingAim,
@@ -76,8 +77,8 @@ function fuzzLog(cfg: RunConfig, seed: number, weird = false): RunLog {
       run.down(td);
       w.down(td);
     }
-    // Switchtrack's hold ends now and then (no other drill draws here, so their logs are as before).
-    if (cfg.drill === 'switchtrack' && rand() < 0.2) {
+    // A switching drill's hold ends now and then (no other drill draws here, so their logs are as before).
+    if (isSwitchDrill(cfg.drill) && rand() < 0.2) {
       run.up(te + 2);
       w.up(te + 2);
     }
@@ -113,7 +114,7 @@ function checkInvariants(log: RunLog, a: RunAnalysis): void {
       expect(k.flickMs!).toBeLessThanOrEqual(k.gapMs);
     }
   });
-  if (log.cfg.drill === 'switchtrack') {
+  if (isSwitchDrill(log.cfg.drill)) {
     // Kills come from the hold, on ticks: no click is a shot.
     expect(a.clicks).toEqual([]);
     expect(r.shots).toBe(r.hits);
@@ -161,7 +162,7 @@ describe('analyzeRun result equals replay', () => {
     const a = analyzeRun(log);
     expect(a.result).toEqual(replay(log));
     checkInvariants(log, a);
-    if (drill !== 'tracking' && drill !== 'switchtrack') expect(a.result.shots).toBeGreaterThan(0);
+    if (drill !== 'tracking' && !isSwitchDrill(drill)) expect(a.result.shots).toBeGreaterThan(0);
   });
 
   it.each(DRILL_IDS.flatMap((drill) => MOD_SETS.map(([name, m]) => [drill, name, m] as const)))(
@@ -274,8 +275,8 @@ describe('a run started from free aim', () => {
       const an = analyzeRun(log);
       expect(an.result, drill).toEqual(live);
       expect(replay(log), drill).toEqual(live);
-      // Switchtrack's opening click starts a hold, not a kill.
-      if (drill === 'tracking' || drill === 'switchtrack') continue;
+      // A switching drill's opening press starts a hold, not a kill.
+      if (drill === 'tracking' || isSwitchDrill(drill)) continue;
       expect(an.kills[0].t, drill).toBe(0);
       expect(an.clicks[0], drill).toMatchObject({ t: 0, hit: true });
     }
@@ -822,7 +823,16 @@ describe('the switching drills', () => {
     for (const log of [track, flick]) {
       expect(analyzeRun(log).result).toEqual(replay(log));
     }
-    expect(analyzeRun(flick).clicks.length).toBeGreaterThan(10);
-    expect(analyzeRun(flick).seconds.some((s) => s.misses > 0)).toBe(true);
+  });
+
+  it('switchflick, like switchtrack, has no clicks, no misses and no hit map', () => {
+    const { log, result } = humanRun(runCfg('switchflick', 30000, 6));
+    const a = analyzeRun(log);
+    expect(result.score).toBeGreaterThan(5);
+    expect(a.kills).toHaveLength(result.score);
+    expect(a.clicks).toEqual([]);
+    expect(a.seconds.reduce((n, s) => n + s.hits, 0)).toBe(result.score);
+    expect(a.seconds.reduce((n, s) => n + s.misses, 0)).toBe(0);
+    expect(a.meanErrDeg).toBeNull();
   });
 });
