@@ -8,9 +8,9 @@ export function isDrill(s: string): s is DrillId {
   return (DRILL_IDS as readonly string[]).includes(s);
 }
 
-/** Gridshot, precision, clusters and switchflick score whole points; flicks scores throughput, tracking a percentage and switchtrack kills. */
+/** Gridshot, precision and clusters score whole points; flicks scores throughput, tracking a percentage and the switching drills kills. */
 export function scoresPoints(drill: DrillId): boolean {
-  return drill === 'gridshot' || drill === 'precision' || drill === 'clusters' || drill === 'switchflick';
+  return drill === 'gridshot' || drill === 'precision' || drill === 'clusters';
 }
 
 /**
@@ -38,16 +38,16 @@ export function formatScoreFigure(drill: DrillId, score: number): string {
 export function scoreUnit(drill: DrillId): string {
   if (drill === 'flicks') return 'bits/s';
   if (drill === 'tracking') return '% on target';
-  if (drill === 'switchtrack') return 'kills';
+  if (isSwitchDrill(drill)) return 'kills';
   return 'points';
 }
 
-/** Score as shown on the result view: points bare, flicks with bits/s, tracking with %, switchtrack with kills. */
+/** Score as shown on the result view: points bare, flicks with bits/s, tracking with %, the switching drills with kills. */
 export function formatScore(drill: DrillId, score: number): string {
   const n = formatScoreFigure(drill, score);
   if (drill === 'flicks') return `${n} bits/s`;
   if (drill === 'tracking') return `${n}%`;
-  if (drill === 'switchtrack') return `${n} kills`;
+  if (isSwitchDrill(drill)) return `${n} kills`;
   return n;
 }
 

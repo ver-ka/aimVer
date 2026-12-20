@@ -20,6 +20,8 @@ export interface Routine {
 const RADIUS_MUL = [1.2, 1, 0.83] as const;
 const SPEED_MUL = [0.85, 1, 1.18] as const;
 const KILL_MS = [500, 500, 600] as const;
+/** Switch flicking's hold time (ms) a level: a longer hold at level 3. */
+const HOLD_MS = [200, 200, 250] as const;
 
 /** A step's shape: the drill, its length, and its level-2 values as multiples of the defaults. */
 interface Shape {
@@ -28,7 +30,7 @@ interface Shape {
   warmup?: true;
   /** Radius times the drill's default (before the level's factor). */
   r?: number;
-  /** Speeds times the drill's default (before the level's factor). */
+  /** Speeds times the drill's default (before the level's factor); not for switch flicking, which has none. */
   s?: number;
   /** switch drills: targets on the line. */
   count?: number;
@@ -64,16 +66,22 @@ function build(shape: Shape, level: number): unknown {
       };
     case 'tracking':
       return { ...base, params: { radius: radius(DEFAULT_PARAMS.tracking.radius), speedDegPerSec: speed(DEFAULT_PARAMS.tracking.speedDegPerSec) } };
-    case 'switchflick':
+    case 'switchflick': {
+      const d = DEFAULT_PARAMS.switchflick;
+      return { ...base, params: { count: shape.count ?? d.count, radius: radius(d.radius), holdMs: HOLD_MS[level] } };
+    }
     case 'switchtrack': {
-      const d = DEFAULT_PARAMS[drill];
-      const params = {
-        count: shape.count ?? d.count,
-        radius: radius(d.radius),
-        minSpeedDegPerSec: speed(d.minSpeedDegPerSec),
-        maxSpeedDegPerSec: speed(d.maxSpeedDegPerSec),
+      const d = DEFAULT_PARAMS.switchtrack;
+      return {
+        ...base,
+        params: {
+          count: shape.count ?? d.count,
+          radius: radius(d.radius),
+          minSpeedDegPerSec: speed(d.minSpeedDegPerSec),
+          maxSpeedDegPerSec: speed(d.maxSpeedDegPerSec),
+          killMs: KILL_MS[level],
+        },
       };
-      return { ...base, params: drill === 'switchtrack' ? { ...params, killMs: KILL_MS[level] } : params };
     }
   }
 }
@@ -117,7 +125,7 @@ export const ROUTINES: readonly Routine[] = [
     { drill: 'switchflick', ms: 30000, warmup: true, ...WARM },
     { drill: 'switchflick', ms: 30000 },
     { drill: 'switchtrack', ms: 30000 },
-    { drill: 'switchflick', ms: 30000, s: 1.3 },
+    { drill: 'switchflick', ms: 30000, count: 4 },
     { drill: 'switchtrack', ms: 30000, count: 4 },
   ]),
   routine('pre-game', 'pre-game', 'all', [

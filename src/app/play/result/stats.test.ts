@@ -28,8 +28,8 @@ function analysis(drill: DrillId, over: Partial<RunAnalysis>): RunAnalysis {
 const shown = (cells: ReturnType<typeof secondaryStats>) => cells.map((c) => [c.key, c.label, c.value, c.unit]);
 
 describe('secondaryStats', () => {
-  it('gridshot, precision and switch flicking: hits, misses, kills/s, kill, consistency', () => {
-    for (const drill of ['gridshot', 'precision', 'switchflick'] as const) {
+  it('gridshot and precision: hits, misses, kills/s, kill, consistency', () => {
+    for (const drill of ['gridshot', 'precision'] as const) {
       const a = analysis(drill, {
         result: { drill, durationMs: 30000, score: 1520, hits: 182, shots: 193, accuracy: 182 / 193, endedAtMs: 30000 },
         killsPerSec: 6.0667,
@@ -81,9 +81,10 @@ describe('secondaryStats', () => {
     // Not cleared: the time is the cap.
     expect(secondaryStats(analysis('clusters', { endedAtMs: 120000 }))[0].value).toBe('120.00');
   });
-  it('switch tracking: accuracy (held on a target / held), kills/s, kill time, consistency; no hits or misses (its hits are its kills)', () => {
-    const a = analysis('switchtrack', {
-      result: { drill: 'switchtrack', durationMs: 30000, score: 41, hits: 41, shots: 41, accuracy: 0.7346, endedAtMs: 30000 },
+  it('switch tracking and switch flicking: accuracy (held on a target / held), kills/s, kill time, consistency; no hits or misses (their hits are their kills)', () => {
+    for (const drill of ['switchtrack', 'switchflick'] as const) {
+    const a = analysis(drill, {
+      result: { drill, durationMs: 30000, score: 41, hits: 41, shots: 41, accuracy: 0.7346, endedAtMs: 30000 },
       killsPerSec: 1.3667,
       meanKillMs: 731.7,
       consistency: 70.2,
@@ -94,12 +95,13 @@ describe('secondaryStats', () => {
       ['kill', 'kill time', '732', 'ms'],
       ['consistency', 'consistency', '70', '%'],
     ]);
-    expect(shown(secondaryStats(analysis('switchtrack', {})))).toEqual([
+    expect(shown(secondaryStats(analysis(drill, {})))).toEqual([
       ['accuracy', 'accuracy', '0.0', '%'],
       ['kps', 'kills/s', '0.0', ''],
       ['kill', 'kill time', '-', ''],
       ['consistency', 'consistency', '-', ''],
     ]);
+    }
   });
   it('tracking: best second, streak, consistency', () => {
     const a = analysis('tracking', { bestSecond: 96.4, longestStreakS: 3.416, consistency: 88.2 });
@@ -142,7 +144,7 @@ describe('secondaryStats', () => {
   it('works on a real analysis of every drill', () => {
     for (const drill of DRILL_IDS) {
       const cfg = { drill, seed: 7, durationMs: 3000, degPerCount: 0.01 };
-      if (drill === 'switchtrack') {
+      if (drill === 'switchtrack' || drill === 'switchflick') {
         // Held from 100 ms to 2900 ms, the aim put on the first target every 10 ms: kills on the hold.
         const run = new Run(cfg);
         const w = new LogWriter(cfg);
@@ -216,7 +218,7 @@ describe('scoreParts', () => {
     expect(scoreParts('tracking', 87.34)).toEqual({ figure: '87.3', unit: '%' });
     // the big number of switch tracking: its kills, with their unit
     expect(scoreParts('switchtrack', 41)).toEqual({ figure: '41', unit: ' kills' });
-    expect(scoreParts('switchflick', 3650)).toEqual({ figure: '3650', unit: '' });
+    expect(scoreParts('switchflick', 41)).toEqual({ figure: '41', unit: ' kills' });
     for (const drill of DRILL_IDS) {
       const p = scoreParts(drill, 12.345);
       expect(p.figure + p.unit).toBe(formatScore(drill, 12.345));

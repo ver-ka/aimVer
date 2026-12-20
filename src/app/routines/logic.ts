@@ -13,7 +13,9 @@ export const ACCURACY_THRESHOLDS: Readonly<Record<DrillId, { up: number; down: n
   gridshot: { up: 0.85, down: 0.7 },
   flicks: { up: 0.85, down: 0.7 },
   precision: { up: 0.85, down: 0.7 },
-  switchflick: { up: 0.85, down: 0.7 },
+  // Time on a target while held: a kill is 0.2 s on it plus the flick to the next, so a good 0.8 kills/s is about 0.24.
+  // Provisional, set before any playtest of the hold rules.
+  switchflick: { up: 0.2, down: 0.1 },
   clusters: { up: 0.85, down: 0.7 },
   tracking: { up: 0.65, down: 0.4 },
   switchtrack: { up: 0.8, down: 0.6 },

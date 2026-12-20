@@ -143,18 +143,20 @@ const isParamKey = (s: Step, key: string): boolean => Object.prototype.hasOwnPro
 const inBound = (v: number, b: ParamBound): boolean => v >= b.min && v <= b.max && (!b.integer || Number.isInteger(v)) && (!b.multipleOf || v % b.multipleOf === 0);
 
 /**
- * Clusters' spreads are only ever reduced to what its waves can use, and the switching drills' range to
- * the view's yaw limit, never reset: the edit is kept, reduced.
+ * Clusters' spreads are only ever reduced to what its waves can use, switch tracking's range to the
+ * view's yaw limit and its lane gap to what the view and floor allow, and switch flicking's spreads to
+ * the view, never reset: the edit is kept, reduced.
  */
 const reducedOnly = (s: Step, key: string): boolean =>
-  (s.drill === 'clusters' && (key === 'spreadYawDeg' || key === 'spreadPitchDeg')) || ((s.drill === 'switchtrack' || s.drill === 'switchflick') && key === 'rangeYawDeg');
+  ((s.drill === 'clusters' || s.drill === 'switchflick') && (key === 'spreadYawDeg' || key === 'spreadPitchDeg')) ||
+  (s.drill === 'switchtrack' && (key === 'rangeYawDeg' || key === 'laneGapDeg'));
 
 /**
  * The edit goes through repairStep, so other values may move to fit it (a spacing raised for a larger
  * radius) and a value outside its own bounds is stored repaired. A value inside its own bounds that the
  * simulation would not keep beside the step's other values (a maximum below its minimum) is refused:
  * the repair would reset both, and a half-typed number must not undo the field next to it. A clusters
- * spread past what its waves can use, or a switching range past the view, is kept at that, and the
+ * spread past what its waves can use, a switching spread, range or lane gap past what fits, is kept at that, and the
  * field shows it. A switching count the line cannot hold beside the radius and range is refused.
  */
 export function setStepParam(p: Preset, index: number, key: string, value: number, now: string): Preset {

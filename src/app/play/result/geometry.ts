@@ -1,5 +1,5 @@
 import type { ClickStat, RunAnalysis } from '../../../stats';
-import type { DrillId } from '../../../sim';
+import { isSwitchDrill, type DrillId } from '../../../sim';
 import type { LegendItem } from '../../components/Legend';
 
 // Pure geometry for the result view's run graph and hit map: scales, ticks, running averages, curves, clipping.
@@ -61,9 +61,9 @@ export interface Pt {
   y: number;
 }
 
-/** Whether the result shows a hit map: the clicking drills; not tracking or switchtrack, which hold rather than click. */
+/** Whether the result shows a hit map: the clicking drills; not tracking or the switching drills, which hold rather than click. */
 export function hasHitMap(drill: DrillId): boolean {
-  return drill !== 'tracking' && drill !== 'switchtrack';
+  return drill !== 'tracking' && !isSwitchDrill(drill);
 }
 
 export type GraphKind = 'rate' | 'flick' | 'tracking' | 'score';

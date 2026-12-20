@@ -1,5 +1,5 @@
 import { useState, type ReactNode, type RefObject } from 'react';
-import type { DrillId } from '../../sim';
+import { isSwitchDrill, type DrillId } from '../../sim';
 
 /**
  * A 1-2 px halo in the tone opposite the HUD text, so it reads over any wall, floor or sky: dark under a
@@ -63,7 +63,7 @@ export function Hud({
 }) {
   const tracking = drill === 'tracking';
   const clusters = drill === 'clusters';
-  const first = tracking ? 'on target' : drill === 'flicks' ? 'hits' : drill === 'switchtrack' ? 'kills' : 'score';
+  const first = tracking ? 'on target' : drill === 'flicks' ? 'hits' : isSwitchDrill(drill) ? 'kills' : 'score';
   const [initial] = useState(() => ({
     primary: tracking ? '0%' : '0',
     time: clusters ? `0 / ${kills ?? 0}` : (durationMs / 1000).toFixed(1),

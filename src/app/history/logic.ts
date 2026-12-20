@@ -1,5 +1,5 @@
 import { formatRating, formatScore, formatScoreFigure, ratePlaylist, ratedSteps } from '../../game/setup';
-import { CLUSTERS_CAP_MS, DRILL_IDS, type DrillId } from '../../sim';
+import { CLUSTERS_CAP_MS, DRILL_IDS, isSwitchDrill, type DrillId } from '../../sim';
 import { bestKey, isCurrentPlaylist, isCurrentRun, isFunboxRun, isPlainRun, type PlaylistResult, type RunSummary } from '../../store';
 import { TWIST_NAME } from '../../daily/twists';
 import { formatCm360 } from '../settings/logic';
@@ -371,8 +371,8 @@ export function clustersTotalOf(r: RunSummary): number {
 
 /**
  * A recent row's text. Accuracy: none for tracking; switchtrack's own (held on a target / held); a
- * playlist's, hits over shots of its clicking steps (not tracking, nor switchtrack, whose hits are its
- * kills and never miss).
+ * playlist's, hits over shots of its clicking steps (not tracking, nor the switching drills, whose hits are
+ * their kills and never miss).
  */
 export function rowText(e: Entry, played: ReadonlyMap<string, PlayedEntry>, now: Date): RowText {
   if (e.kind === 'run') {
@@ -398,7 +398,7 @@ export function rowText(e: Entry, played: ReadonlyMap<string, PlayedEntry>, now:
   let hits = 0;
   let shots = 0;
   for (const s of steps) {
-    if (s.drill === 'tracking' || s.drill === 'switchtrack') continue;
+    if (s.drill === 'tracking' || isSwitchDrill(s.drill)) continue;
     hits += s.hits;
     shots += s.shots;
   }

@@ -81,11 +81,20 @@ describe('stepRating', () => {
     expect(Math.round(stepRating('switchtrack', 1.3 * 60, 60000))).toBe(80);
     expect(stepRating('switchtrack', 1e308, 1)).toBeGreaterThan(99);
   });
-  it('switchflick: its points a second, 60 rating 50 and 250 about 81', () => {
+  it('switchflick: its kills a second, 0.5 (provisional) rating 50', () => {
     expect(stepRating('switchflick', 0, 30000)).toBe(0);
-    expect(stepRating('switchflick', 60 * 30, 30000)).toBeCloseTo(50, 12);
-    expect(stepRating('switchflick', 250 * 30, 30000)).toBeCloseTo(100 / (1 + 60 / 250), 12);
-    expect(Math.round(stepRating('switchflick', 250 * 15, 15000))).toBe(81);
+    expect(stepRating('switchflick', 15, 30000)).toBe(50);
+    expect(stepRating('switchflick', 0.5 * 15, 15000)).toBe(50);
+    expect(stepRating('switchflick', 2 * 30, 30000)).toBeCloseTo(100 / (1 + 0.5 / 2), 12);
+    expect(stepRating('switchflick', 1e308, 1)).toBeGreaterThan(99);
+  });
+  it('a good switching routine level rates well above the middle', () => {
+    // 0.8 kills a second on switch flicking, 1.2 on switch tracking: 62 and 78, about 70 across the routine
+    const flick = stepRating('switchflick', 0.8 * 30, 30000);
+    const track = stepRating('switchtrack', 1.2 * 30, 30000);
+    expect(Math.round(flick)).toBe(62);
+    expect(Math.round(track)).toBe(78);
+    expect(playlistTotal([{ rating: flick, plannedMs: 30000, warmup: true }, { rating: flick, plannedMs: 30000 }, { rating: track, plannedMs: 30000 }, { rating: flick, plannedMs: 30000 }, { rating: track, plannedMs: 30000 }])).toBeGreaterThan(65);
   });
   it('the other drills rate as before', () => {
     expect(stepRating('gridshot', 1000 * 30, 30000)).toBeCloseTo(80, 12);

@@ -286,6 +286,14 @@ describe('clusters', () => {
   });
 });
 
+describe('a playlist row accuracy', () => {
+  it('counts the clicking steps only: no switching step, whose hits are its kills', () => {
+    const step = (drill: PlaylistResult['steps'][number]['drill'], hits: number, shots: number) => ({ runId: `${drill}-${hits}`, drill, plannedMs: 30000, endedAtMs: 30000, score: 1, hits, shots, accuracy: 1 });
+    const r = playlist({ id: 'acc', at: at(1), switchRules: SWITCH_RULES, steps: [step('gridshot', 80, 100), step('switchflick', 20, 20), step('switchtrack', 20, 20)] });
+    expect(rowText({ kind: 'playlist', result: r, total: 50 }, new Map(), new Date(2026, 11, 3, 18, 0)).acc).toBe('80.0%');
+  });
+});
+
 describe('a switching routine result of before the switching rules', () => {
   it('is no routine group and its row is older rules', () => {
     const level = ROUTINES.find((r) => r.id === 'switching')!.levels[1];
@@ -353,23 +361,24 @@ describe('the switching drills', () => {
   const now = new Date(2026, 11, 3, 18, 0);
   const played = new Map<string, { previous: number | null; pb: boolean }>();
 
-  it('row text: switch tracking with its kills and its held accuracy; switch flicking as gridshot', () => {
+  it('row text: switch tracking with its kills and its held accuracy; switch flicking likewise', () => {
     const t = rowText({ kind: 'run', run: run({ at: at(1), drill: 'switchtrack', score: 41, hits: 41, shots: 41, accuracy: 0.734 }) }, played, now);
     expect([t.name, t.length, t.figure, t.unit, t.acc]).toEqual(['switch tracking', '30 s', '41', ' kills', '73.4%']);
     expect(labelCaseOk(t.name)).toBe(true);
-    const f = rowText({ kind: 'run', run: run({ at: at(2), drill: 'switchflick', durationMs: 15000, score: 3650, accuracy: 0.91 }) }, played, now);
-    expect([f.name, f.length, f.figure, f.unit, f.acc]).toEqual(['switch flicking', '15 s', '3650', '', '91.0%']);
+    const f = rowText({ kind: 'run', run: run({ at: at(2), drill: 'switchflick', durationMs: 15000, score: 12, hits: 12, shots: 12, accuracy: 0.31 }) }, played, now);
+    expect([f.name, f.length, f.figure, f.unit, f.acc]).toEqual(['switch flicking', '15 s', '12', ' kills', '31.0%']);
   });
 
-  it('a playlist\'s accuracy leaves out switch tracking (its hits are its kills) as it does tracking', () => {
+  it('a playlist\'s accuracy leaves out the switching drills (their hits are their kills) as it does tracking', () => {
     const p = playlist({ id: 'p7', at: at(3) });
     p.steps = [...p.steps, { runId: 'p7-c', drill: 'switchtrack', plannedMs: 30000, endedAtMs: 30000, score: 40, hits: 40, shots: 40, accuracy: 0.6 }];
+    p.steps = [...p.steps, { runId: 'p7-d', drill: 'switchflick', plannedMs: 30000, endedAtMs: 30000, score: 20, hits: 20, shots: 20, accuracy: 0.3 }];
     expect(rowText({ kind: 'playlist', result: p, total: 50 }, played, now).acc).toBe('90.0%');
   });
 
   it('compact bests: figures, the unit is the table\'s', () => {
     expect(compactScore('switchtrack', 41)).toBe('41');
-    expect(compactScore('switchflick', 3650.4)).toBe('3650');
+    expect(compactScore('switchflick', 41.4)).toBe('41');
   });
 
   it('their own series and lengths, as the timed drills', () => {

@@ -5,7 +5,7 @@ import { use, useEffect, useRef } from 'react';
 import { isDrill } from '../../../../game/setup';
 import { createArena } from '../../../../render/arena';
 import { resolveDisplay } from '../../../../render/display';
-import type { DrillId } from '../../../../sim';
+import { isSwitchDrill, type DrillId } from '../../../../sim';
 import { cardDisplay } from '../../still/scene';
 import { CLIP_HEIGHT, CLIP_WIDTH, clipFov, clipInput, clipPlayer } from '../scene';
 
@@ -49,9 +49,9 @@ function Clip({ drill }: { drill: DrillId }) {
     arena.setVerticalFov(clipFov(drill));
     arena.resize();
     const player = clipPlayer(clipInput(drill));
-    // Switchtrack's targets shaded by their health, as play draws them: read at each setTargets.
+    // The switching drills' targets shaded by their health, as play draws them: read at each setTargets.
     let health: readonly number[] | null = null;
-    if (drill === 'switchtrack') arena.setHealth((i) => health?.[i] ?? 1);
+    if (isSwitchDrill(drill)) arena.setHealth((i) => health?.[i] ?? 1);
     window.__aimverClip = {
       frames: player.frames,
       // Drawn and encoded in one go: the drawing buffer is not kept past the frame it was drawn in.

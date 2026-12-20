@@ -105,7 +105,8 @@ describe('tableUnit', () => {
   it('bits/s for flicks, kills for switch tracking, none for points or tracking', () => {
     expect(tableUnit('flicks')).toBe('bits/s');
     expect(tableUnit('switchtrack')).toBe('kills');
-    for (const d of ['gridshot', 'precision', 'tracking', 'clusters', 'switchflick'] as const) expect(tableUnit(d)).toBe('');
+    expect(tableUnit('switchflick')).toBe('kills');
+    for (const d of ['gridshot', 'precision', 'tracking', 'clusters'] as const) expect(tableUnit(d)).toBe('');
   });
 });
 

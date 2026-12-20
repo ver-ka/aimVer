@@ -9,7 +9,7 @@ import { lengthOptionLabel } from '../../history/logic';
 import { ProgressGraph } from '../../history/ProgressGraph';
 import { Failed } from './Failed';
 
-const GRAPH_LABEL: Record<DrillId, string> = { gridshot: 'score', flicks: 'bits/s', precision: 'score', tracking: 'on target %', clusters: 'score', switchtrack: 'kills', switchflick: 'score' };
+const GRAPH_LABEL: Record<DrillId, string> = { gridshot: 'score', flicks: 'bits/s', precision: 'score', tracking: 'on target %', clusters: 'score', switchtrack: 'kills', switchflick: 'kills' };
 /** Under this many runs the lines say nothing: the dots only. */
 const TREND_MIN = 5;
 

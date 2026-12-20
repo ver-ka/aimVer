@@ -88,6 +88,13 @@ describe('repairStep', () => {
     expect((repairStep({ drill: 'switchtrack', params: { killMs: 800 } }).params as { killMs: number }).killMs).toBe(800);
     expect((repairStep({ drill: 'switchtrack', params: { killMs: 801 } }).params as { killMs: number }).killMs).toBe(500);
   });
+  it('a stored switch flicking step of the old rules takes the new defaults, keeping its radius and count', () => {
+    const old = { drill: 'switchflick', durationMs: 30000, params: { count: 4, radius: 0.6, distance: 12, minSpeedDegPerSec: 10, maxSpeedDegPerSec: 26, rangeYawDeg: 22, minSpawnDeg: 10 } };
+    const params = repairStep(old).params as unknown as Record<string, number>;
+    for (const k of ['minSpeedDegPerSec', 'maxSpeedDegPerSec', 'rangeYawDeg']) expect(params).not.toHaveProperty(k);
+    expect(params).toMatchObject({ count: 4, radius: 0.6, distance: 12, spreadYawDeg: 20, spreadPitchDeg: 7.5, holdMs: 200, minSpawnDeg: 10 });
+    expect(repairStep({ drill: 'switchflick', params: { minSpeedDegPerSec: 10, rangeYawDeg: 22 } }).params).toEqual(DEFAULT_PARAMS.switchflick);
+  });
   it('ignores getters, inherited fields and __proto__ keys', () => {
     const evil = { get drill(): string { throw new Error('boom'); }, get params(): object { throw new Error('boom'); } };
     expect(repairStep(evil)).toEqual(defaultStep('gridshot'));

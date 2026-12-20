@@ -271,16 +271,15 @@ describe('the switching drills', () => {
     expect(hasHitMap('switchtrack')).toBe(false);
   });
 
-  it('switch flicking: as gridshot, kills/s with misses and a hit map', () => {
-    const seconds = [sec(0, 3, 0), sec(1, 5, 2, 1600)];
-    const m = graphModel(analysis({ drill: 'switchflick', endedAtMs: 2600, seconds }));
-    expect(m).toEqual(graphModel(analysis({ drill: 'gridshot', endedAtMs: 2600, seconds })));
-    expect(m.label).toBe('kills/s');
-    expect(hasHitMap('switchflick')).toBe(true);
+  it('switch flicking: kills/s like switch tracking, and no hit map', () => {
+    const m = graphModel(analysis({ drill: 'switchflick', endedAtMs: 3000, seconds: [sec(0, 1, 0), sec(1, 2, 0), sec(2, 1, 0)] }));
+    expect([m.kind, m.label]).toEqual(['rate', 'kills/s']);
+    expect(m.misses).toEqual([]);
+    expect(hasHitMap('switchflick')).toBe(false);
   });
 
-  it('a hit map for every clicking drill, none for tracking', () => {
-    expect(DRILL_IDS.filter((d) => !hasHitMap(d))).toEqual(['tracking', 'switchtrack']);
+  it('a hit map for every clicking drill, none for tracking or the switching drills', () => {
+    expect(DRILL_IDS.filter((d) => !hasHitMap(d))).toEqual(['tracking', 'switchtrack', 'switchflick']);
   });
 });
 

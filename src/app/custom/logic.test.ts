@@ -10,7 +10,7 @@ import {
   presetHash,
   type Preset,
 } from '../../preset';
-import { DEFAULT_PARAMS, DRILL_IDS, MODIFIER_BOUNDS, NO_MODIFIERS, PARAM_BOUNDS, VIEW_YAW_DEG, angularRadiusDeg, clustersFit, resolveParams, strafeFits, type ClustersParams } from '../../sim';
+import { DEFAULT_PARAMS, DRILL_IDS, MODIFIER_BOUNDS, NO_MODIFIERS, PARAM_BOUNDS, VIEW_YAW_DEG, angularRadiusDeg, clustersFit, resolveParams, type ClustersParams } from '../../sim';
 import { labelCaseOk } from '../copy';
 import {
   addStep,
@@ -495,7 +495,15 @@ describe('the switching drills in the editor', () => {
   });
 
   it("offers the line's fields and bounds, and switch tracking's kill time; the distance stops at 16", () => {
-    expect(PARAM_BOUNDS.switchflick).toEqual(STRAFE);
+    expect(PARAM_BOUNDS.switchflick).toEqual({
+      count: { min: 1, max: 6, integer: true },
+      radius: { min: 0.2, max: 0.8 },
+      distance: { min: 8, max: 16 },
+      spreadYawDeg: { min: 4, max: 35 },
+      spreadPitchDeg: { min: 2, max: 25 },
+      minSpawnDeg: { min: 0, max: 20 },
+      holdMs: { min: 100, max: 1000, integer: true, multipleOf: 2 },
+    });
     expect(PARAM_BOUNDS.switchtrack).toEqual({ ...STRAFE, killMs: { min: 100, max: 2000, integer: true, multipleOf: 2 }, lanes: { min: 1, max: 4, integer: true }, laneGapDeg: { min: 0, max: 15 } });
     for (const d of ['switchtrack', 'switchflick'] as const) {
       expect(Object.keys(PARAM_BOUNDS[d]).sort()).toEqual(Object.keys(DEFAULT_PARAMS[d]).sort());
@@ -517,17 +525,39 @@ describe('the switching drills in the editor', () => {
     expect(setStepParam(t, 0, 'killMs', 501, T1).steps[0].params).toMatchObject({ killMs: 500 });
   });
 
-  it('a count the line cannot hold beside the radius is refused; a range past the view is kept, reduced', () => {
+  it("lists lanes and lane gap for switch tracking only, and hold time and the spreads for switch flicking only", () => {
+    const keys = (d: 'switchtrack' | 'switchflick') => Object.keys(PARAM_BOUNDS[d]);
+    expect(PARAM_LABEL.lanes).toBe('lanes');
+    expect(PARAM_LABEL.laneGapDeg).toBe('lane gap');
+    expect(PARAM_LABEL.holdMs).toBe('hold time');
+    expect(keys('switchtrack')).toEqual(expect.arrayContaining(['lanes', 'laneGapDeg']));
+    expect(keys('switchtrack')).not.toContain('holdMs');
+    expect(keys('switchflick')).toEqual(expect.arrayContaining(['holdMs', 'spreadYawDeg', 'spreadPitchDeg']));
+    for (const k of ['lanes', 'laneGapDeg', 'rangeYawDeg', 'minSpeedDegPerSec', 'maxSpeedDegPerSec']) expect(keys('switchflick')).not.toContain(k);
+  });
+
+  it('a switching spread or lane gap past what fits is kept, reduced; a count the line cannot hold is refused', () => {
     let p = setStepDrill(fresh(), 0, 'switchflick', T0);
     p = setStepParam(p, 0, 'distance', 8, T0);
     p = setStepParam(p, 0, 'radius', 0.8, T0);
     expect(p.steps[0].params).toMatchObject({ distance: 8, radius: 0.8 });
-    const six = { ...(p.steps[0].params as typeof DEFAULT_PARAMS.switchflick), count: 6 };
-    expect(strafeFits(six)).toBe(false);
-    expect(setStepParam(p, 0, 'count', 6, T1)).toBe(p);
-    const wide = setStepParam(p, 0, 'rangeYawDeg', VIEW_YAW_DEG, T1);
+    // the smallest spread cannot hold six of the largest targets: refused
+    const small = setStepParam(p, 0, 'spreadYawDeg', 4, T0);
+    expect(resolveParams('switchflick', { ...(small.steps[0].params as typeof DEFAULT_PARAMS.switchflick), count: 6 }).count).toBeLessThan(6);
+    expect(setStepParam(small, 0, 'count', 6, T1)).toBe(small);
+    const wide = setStepParam(p, 0, 'spreadYawDeg', 35, T1);
     expect(wide).not.toBe(p);
-    expect((wide.steps[0].params as typeof DEFAULT_PARAMS.switchflick).rangeYawDeg).toBe(VIEW_YAW_DEG - angularRadiusDeg(0.8, 8));
+    expect((wide.steps[0].params as typeof DEFAULT_PARAMS.switchflick).spreadYawDeg).toBe(VIEW_YAW_DEG - angularRadiusDeg(0.8, 8));
+    const tall = setStepParam(p, 0, 'spreadPitchDeg', 25, T1);
+    expect(tall).not.toBe(p);
+    expect((tall.steps[0].params as typeof DEFAULT_PARAMS.switchflick).spreadPitchDeg).toBeLessThan(25);
+    // four lanes at the nearest distance: a gap wider than the view and floor allow is kept, reduced
+    let l = setStepDrill(fresh(), 0, 'switchtrack', T0);
+    l = setStepParam(setStepParam(l, 0, 'distance', 8, T0), 0, 'lanes', 4, T0);
+    const gap = setStepParam(l, 0, 'laneGapDeg', 15, T1);
+    expect(gap).not.toBe(l);
+    expect((gap.steps[0].params as typeof DEFAULT_PARAMS.switchtrack).laneGapDeg).toBeLessThan(15);
+    expect(gap.steps[0].params).toMatchObject({ lanes: 4 });
     // a min speed over the max is refused until the max is raised
     const q = setStepDrill(fresh(), 0, 'switchtrack', T0);
     expect(setStepParam(q, 0, 'minSpeedDegPerSec', 30, T1)).toBe(q);

@@ -86,6 +86,19 @@ describe('routines', () => {
     }
   });
 
+  it('gives switch flicking a hold time and no speeds; the switching routine\'s second flick has four targets', () => {
+    const holds = byId('switching').levels.map((p) => p.steps.filter((s) => s.drill === 'switchflick').map((s) => num(s.params, 'holdMs')));
+    expect(holds).toEqual([[200, 200, 200], [200, 200, 200], [250, 250, 250]]);
+    for (const p of ROUTINE_PRESETS) {
+      for (const s of p.steps.filter((x) => x.drill === 'switchflick')) {
+        for (const k of ['minSpeedDegPerSec', 'maxSpeedDegPerSec', 'rangeYawDeg']) expect(s.params).not.toHaveProperty(k);
+        expect(repairStep(s)).toEqual(s);
+      }
+    }
+    expect(routineOf('routine-switching-3')!.routine.levels[2].steps.filter((s) => s.drill === 'switchflick').every((s) => num(s.params, 'holdMs') === 250)).toBe(true);
+    expect(byId('switching').levels[1].steps.map((s) => (s.drill === 'switchflick' ? num(s.params, 'count') : null))).toEqual([3, 3, null, 4, null]);
+  });
+
   it('gives switchtrack about +20% killMs at level 3', () => {
     const st = byId('core').levels.map((p) => num(p.steps[3].params, 'killMs')!);
     expect(st[2]).toBeGreaterThan(st[1]);

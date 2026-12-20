@@ -38,8 +38,8 @@ describe('runOgModel', () => {
     expect(runOgModel(data({ drill: 'switchtrack', score: 41, accuracy: 0.734 }))).toMatchObject({ drill: 'switchtrack', length: '30 s', score: '41 kills', accuracy: '73.4%' });
   });
 
-  it('switch flicking: as gridshot', () => {
-    expect(runOgModel(data({ drill: 'switchflick', durationMs: 60000, score: 15200, accuracy: 0.91 }))).toMatchObject({ drill: 'switchflick', length: '60 s', score: '15200', accuracy: '91.0%' });
+  it('switch flicking: its kills, as switch tracking', () => {
+    expect(runOgModel(data({ drill: 'switchflick', durationMs: 60000, score: 52, accuracy: 0.31 }))).toMatchObject({ drill: 'switchflick', length: '60 s', score: '52 kills', accuracy: '31.0%' });
   });
 
   it('clusters is as long as its kills', () => {

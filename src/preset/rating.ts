@@ -6,14 +6,15 @@ export const RATING_VERSION = 1;
 const clamp100 = (v: number): number => (Number.isFinite(v) ? Math.min(100, Math.max(0, v)) : 0);
 
 /**
- * The drills rated by their score per second of the step (points a second; switchtrack's kills a
- * second): the rate that rates 50. Four times it rates 80. Switchflick's (60) puts a strong run, 250
- * points a second, at about 81; switchtrack's (0.33) puts 1.3 kills a second at about 80.
+ * The drills rated by their score per second of the step (points a second; the switching drills' kills a
+ * second): the rate that rates 50. Four times it rates 80. Switchtrack's (0.33) puts 1.3 kills a second
+ * at about 80. Switchflick's (0.5) is provisional: set before any playtest of the hold rules, from the
+ * hold time alone (a kill is 0.2 s on a target plus the flick to it); retune it once there are real runs.
  */
 const HALF_RATE: Readonly<Record<Exclude<DrillId, 'tracking' | 'clusters' | 'flicks'>, number>> = {
   gridshot: 250,
   precision: 250,
-  switchflick: 60,
+  switchflick: 0.5,
   switchtrack: 0.33,
 };
 

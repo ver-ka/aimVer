@@ -1,7 +1,7 @@
 import type { BoardRow } from '../../account/backend';
 import { BOARDS, PAGE_SIZE, boardSegments, topLabel, type Board } from '../../account/boards';
 import type { Period } from '../../account/periods';
-import type { DrillId } from '../../sim';
+import { isSwitchDrill, type DrillId } from '../../sim';
 import { DASH } from '../components/dash';
 import { drillName } from '../copy';
 import { runLabel } from '../play/result/stats';
@@ -76,11 +76,11 @@ export function pinned(rows: readonly BoardRow[], own: { row: BoardRow; total: n
 }
 
 /**
- * The unit a table prints beside a drill's bare scores (compactScore): flicks' `bits/s`, switchtrack's
+ * The unit a table prints beside a drill's bare scores (compactScore): flicks' `bits/s`, the switching drills'
  * `kills`; none for points, nor for tracking (its % is in the figure).
  */
 export function tableUnit(drill: DrillId): string {
-  return drill === 'flicks' ? 'bits/s' : drill === 'switchtrack' ? 'kills' : '';
+  return drill === 'flicks' ? 'bits/s' : isSwitchDrill(drill) ? 'kills' : '';
 }
 
 /** The accuracy cell: tracking has none (`-`); else `93.4%` (switchtrack's: held on a target / held). */

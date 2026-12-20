@@ -1,6 +1,6 @@
 import { describe, expect, it } from 'vitest';
 import { ROUTINES } from '../../preset';
-import { RULES_VERSION, type DrillId } from '../../sim';
+import { RULES_VERSION, SWITCH_RULES, type DrillId } from '../../sim';
 import type { PlaylistResult, RunSummary } from '../../store';
 import {
   ACCURACY_THRESHOLDS,
@@ -85,7 +85,9 @@ const core = (l: number): string => `routine-core-${l}`;
 
 describe('thresholds and stepAccuracy', () => {
   it('has the brief thresholds', () => {
-    for (const d of ['gridshot', 'flicks', 'precision', 'switchflick', 'clusters'] as const) expect(ACCURACY_THRESHOLDS[d]).toEqual({ up: 0.85, down: 0.7 });
+    for (const d of ['gridshot', 'flicks', 'precision', 'clusters'] as const) expect(ACCURACY_THRESHOLDS[d]).toEqual({ up: 0.85, down: 0.7 });
+    // a hold drill's accuracy is the time on a target while holding, so its thresholds sit lower
+    expect(ACCURACY_THRESHOLDS.switchflick).toEqual({ up: 0.2, down: 0.1 });
     expect(ACCURACY_THRESHOLDS.tracking).toEqual({ up: 0.65, down: 0.4 });
     expect(ACCURACY_THRESHOLDS.switchtrack).toEqual({ up: 0.8, down: 0.6 });
   });
@@ -223,6 +225,20 @@ describe('results with a switching step and no switching rules number', () => {
   it('still count toward a level suggestion', () => {
     const rs = [withSwitch(T(3)), withSwitch(T(2)), withSwitch(T(1))];
     expect(levelSuggestion(rs, 2, 3)).toEqual({ kind: 'up', to: 3 });
+  });
+});
+
+describe('playing the switching routine at a good level', () => {
+  // A good player: 0.8 kills/s on switch flicking. Each kill holds 200 ms on its target and about 100 ms more is
+  // spent on it landing and settling, so they are on a target 0.3 s of every kill: 0.8 * 0.3 = 0.24 of the time held.
+  const good = (at: string, level: number) =>
+    result(`routine-switching-${level}`, at, [{ drill: 'switchflick', acc: 0.8 * 0.3 }, { drill: 'switchflick', acc: 0.24 }, { drill: 'switchtrack', acc: 0.8 }, { drill: 'switchflick', acc: 0.24 }, { drill: 'switchtrack', acc: 0.8 }], { switchRules: SWITCH_RULES });
+  it('three good results reach the next level', () => {
+    expect(levelSuggestion([good(T(3), 1), good(T(2), 1), good(T(1), 1)], 1, 3)).toEqual({ kind: 'up', to: 2 });
+  });
+  it('and a weak one does not', () => {
+    const slow = (at: string) => result('routine-switching-2', at, [{ drill: 'switchflick', acc: 0.05 }, { drill: 'switchtrack', acc: 0.5 }], { switchRules: SWITCH_RULES });
+    expect(levelSuggestion([slow(T(3)), slow(T(2)), slow(T(1))], 2, 3)).toEqual({ kind: 'down', to: 1 });
   });
 });
 
