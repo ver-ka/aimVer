@@ -1,7 +1,7 @@
 import { ROUTINES, routineOf, type RoutineId } from '../../preset';
 import { formatScoreFigure } from '../../game/setup';
 import type { DrillId } from '../../sim';
-import { isCurrentPlaylist, type PlaylistResult, type RunSummary } from '../../store';
+import { countsForRoutine, isCurrentPlaylist, type PlaylistResult, type RunSummary } from '../../store';
 import { easternDay } from '../../time/eastern';
 import { SKILLS } from '../home/skills';
 import { nextWeekStart, playedMs, weekStartMs } from '../home/week';
@@ -111,7 +111,7 @@ function judged(r: PlaylistResult): { acc: number; drill: DrillId }[] {
 
 /** Up after 3 strong current-rules results at this level, down after 3 weak ones; null otherwise. `results` are newest first. */
 export function levelSuggestion(results: readonly PlaylistResult[], level: number, levels: number): LevelHint | null {
-  const three = results.filter((r) => isCurrentPlaylist(r) && levelOf(r) === level).slice(0, 3);
+  const three = results.filter((r) => countsForRoutine(r) && levelOf(r) === level).slice(0, 3);
   if (three.length < 3) return null;
   const steps = three.map(judged);
   if (steps.some((s) => s.length === 0)) return null;

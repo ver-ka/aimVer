@@ -2,7 +2,7 @@ import 'fake-indexeddb/auto';
 import { IDBFactory } from 'fake-indexeddb';
 import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest';
 import { FIRST_CLUSTERS_KEYS } from '../preset';
-import { CLUSTERS_CAP_MS, DEFAULT_PARAMS, RULES_VERSION, type RunLog } from '../sim';
+import { CLUSTERS_CAP_MS, DEFAULT_PARAMS, RULES_VERSION, SWITCH_RULES, type RunLog } from '../sim';
 import { OPEN_ATTEMPTS } from './db';
 import { setStatus } from '../sync/db';
 import { runsToSend } from '../sync/merge';
@@ -45,6 +45,20 @@ function log(n: number): RunLog {
   }
   return { cfg: { drill: 'gridshot', seed: 1, durationMs: 30000, degPerCount: 0.01 }, n, t, dx, dy, kind };
 }
+
+describe('isCurrentRun and switching rules', () => {
+  it('a switching run is current only with the switching rules number', () => {
+    expect(isCurrentRun({ drill: 'switchflick', rules: RULES_VERSION })).toBe(false);
+    expect(isCurrentRun({ drill: 'switchtrack', rules: RULES_VERSION, switchRules: SWITCH_RULES - 1 })).toBe(false);
+    expect(isCurrentRun({ drill: 'switchflick', rules: RULES_VERSION, switchRules: SWITCH_RULES })).toBe(true);
+    expect(isCurrentRun({ drill: 'switchflick', rules: RULES_VERSION - 1, switchRules: SWITCH_RULES })).toBe(false);
+  });
+  it('any other drill is judged by rules alone', () => {
+    expect(isCurrentRun({ drill: 'gridshot', rules: RULES_VERSION })).toBe(true);
+    expect(isCurrentRun({ drill: 'gridshot', rules: RULES_VERSION, switchRules: 1 })).toBe(true);
+    expect(isCurrentRun({ drill: 'gridshot', rules: RULES_VERSION - 1 })).toBe(false);
+  });
+});
 
 describe('history', () => {
   beforeEach(() => {

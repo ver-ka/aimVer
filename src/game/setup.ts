@@ -1,7 +1,7 @@
 import type { TwistId } from '../daily/twists';
 import { playlistTotal, presetHash, stepRating, stepTotal, type Preset } from '../preset';
 import { DEFAULT_FOV, FREE_FOV_MAX, FREE_FOV_MIN, getGame, verticalFovDeg } from '../sens';
-import { CLUSTERS_CAP_MS, DRILL_IDS, RULES_VERSION, resolveParams, type ClustersParams, type DrillId, type RunConfig, type RunLog, type RunResult } from '../sim';
+import { CLUSTERS_CAP_MS, DRILL_IDS, RULES_VERSION, SWITCH_RULES, isSwitchDrill, resolveParams, type ClustersParams, type DrillId, type RunConfig, type RunLog, type RunResult } from '../sim';
 import { activeMouse, type PlaylistResult, type RunSummary, type Settings } from '../store';
 
 export function isDrill(s: string): s is DrillId {
@@ -126,6 +126,7 @@ export function summaryOf(
     gameId: s.gameId,
     raw,
     rules: RULES_VERSION,
+    ...(isSwitchDrill(result.drill) && { switchRules: SWITCH_RULES }),
     ...early,
     ...total,
     ...(result.standing !== undefined && { standing: result.standing }),
@@ -195,6 +196,7 @@ export function playlistRecord(
     id: ids.playlist,
     at,
     rules: RULES_VERSION,
+    ...(steps.some((step) => isSwitchDrill(step.result.drill)) && { switchRules: SWITCH_RULES }),
     presetId: preset.id,
     presetHash: presetHash(preset),
     presetName: preset.name,

@@ -2,9 +2,20 @@ import { afterEach, describe, expect, it, vi } from 'vitest';
 import { presetHash } from './hash';
 import { DEFAULT_PARAMS, DRILL_IDS } from '../sim';
 import { defaultStep, repairStep } from './repair';
+import { ROUTINES } from './routines';
 import type { Preset } from './types';
 
 const steps = () => [repairStep({ drill: 'gridshot', params: { cols: 4 }, modifiers: { lifetimeMs: 900 } }), defaultStep('tracking')];
+
+describe('presetHash is unchanged by the switching rework', () => {
+  it('keeps the hash of every clicking routine level', () => {
+    const clicking = ROUTINES.find((r) => r.id === 'clicking')!;
+    expect(clicking.levels.map((l) => presetHash(l))).toEqual(['15794538c7ad56', '10ce92fa3f0c13', '1f0c0690774e1a']);
+  });
+  it('keeps the hash of a gridshot-only custom preset', () => {
+    expect(presetHash({ steps: [defaultStep('gridshot'), defaultStep('flicks')] })).toBe('015c08e3bbb38d');
+  });
+});
 
 describe('presetHash', () => {
   it('is lowercase hex and stable', () => {

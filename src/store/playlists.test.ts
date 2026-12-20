@@ -2,11 +2,11 @@ import 'fake-indexeddb/auto';
 import { IDBFactory } from 'fake-indexeddb';
 import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest';
 import { RETIRED_PRESETS, playlistTotal, presetHash, stepRating } from '../preset';
-import { DEFAULT_PARAMS, NO_MODIFIERS, RULES_VERSION, type RunLog } from '../sim';
+import { DEFAULT_PARAMS, NO_MODIFIERS, RULES_VERSION, SWITCH_RULES, type RunLog } from '../sim';
 import { setStatus } from '../sync/db';
 import { OPEN_ATTEMPTS } from './db';
 import { OPEN_TIMEOUT_MS, bestScore, getLog, listRuns, putSummaries, type RunSummary } from './history';
-import { bestPlaylistTotal, bestPlaylistTotals, isCurrentPlaylist, listPlaylists, putPlaylists, savePlaylist, type PlaylistResult } from './playlists';
+import { bestPlaylistTotal, bestPlaylistTotals, countsForRoutine, isCurrentPlaylist, listPlaylists, putPlaylists, savePlaylist, type PlaylistResult } from './playlists';
 
 const preset = RETIRED_PRESETS[1]; // precision 45 s, flicks 45 s
 const hash = presetHash(preset);
@@ -307,5 +307,29 @@ describe('pulled playlists (putPlaylists)', () => {
     await putPlaylists([result('e', 5, [1, 1])]);
     expect(await listRuns()).toHaveLength(2);
     expect(await getLog('e-0')).toBeNull();
+  });
+});
+
+describe('switching rules of a playlist result', () => {
+  const withStep = (drill: 'switchtrack' | 'gridshot'): Partial<PlaylistResult> => ({
+    preset: { ...preset, steps: [preset.steps[0], { drill, durationMs: 30000, params: {} as never, modifiers: NO_MODIFIERS }] },
+  });
+  it('a result with a switching step is current only with switchRules', () => {
+    expect(isCurrentPlaylist(result('s', 1, [1, 1], withStep('switchtrack')))).toBe(false);
+    expect(isCurrentPlaylist(result('s', 1, [1, 1], { ...withStep('switchtrack'), switchRules: SWITCH_RULES - 1 }))).toBe(false);
+    expect(isCurrentPlaylist(result('s', 1, [1, 1], { ...withStep('switchtrack'), switchRules: SWITCH_RULES }))).toBe(true);
+  });
+  it('a result with no switching step is judged by rules alone', () => {
+    expect(isCurrentPlaylist(result('g', 1, [1, 1], withStep('gridshot')))).toBe(true);
+    expect(isCurrentPlaylist(result('g', 1, [1, 1], { ...withStep('gridshot'), switchRules: 1 }))).toBe(true);
+  });
+  it('countsForRoutine ignores the switching rules number', () => {
+    const r = result('s', 1, [1, 1], withStep('switchtrack'));
+    expect(countsForRoutine(r)).toBe(true);
+    expect(countsForRoutine({ ...r, rules: RULES_VERSION - 1 })).toBe(false);
+  });
+  it('countsForRoutine still drops a clusters first-rules step', () => {
+    const first = { ...preset, steps: [{ drill: 'clusters' as const, durationMs: 120000, params: { total: 150, perWave: 25 } as never, modifiers: NO_MODIFIERS }] };
+    expect(countsForRoutine(result('f', 1, [1, 1], { preset: first }))).toBe(false);
   });
 });

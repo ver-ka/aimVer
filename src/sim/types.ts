@@ -18,6 +18,19 @@ export function isClassicDrill(d: DrillId): d is ClassicDrill {
   return CLASSIC_DRILLS.includes(d);
 }
 
+/**
+ * The rules number of the switching drills alone. A switching run or playlist without it (or with
+ * another) is of older rules. RULES_VERSION stays put so no other drill's runs move.
+ */
+export const SWITCH_RULES = 2;
+
+/** The drills SWITCH_RULES covers. */
+export const SWITCH_DRILLS: readonly DrillId[] = ['switchtrack', 'switchflick'];
+
+export function isSwitchDrill(d: DrillId | string): boolean {
+  return (SWITCH_DRILLS as readonly string[]).includes(d);
+}
+
 /** Bumped whenever a drill's rules change; saved runs only compare within one version. */
 export const RULES_VERSION = 5;
 

@@ -1,5 +1,5 @@
 import { describe, expect, it } from 'vitest';
-import { DEFAULT_PARAMS, NO_MODIFIERS, RULES_VERSION, type DrillId } from '../../sim';
+import { DEFAULT_PARAMS, NO_MODIFIERS, RULES_VERSION, SWITCH_RULES, type DrillId } from '../../sim';
 import type { PlaylistResult, RunSummary } from '../../store';
 import { ROUTINES, presetHash, type Step } from '../../preset';
 import { TWIST_IDS, type TwistId } from '../../daily/twists';
@@ -286,6 +286,23 @@ describe('clusters', () => {
   });
 });
 
+describe('a switching routine result of before the switching rules', () => {
+  it('is no routine group and its row is older rules', () => {
+    const level = ROUTINES.find((r) => r.id === 'switching')!.levels[1];
+    const hash = presetHash(level);
+    const steps = (id: string): PlaylistResult['steps'] =>
+      level.steps.map((s, i) => ({ runId: `${id}-${i}`, drill: s.drill, plannedMs: s.durationMs, endedAtMs: s.durationMs, score: 50, hits: 10, shots: 12, accuracy: 0.8 }));
+    const old = playlist({ id: 'sw-old', at: at(1), presetId: level.id, presetName: level.name, presetHash: hash, preset: level, steps: steps('sw-old') });
+    const now = playlist({ id: 'sw-now', at: at(2), presetId: level.id, presetName: level.name, presetHash: hash, preset: level, switchRules: SWITCH_RULES, steps: steps('sw-now') });
+    expect(buildModel([], newest([old])).routineGroups).toEqual([]);
+    const mm = buildModel([], newest([old, now]));
+    expect(mm.routineGroups.map((g) => g.hash)).toEqual([hash]);
+    expect(mm.routineGroups[0].series.ids).toEqual(['sw-now']);
+    expect(rowText({ kind: 'playlist', result: old, total: 50 }, mm.played, new Date(2026, 11, 3, 18, 0)).old).toBe(true);
+    expect(rowText({ kind: 'playlist', result: now, total: 50 }, mm.played, new Date(2026, 11, 3, 18, 0)).old).toBe(false);
+  });
+});
+
 describe('formatting', () => {
   it('time played', () => {
     expect(timeLabel(0)).toBe('0:00:00');
@@ -356,7 +373,7 @@ describe('the switching drills', () => {
   });
 
   it('their own series and lengths, as the timed drills', () => {
-    const m = buildModel(newest([run({ at: at(1), drill: 'switchtrack', score: 30 }), run({ at: at(2), drill: 'switchtrack', score: 35 }), run({ at: at(3), drill: 'switchflick', durationMs: 60000, score: 9000 })]), []);
+    const m = buildModel(newest([run({ at: at(1), drill: 'switchtrack', score: 30, switchRules: SWITCH_RULES }), run({ at: at(2), drill: 'switchtrack', score: 35, switchRules: SWITCH_RULES }), run({ at: at(3), drill: 'switchflick', durationMs: 60000, score: 9000, switchRules: SWITCH_RULES })]), []);
     expect(m.byKey.get(keyOf('switchtrack', 30000))?.values).toEqual([30, 35]);
     expect(m.byKey.get(keyOf('switchflick', 60000))?.values).toEqual([9000]);
     expect(lengthOptions(m, 'switchtrack')).toEqual([15000, 30000, 60000]);
@@ -482,7 +499,7 @@ describe('historyTabLabel', () => {
 
 describe('routine results', () => {
   const rt = (id: string, presetId: string, presetHash: string, m: number) =>
-    playlist({ id, at: at(m), presetId, presetHash, presetName: 'stale name' });
+    playlist({ id, at: at(m), presetId, presetHash, presetName: 'stale name', switchRules: SWITCH_RULES });
 
   it('routine results land in routineGroups under the preset name, not in groups', () => {
     const m = buildModel([], newest([rt('r1', 'routine-core-2', 'hc2', 1), playlist({ id: 'c1', at: at(2), presetHash: 'hx' })]));

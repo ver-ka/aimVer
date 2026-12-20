@@ -1,6 +1,6 @@
 import type { TwistId } from '../daily/twists';
 import { firstClustersParams } from '../preset';
-import { RULES_VERSION, clustersScore, type DrillId, type RunLog } from '../sim';
+import { RULES_VERSION, SWITCH_RULES, clustersScore, isSwitchDrill, type DrillId, type RunLog } from '../sim';
 import { verifiedAmong } from '../sync/db';
 import { LOGS, OPEN_TIMEOUT_MS, PLAYLISTS, RUNS, done, wrap, withDb } from './db';
 
@@ -22,6 +22,8 @@ export interface RunSummary {
   raw: boolean;
   /** The RULES_VERSION the run was played under. Summaries saved before it existed lack it. */
   rules: number;
+  /** The SWITCH_RULES the run was played under; set on switching drills only. A switching run without it is of older rules. */
+  switchRules?: number;
   /** Set on a step saved through a playlist: such runs never count toward single-drill bests. */
   playlistId?: string;
   /** The twist a funbox or daily run was played with: such runs never count toward plain bests. */
@@ -44,7 +46,8 @@ export interface RunSummary {
 }
 
 /** Whether a summary is of a run under the current rules (its RULES_VERSION, and not clusters' first rules). */
-export function isCurrentRun(r: Pick<RunSummary, 'rules' | 'firstClusters'>): boolean {
+export function isCurrentRun(r: Pick<RunSummary, 'rules' | 'firstClusters' | 'drill' | 'switchRules'>): boolean {
+  if (isSwitchDrill(r.drill) && r.switchRules !== SWITCH_RULES) return false;
   return r.rules === RULES_VERSION && r.firstClusters !== true;
 }
 

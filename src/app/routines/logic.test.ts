@@ -208,6 +208,24 @@ describe('pickAt', () => {
   });
 });
 
+describe('results with a switching step and no switching rules number', () => {
+  // the stored results of before the switching rework: rules 5, no switchRules, a switching step in the core preset
+  const withSwitch = (at: string) => {
+    const r = result(core(2), at, [{ drill: 'gridshot', acc: 0.9 }, { drill: 'switchtrack', acc: 0.9 }, { drill: 'switchflick', acc: 0.9 }]);
+    expect('switchRules' in r).toBe(false);
+    return r;
+  };
+  it('still set the level and done today', () => {
+    const results = routineResults([withSwitch('2026-12-18T15:00:00.000Z'), withSwitch('2026-12-17T15:00:00.000Z'), withSwitch('2026-12-16T15:00:00.000Z')], 'core');
+    expect(currentLevel(results, null)).toBe(2);
+    expect(doneToday(results, Date.parse('2026-12-18T17:00:00.000Z'))).toBe(true);
+  });
+  it('still count toward a level suggestion', () => {
+    const rs = [withSwitch(T(3)), withSwitch(T(2)), withSwitch(T(1))];
+    expect(levelSuggestion(rs, 2, 3)).toEqual({ kind: 'up', to: 3 });
+  });
+});
+
 describe('levelSuggestion', () => {
   const strong = (at: string, level = 2) => result(core(level), at, [{ acc: 0.85 }, { drill: 'flicks', acc: 0.9 }]);
   const weak = (at: string, level = 2) => result(core(level), at, [{ acc: 0.69 }, { drill: 'flicks', acc: 0.9 }]);

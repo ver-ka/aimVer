@@ -1,5 +1,5 @@
 import { firstClustersParams, playlistTotal, stepRating, stepTotal, type Preset } from '../preset';
-import { RULES_VERSION, type DrillId, type RunLog } from '../sim';
+import { RULES_VERSION, SWITCH_RULES, isSwitchDrill, type DrillId, type RunLog } from '../sim';
 import { LOGS, PLAYLISTS, RUNS, done, wrap, withDb } from './db';
 import { pruneLogs, putRun, verifiedLogs, type RunSummary } from './history';
 
@@ -18,6 +18,8 @@ export interface PlaylistResult {
   id: string;
   at: string;
   rules: number;
+  /** The SWITCH_RULES it was played under; set only when a step is a switching drill. */
+  switchRules?: number;
   presetId: string;
   presetHash: string;
   presetName: string;
@@ -114,7 +116,19 @@ export function listPlaylists(): Promise<PlaylistResult[]> {
  * Whether a playlist result is of the current rules: its RULES_VERSION, and no clusters step of the
  * preset as played made for clusters' first rules (which the same version covered).
  */
-export function isCurrentPlaylist(r: Pick<PlaylistResult, 'rules' | 'preset'>): boolean {
+export function isCurrentPlaylist(r: Pick<PlaylistResult, 'rules' | 'preset' | 'switchRules'>): boolean {
+  const steps: unknown = r.preset?.steps;
+  const switching = Array.isArray(steps) && steps.some((s: { drill?: unknown } | null) => typeof s?.drill === 'string' && isSwitchDrill(s.drill));
+  if (switching && r.switchRules !== SWITCH_RULES) return false;
+  return countsForRoutine(r);
+}
+
+/**
+ * What isCurrentPlaylist was before the switching rules: the rules match and no clusters step of the
+ * preset as played was made for clusters' first rules. Routine levels and done today use this, so a
+ * routine holding a switching step keeps its level (the result is not rated or compared).
+ */
+export function countsForRoutine(r: Pick<PlaylistResult, 'rules' | 'preset'>): boolean {
   if (r.rules !== RULES_VERSION) return false;
   const steps: unknown = r.preset?.steps;
   return !Array.isArray(steps) || !steps.some((s: { drill?: unknown; params?: unknown } | null) => s?.drill === 'clusters' && firstClustersParams(s.params));

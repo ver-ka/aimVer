@@ -1,6 +1,6 @@
 import { describe, expect, it } from 'vitest';
 import { ROUTINES } from '../../preset';
-import { RULES_VERSION } from '../../sim';
+import { RULES_VERSION, SWITCH_RULES, isSwitchDrill } from '../../sim';
 import type { PlaylistResult } from '../../store';
 import { routinesLineView, routinesView } from './routinesView';
 
@@ -17,6 +17,7 @@ function result(routineId: string, level: number, at: string, acc = 0.9): Playli
     id,
     at,
     rules: RULES_VERSION,
+    ...(preset.steps.some((s) => isSwitchDrill(s.drill)) && { switchRules: SWITCH_RULES }),
     presetId: preset.id,
     presetHash: `h-${preset.id}`,
     presetName: preset.name,

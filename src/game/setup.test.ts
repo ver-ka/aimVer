@@ -1,7 +1,7 @@
 import { describe, expect, it } from 'vitest';
 import { RETIRED_PRESETS, playlistTotal, presetHash, stepConfig, stepRating } from '../preset';
 import { DEFAULT_FOV, GAMES, verticalFovDeg } from '../sens';
-import { DEFAULT_PARAMS, LogWriter, NO_MODIFIERS, RULES_VERSION, type RunResult } from '../sim';
+import { DEFAULT_PARAMS, LogWriter, NO_MODIFIERS, RULES_VERSION, SWITCH_RULES, type RunResult } from '../sim';
 import { DEFAULT_SETTINGS, type PlaylistResult } from '../store';
 import {
   ESC_AFTER_ABORT_MS,
@@ -207,6 +207,19 @@ describe('summaryOf', () => {
   });
 });
 
+describe('summaryOf switching rules', () => {
+  const at = '2026-12-19T00:00:00.000Z';
+  it('stamps the switching rules number on a switching run only', () => {
+    expect(SWITCH_RULES).toBe(2);
+    for (const drill of ['switchtrack', 'switchflick'] as const) {
+      const r: RunResult = { drill, durationMs: 30000, score: 12, hits: 15, shots: 20, accuracy: 0.75, endedAtMs: 30000 };
+      expect(summaryOf(r, 1, DEFAULT_SETTINGS, true, 'sw', at).switchRules).toBe(SWITCH_RULES);
+    }
+    const g: RunResult = { drill: 'gridshot', durationMs: 30000, score: 12, hits: 15, shots: 20, accuracy: 0.75, endedAtMs: 30000 };
+    expect('switchRules' in summaryOf(g, 1, DEFAULT_SETTINGS, true, 'g', at)).toBe(false);
+  });
+});
+
 describe('summaryOf labels', () => {
   const result: RunResult = { drill: 'gridshot', durationMs: 30000, score: 12, hits: 15, shots: 20, accuracy: 0.75, endedAtMs: 30000 };
   const at = '2026-12-09T00:00:00.000Z';
@@ -317,6 +330,20 @@ describe('playlistRecord', () => {
       });
       expect(r.log).toBe(steps[i].log);
     });
+  });
+
+  it('has no switching rules number when no step is a switching drill', () => {
+    expect('switchRules' in rec.result).toBe(false);
+  });
+
+  it('stamps the switching rules number when any step is a switching drill', () => {
+    const sw = { ...preset, steps: [...preset.steps, { ...preset.steps[0], drill: 'switchtrack' as const, params: { ...DEFAULT_PARAMS.switchtrack } }] };
+    const swSteps = sw.steps.map((_, i) => {
+      const cfg = stepConfig(sw, i, 77, 0.01);
+      return { result: { drill: cfg.drill, durationMs: cfg.durationMs, score: 1, hits: 0, shots: 0, accuracy: 0, endedAtMs: cfg.durationMs } as RunResult, log: new LogWriter(cfg).finish(), cfg };
+    });
+    const r = playlistRecord(swSteps, sw, 77, settings, true, { playlist: 'pl2', runs: swSteps.map((_, i) => `s${i}`) }, '2026-12-01T00:00:00.000Z');
+    expect(r.result.switchRules).toBe(SWITCH_RULES);
   });
 
   it('records the preset hash, a copy of the preset, the seed and each step as played', () => {
