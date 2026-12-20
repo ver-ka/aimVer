@@ -9,18 +9,27 @@ import { nextWeekStart, playedMs, weekStartMs } from '../home/week';
 // Routine levels, the level suggestion, today's suggested routine and the last-time line. Pure; no DOM.
 
 /** Per drill, the accuracy (0..1) at or above which a step is strong, and below which it is weak. */
-export const ACCURACY_THRESHOLDS: Readonly<Record<DrillId, { up: number; down: number }>> = {
+export const ACCURACY_THRESHOLDS: Readonly<Record<Exclude<DrillId, 'switchflick'>, { up: number; down: number }>> = {
   gridshot: { up: 0.85, down: 0.7 },
   flicks: { up: 0.85, down: 0.7 },
   precision: { up: 0.85, down: 0.7 },
-  // Time on a target over time held: the button is held the whole drill, so it is about kills/s x holdMs (0.2 s):
-  // up from about 1 kill/s, down at about 0.5 or less. Measured on real sims (logic.test.ts): 1.1 kills/s is 0.22,
-  // 0.47 is 0.10, 0.37 is 0.07. Provisional, set before any playtest of the hold rules.
-  switchflick: { up: 0.2, down: 0.1 },
   clusters: { up: 0.85, down: 0.7 },
   tracking: { up: 0.65, down: 0.4 },
   switchtrack: { up: 0.8, down: 0.6 },
 };
+
+/**
+ * Switch flicking is judged by kills per second, not accuracy: leaving a target resets its hold, so accuracy follows how
+ * the button is used (pressing per target reads near 100%), not skill. Up from 1 kill/s, down below 0.5. Provisional,
+ * set before any playtest of the hold rules (the old accuracy thresholds 0.2 / 0.1 were these over the 0.2 s hold).
+ */
+export const SWITCHFLICK_KILLS_PER_SEC: Readonly<{ up: number; down: number }> = { up: 1, down: 0.5 };
+
+/** The level-step bounds of a drill, over `stepValue`; undefined for a drill with none. */
+function boundsOf(drill: DrillId): { up: number; down: number } | undefined {
+  if (drill === 'switchflick') return SWITCHFLICK_KILLS_PER_SEC;
+  return Object.hasOwn(ACCURACY_THRESHOLDS, drill) ? ACCURACY_THRESHOLDS[drill as keyof typeof ACCURACY_THRESHOLDS] : undefined;
+}
 
 /** A step's accuracy, 0..1. Tracking stores its on-target % as the score (its accuracy is 0); the rest store accuracy. */
 export function stepAccuracy(drill: DrillId, score: number, accuracy: number): number {
@@ -109,9 +118,12 @@ function judged(r: PlaylistResult): { acc: number; drill: DrillId }[] {
   if (!Array.isArray(r.steps)) return [];
   // a switching step of before the rework carries click-era numbers: it is not judged against today's thresholds
   const old = r.switchRules !== SWITCH_RULES;
-  return r.steps.flatMap((s, i) =>
-    !s || isWarmup(r, i) || (old && isSwitchDrill(s.drill)) || !Object.hasOwn(ACCURACY_THRESHOLDS, s.drill) ? [] : [{ drill: s.drill, acc: stepAccuracy(s.drill, s.score, s.accuracy) }],
-  );
+  return r.steps.flatMap((s, i): { acc: number; drill: DrillId }[] => {
+    if (!s || isWarmup(r, i) || (old && isSwitchDrill(s.drill)) || !boundsOf(s.drill)) return [];
+    if (s.drill !== 'switchflick') return [{ drill: s.drill, acc: stepAccuracy(s.drill, s.score, s.accuracy) }];
+    const ms = s.endedAtMs > 0 ? s.endedAtMs : s.plannedMs;
+    return [{ drill: s.drill, acc: ms > 0 ? s.score / (ms / 1000) : 0 }];
+  });
 }
 
 /** Up after 3 strong current-rules results at this level, down after 3 weak ones; null otherwise. `results` are newest first. */
@@ -120,9 +132,9 @@ export function levelSuggestion(results: readonly PlaylistResult[], level: numbe
   if (three.length < 3) return null;
   const steps = three.map(judged);
   if (steps.some((s) => s.length === 0)) return null;
-  const strong = steps.every((s) => s.every((x) => x.acc >= ACCURACY_THRESHOLDS[x.drill].up));
+  const strong = steps.every((s) => s.every((x) => x.acc >= boundsOf(x.drill)!.up));
   if (strong && level < levels) return { kind: 'up', to: level + 1 };
-  const weak = steps.every((s) => s.filter((x) => x.acc < ACCURACY_THRESHOLDS[x.drill].down).length * 2 >= s.length);
+  const weak = steps.every((s) => s.filter((x) => x.acc < boundsOf(x.drill)!.down).length * 2 >= s.length);
   if (weak && level > 1) return { kind: 'down', to: level - 1 };
   return null;
 }

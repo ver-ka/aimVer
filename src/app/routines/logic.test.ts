@@ -4,6 +4,7 @@ import { RULES_VERSION, Run, SWITCH_RULES, anglesTo, type DrillId } from '../../
 import type { PlaylistResult, RunSummary } from '../../store';
 import {
   ACCURACY_THRESHOLDS,
+  SWITCHFLICK_KILLS_PER_SEC,
   currentLevel,
   doneToday,
   lastCellText,
@@ -86,8 +87,9 @@ const core = (l: number): string => `routine-core-${l}`;
 describe('thresholds and stepAccuracy', () => {
   it('has the brief thresholds', () => {
     for (const d of ['gridshot', 'flicks', 'precision', 'clusters'] as const) expect(ACCURACY_THRESHOLDS[d]).toEqual({ up: 0.85, down: 0.7 });
-    // a hold drill's accuracy is the time on a target while holding, so its thresholds sit lower
-    expect(ACCURACY_THRESHOLDS.switchflick).toEqual({ up: 0.2, down: 0.1 });
+    // switch flicking is judged by kills per second, not accuracy (accuracy follows button use)
+    expect('switchflick' in ACCURACY_THRESHOLDS).toBe(false);
+    expect(SWITCHFLICK_KILLS_PER_SEC).toEqual({ up: 1, down: 0.5 });
     expect(ACCURACY_THRESHOLDS.tracking).toEqual({ up: 0.65, down: 0.4 });
     expect(ACCURACY_THRESHOLDS.switchtrack).toEqual({ up: 0.8, down: 0.6 });
   });
@@ -269,16 +271,40 @@ describe('playing the switching routine at a good level', () => {
     const r = run.result();
     return { killsPerSec: r.score / 30, accuracy: stepAccuracy('switchflick', r.score, r.accuracy) };
   }
-  const asResults = (acc: number, level: number) =>
-    [3, 2, 1].map((n) => result(`routine-switching-${level}`, T(n), [{ drill: 'switchflick', acc }, { drill: 'switchtrack', acc: 0.8 }], { switchRules: SWITCH_RULES }));
+  const asResults = (p: { killsPerSec: number; accuracy: number }, level: number) =>
+    [3, 2, 1].map((n) =>
+      result(`routine-switching-${level}`, T(n), [{ drill: 'switchflick', acc: p.accuracy, score: p.killsPerSec * 30 }, { drill: 'switchtrack', acc: 0.8 }], { switchRules: SWITCH_RULES }),
+    );
 
   it('a quick hand (about 1 kill/s) is told to go up; a slow one (about 0.5 or less) to go down', () => {
     const fast = play(700, 3);
     const slow = play(2000, 3);
     expect(fast.killsPerSec).toBeGreaterThanOrEqual(1);
     expect(slow.killsPerSec).toBeLessThanOrEqual(0.5);
-    expect(levelSuggestion(asResults(fast.accuracy, 1), 1, 3)).toEqual({ kind: 'up', to: 2 });
-    expect(levelSuggestion(asResults(slow.accuracy, 2), 2, 3)).toEqual({ kind: 'down', to: 1 });
+    expect(levelSuggestion(asResults(fast, 1), 1, 3)).toEqual({ kind: 'up', to: 2 });
+    expect(levelSuggestion(asResults(slow, 2), 2, 3)).toEqual({ kind: 'down', to: 1 });
+  });
+});
+
+describe('switch flicking is judged by kills per second', () => {
+  const at = (kps: number, acc: number, level: number) =>
+    [3, 2, 1].map((n) => result(`routine-switching-${level}`, T(n), [{ drill: 'switchflick', acc, score: kps * 30 }], { switchRules: SWITCH_RULES }));
+  it('a press-per-target style (accuracy 1.0, 0.3 kills/s) is told down, not up', () => {
+    expect(levelSuggestion(at(0.3, 1, 2), 2, 3)).toEqual({ kind: 'down', to: 1 });
+  });
+  it('1.0 kills/s is strong whatever the accuracy; just under is not', () => {
+    expect(levelSuggestion(at(1, 0.05, 1), 1, 3)).toEqual({ kind: 'up', to: 2 });
+    expect(levelSuggestion(at(0.99, 1, 1), 1, 3)).toBeNull();
+  });
+  it('0.5 kills/s is not weak; just under is', () => {
+    expect(levelSuggestion(at(0.5, 0.05, 2), 2, 3)).toBeNull();
+    expect(levelSuggestion(at(0.49, 1, 2), 2, 3)).toEqual({ kind: 'down', to: 1 });
+  });
+  it('divides by the seconds the step ran', () => {
+    const r = (n: number) => result(`routine-switching-1`, T(n), [{ drill: 'switchflick', acc: 0.1, score: 30 }], { switchRules: SWITCH_RULES });
+    const rs = [3, 2, 1].map(r);
+    for (const x of rs) x.steps[0].endedAtMs = 60000; // 30 kills in 60 s is 0.5/s
+    expect(levelSuggestion(rs, 1, 3)).toBeNull();
   });
 });
 
