@@ -150,3 +150,35 @@ The 7 drill cards, the 5 tools cards, the daily card (replaced by its line), the
   ~/Desktop/aimVer/app, variant A).
 - Where the key handling and idle timer live (a hook is expected), and the module boundaries.
 - Which existing e2e cases move, merge or go with the cards; every behaviour above needs a case.
+
+## Builder check: answers (my calls, 2026-12-20)
+
+1. **Last runs.** A new pure helper next to `bestOf` in `src/store/history.ts`:
+   `recentScores(runs, drill, durationMs, n = 8): number[]` — the same filter as `bestOf` (`isPlainRun`,
+   `isCurrentRun`, drill, exact `durationMs`), ordered by `at` (ISO string, ascending), the last `n`
+   scores. The caller passes `runLengthMs(d, durationMs)` exactly as the best does (clusters' fixed length).
+   Bar height = 20% + 80% × (v − min)/(max − min) over the shown scores; when min = max every bar is 60%.
+2. **Open menus.** "A menu is open" means any element on the page has `aria-expanded="true"` (the account
+   menu, the tools menu, the footer's theme panel all set it). While one is open the home keys do nothing
+   and nothing fades. The footer fades with the bottom area (it holds the theme button).
+3. **No daily.** When `dailyCardView` gives null (no daily, or the read failed), the daily line is not
+   shown, as the card is not today. While read: the line shows `daily` alone. The no-jump rule covers the
+   bar, the stage and the best; the bottom area may settle as it reads.
+4. **Daily line content.** The tags come from `view.tags` as given (drill, length, the day's twist), joined
+   with ` · `. Then best, rank and streak as present in the view (streak as `streak <current>`, best streak
+   left off the line), or the prompt link. `leaderboard` stays a separate link after `play`.
+5. **Keys and focus.** Focus on the body: space or enter start the chosen drill. Focus on the stage link:
+   enter follows it (native) and space also starts it (prevented and navigated). Focus on a bar button:
+   its own space/enter choose that drill or length (native); arrows still change the drill only when focus
+   is on the body or the stage.
+6. **Fade in tests.** The fade is opacity only (no `visibility`, no `pointer-events` change), so clicks and
+   visibility checks still work. The idle state is marked on `<html>` as `data-idle="1"` for tests; fade
+   cases use Playwright's clock to pass 3 s. Clarity/contrast checks that read colours on home move the
+   pointer (or wait for `data-idle` absent) before measuring.
+7. **Skill label.** The line under the stage starts with the lowercase `SkillLabel` (`clicking`, …).
+
+Corrections: `cardStyle` stays (the stage and other pages use it; it may move to its own file); only the
+`DrillCard` component goes. `RoutinesSection` stays (the routines page uses it). The tools menu needs its
+own `navActive` rule for the five pages (`chrome.ts` is `src/app/components/chrome.ts`). `convert` keeps
+its footer link too. The bar's short names (`switch track`, `switch flick`) are a bar-only map. On touch
+screens the stage shows the still: accepted.
