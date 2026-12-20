@@ -31,7 +31,8 @@ export function createSwitchFlick(cfg: RunConfig, rng: () => number, p: SwitchFl
         hits++;
         score = scoreAfter(score, true);
         lastHit = list[i].id;
-        line.respawn(i, wrapYaw(aim.yaw));
+        // Pitch 0: this line is at eye level; the still-target field replaces it.
+        line.respawn(i, wrapYaw(aim.yaw), 0);
         return true;
       }
       score = scoreAfter(score, false);

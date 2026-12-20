@@ -146,7 +146,8 @@ export function stillScene(name: StillName): StillScene {
       return { targets: stillPlay(r, 0), aim: STRAFE_AIM.switchflick, fov: STRAFE_FOV };
     }
     case 'switchtrack': {
-      const r = stillRun('switchtrack');
+      // One lane: this still and its clip are pinned to the single eye-level line (switch tracking now defaults to three lanes).
+      const r = stillRun('switchtrack', { lanes: 1 });
       const at = STILL_STRAFE_MS.switchtrack;
       r.advance(at - STILL_HELD_MS);
       const middle = [...r.targets()].sort((p, q) => yawOf(p) - yawOf(q))[1];

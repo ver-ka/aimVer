@@ -496,7 +496,7 @@ describe('the switching drills in the editor', () => {
 
   it("offers the line's fields and bounds, and switch tracking's kill time; the distance stops at 16", () => {
     expect(PARAM_BOUNDS.switchflick).toEqual(STRAFE);
-    expect(PARAM_BOUNDS.switchtrack).toEqual({ ...STRAFE, killMs: { min: 100, max: 2000, integer: true, multipleOf: 2 } });
+    expect(PARAM_BOUNDS.switchtrack).toEqual({ ...STRAFE, killMs: { min: 100, max: 2000, integer: true, multipleOf: 2 }, lanes: { min: 1, max: 4, integer: true }, laneGapDeg: { min: 0, max: 15 } });
     for (const d of ['switchtrack', 'switchflick'] as const) {
       expect(Object.keys(PARAM_BOUNDS[d]).sort()).toEqual(Object.keys(DEFAULT_PARAMS[d]).sort());
       const p = setStepDrill(fresh(), 0, d, T0);

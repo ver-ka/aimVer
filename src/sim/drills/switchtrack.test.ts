@@ -1,6 +1,6 @@
 import { describe, expect, it } from 'vitest';
 import { LogWriter, replay } from '../log';
-import { anglesTo } from '../math';
+import { aimDir, anglesTo } from '../math';
 import { Run } from '../run';
 import type { RunConfig, Target } from '../types';
 import { wrapYaw } from './switchtrack';
@@ -91,14 +91,50 @@ describe('switchtrack', () => {
           const i = ts.findIndex((x) => x.id > id);
           expect(i).toBeGreaterThanOrEqual(0);
           id = ts[i].id;
+          // The 2D angle between the aim and the new target's centre.
           const a = anglesTo(ts[i].x, ts[i].y, ts[i].z);
-          expect(Math.abs(a.yaw - wrapYaw(run.aim.yaw)), `seed ${seed} t ${t}`).toBeGreaterThanOrEqual(10 - 1e-9);
+          const d = { x: 0, y: 0, z: 0 };
+          const e = { x: 0, y: 0, z: 0 };
+          aimDir(a, d);
+          aimDir(run.aim, e);
+          const ang = (Math.acos(Math.min(1, d.x * e.x + d.y * e.y + d.z * e.z)) * 180) / Math.PI;
+          expect(ang, `seed ${seed} t ${t}`).toBeGreaterThanOrEqual(10 - 1e-9);
           expect(run.liveHealth(i)).toBe(1);
         }
         aimAt(run, t, ts[0], undefined, turn);
       }
     }
     expect(kills).toBeGreaterThan(30 * 10);
+  });
+
+  it('a kill replaces the target in another lane; each lane keeps its height; one lane is as before', () => {
+    const pitchOf = (t: Target): number => anglesTo(t.x, t.y, t.z).pitch;
+    const lanes = [-6, 0, 6];
+    const run = new Run(cfgOf(9, { durationMs: 20000 }));
+    const heightOk = (): boolean => run.targets().every((t) => lanes.some((l) => Math.abs(pitchOf(t) - l) < 1e-6));
+    expect(heightOk()).toBe(true);
+    expect(run.targets().map((t) => Math.round(pitchOf(t))).sort((a, b) => a - b)).toEqual([-6, 0, 6]);
+    aimAt(run, 0, run.targets()[0]);
+    run.down(0);
+    let kills = 0;
+    for (let t = 2; t <= 20000; t += 2) {
+      const before = run.targets().map((x) => x.id);
+      const pitches = run.targets().map(pitchOf);
+      run.advance(t);
+      const ts = run.targets();
+      const i = ts.findIndex((x, k) => x.id !== before[k]);
+      if (i >= 0) {
+        kills++;
+        expect(Math.abs(pitchOf(ts[i]) - pitches[i]), `t ${t}`).toBeGreaterThan(1);
+      }
+      expect(heightOk()).toBe(true);
+      aimAt(run, t, ts[0]);
+    }
+    expect(kills).toBeGreaterThan(10);
+
+    // lanes: 1 is today's line: every target at eye level
+    const flat = new Run(cfgOf(9, { params: { lanes: 1 } }));
+    flat.targets().forEach((t) => expect(Math.abs(pitchOf(t))).toBeLessThan(1e-6));
   });
 
   it('score is kills; accuracy is held-on ÷ held', () => {

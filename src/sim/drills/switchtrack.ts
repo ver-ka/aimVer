@@ -10,11 +10,11 @@ export function wrapYaw(yaw: number): number {
 }
 
 /**
- * Switch tracking: a StrafeLine of `count` targets. The button is held from onDown (which returns
+ * Switch tracking: a StrafeLine of `count` targets in `lanes` height lanes. The button is held from onDown (which returns
  * false and counts no shot) to onUp. Per tick the line steps; then, if held, the aim ray is tested
  * against the targets in list order and the first it meets alone takes TICK_MS of damage. A target
- * dies when `killMs` of damage is done (no regen) and is replaced at once, at least minSpawnDeg from
- * the aim. Score = kills; hits = shots = kills (no misses); accuracy = ticks held on a target / ticks
+ * dies when `killMs` of damage is done (no regen) and is replaced at once, in another lane, at least minSpawnDeg
+ * from the aim. Score = kills; hits = shots = kills (no misses); accuracy = ticks held on a target / ticks
  * held, 0 if never held. No modifiers, no arcade. Nothing is allocated after setup.
  */
 export function createSwitchTrack(cfg: RunConfig, rng: () => number, p: SwitchTrackParams): DrillLogic {
@@ -52,7 +52,7 @@ export function createSwitchTrack(cfg: RunConfig, rng: () => number, p: SwitchTr
         health[i] -= TICK_MS;
         if (health[i] <= 0) {
           kills++;
-          line.respawn(i, wrapYaw(aim.yaw));
+          line.respawn(i, wrapYaw(aim.yaw), aim.pitch);
           health[i] = p.killMs;
         }
         return;

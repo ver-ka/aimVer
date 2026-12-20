@@ -1,6 +1,6 @@
 import { describe, expect, it } from 'vitest';
-import { DEFAULT_PARAMS, MIN_TARGET_RADIUS, PARAM_BOUNDS, VARIANT_BOUNDS, VIEW_PITCH_DEG, VIEW_YAW_DEG, angularRadiusDeg, clustersFit, resolveModifiers, resolveParams, resolveVariant, sizedParams, type DrillParamsOf } from './params';
-import { strafeFits } from './strafe';
+import { DEFAULT_PARAMS, MIN_TARGET_RADIUS, PARAM_BOUNDS, VARIANT_BOUNDS, VIEW_PITCH_DEG, VIEW_YAW_DEG, angularRadiusDeg, clustersFit, minPitchDeg, viewPitchLimitDeg, resolveModifiers, resolveParams, resolveVariant, sizedParams, type DrillParamsOf } from './params';
+import { SPAWN_GAP_DEG, lanePitchDeg, strafeFits } from './strafe';
 import { anglesTo } from './math';
 import { Run } from './run';
 import { DRILL_IDS, NO_MODIFIERS, NO_VARIANT, type DrillId, type Modifiers, type Target, type Variant } from './types';
@@ -13,7 +13,7 @@ describe('DEFAULT_PARAMS', () => {
       precision: { live: 6, radius: 0.14, distance: 14, spreadYawDeg: 22, spreadPitchDeg: 9, minSepDeg: 2 },
       tracking: { radius: 0.5, distance: 14, speedDegPerSec: 22, rangeYawDeg: 24, rangePitchDeg: 9, minHoldMs: 350, maxHoldMs: 1400 },
       clusters: { total: 150, radius1: 0.3, radius2: 0.45, radius3: 0.09, distance: 14, spreadYawDeg: 22, spreadPitchDeg: 13 },
-      switchtrack: { count: 3, radius: 0.45, distance: 14, minSpeedDegPerSec: 10, maxSpeedDegPerSec: 26, rangeYawDeg: 22, minSpawnDeg: 10, killMs: 500 },
+      switchtrack: { count: 3, radius: 0.45, distance: 14, minSpeedDegPerSec: 10, maxSpeedDegPerSec: 26, rangeYawDeg: 22, minSpawnDeg: 10, killMs: 500, lanes: 3, laneGapDeg: 6 },
       switchflick: { count: 3, radius: 0.45, distance: 14, minSpeedDegPerSec: 10, maxSpeedDegPerSec: 26, rangeYawDeg: 22, minSpawnDeg: 10 },
     });
   });
@@ -51,7 +51,7 @@ describe('resolveParams', () => {
       precision: { live: 12, radius: 0.05, distance: 16, spreadYawDeg: 35, spreadPitchDeg: 1, minSepDeg: 0 },
       tracking: { radius: 1.5, distance: 4, speedDegPerSec: 200, rangeYawDeg: 2, rangePitchDeg: 5, minHoldMs: 50, maxHoldMs: 50 },
       clusters: { total: 60, radius1: 0.4, radius2: 0.6, radius3: 0.05, distance: 12, spreadYawDeg: 27, spreadPitchDeg: 4 },
-      switchtrack: { count: 5, radius: 0.3, distance: 10, minSpeedDegPerSec: 0, maxSpeedDegPerSec: 40, rangeYawDeg: 30, minSpawnDeg: 0, killMs: 1200 },
+      switchtrack: { count: 5, radius: 0.3, distance: 10, minSpeedDegPerSec: 0, maxSpeedDegPerSec: 40, rangeYawDeg: 30, minSpawnDeg: 0, killMs: 1200, lanes: 2, laneGapDeg: 8 },
       switchflick: { count: 1, radius: 0.8, distance: 16, minSpeedDegPerSec: 15, maxSpeedDegPerSec: 15, rangeYawDeg: 8, minSpawnDeg: 20 },
     };
     for (const drill of DRILL_IDS) expect(resolveParams(drill, sets[drill])).toEqual(sets[drill]);
@@ -96,7 +96,7 @@ describe('resolveParams', () => {
         for (const v of [bounds[k].min, bounds[k].max]) {
           const got = resolveParams(drill, { [k]: v }) as unknown as Record<string, number>;
           // Pair and view rules may still override a single extreme; check those separately below.
-          const repaired = ['minDeg', 'maxDeg', 'maxPitchDeg', 'minHoldMs', 'maxHoldMs', 'rangeYawDeg', 'rangePitchDeg', 'live', 'cols', 'rows', 'spacingX', 'spacingY', 'minSpeedDegPerSec', 'maxSpeedDegPerSec'];
+          const repaired = ['minDeg', 'maxDeg', 'maxPitchDeg', 'minHoldMs', 'maxHoldMs', 'rangeYawDeg', 'rangePitchDeg', 'live', 'cols', 'rows', 'spacingX', 'spacingY', 'minSpeedDegPerSec', 'maxSpeedDegPerSec', 'laneGapDeg'];
           // Clusters' spreads are reduced to what its waves can use, and a bound a whole wave does not fit
           // with the other defaults resets the group (clusters.test.ts).
           const clusters = drill === 'clusters' && (k.startsWith('spread') || !clustersFit({ ...DEFAULT_PARAMS.clusters, [k]: v }));
@@ -344,7 +344,9 @@ describe('tightened bounds', () => {
         if (drill === 'clusters' && !clustersFit({ ...DEFAULT_PARAMS.clusters, distance })) continue;
         // Only flicks' ring rule reacts, at short distances: minDeg 8 is below the ring under about 7.6.
         const ringed = drill === 'flicks' ? { minDeg: Math.max(8, 2 * angularRadiusDeg(0.35, distance) + 1) } : {};
-        expect(resolveParams(drill, { distance })).toEqual({ ...DEFAULT_PARAMS[drill], distance, ...ringed });
+        // Switch tracking's lane gap is raised at short distances, where the targets are wider: 2a + SPAWN_GAP_DEG (6 deg by default).
+        const laned = drill === 'switchtrack' ? { laneGapDeg: Math.max(6, 2 * angularRadiusDeg(0.45, distance) + SPAWN_GAP_DEG) } : {};
+        expect(resolveParams(drill, { distance })).toEqual({ ...DEFAULT_PARAMS[drill], distance, ...ringed, ...laned });
       }
     }
     const g = DEFAULT_PARAMS.gridshot;
@@ -416,7 +418,7 @@ describe('sizedParams', () => {
 describe('switchtrack and switchflick params', () => {
   it('hold the specified defaults and bounds', () => {
     const line = { count: 3, radius: 0.45, distance: 14, minSpeedDegPerSec: 10, maxSpeedDegPerSec: 26, rangeYawDeg: 22, minSpawnDeg: 10 };
-    expect(DEFAULT_PARAMS.switchtrack).toEqual({ ...line, killMs: 500 });
+    expect(DEFAULT_PARAMS.switchtrack).toEqual({ ...line, killMs: 500, lanes: 3, laneGapDeg: 6 });
     expect(DEFAULT_PARAMS.switchflick).toEqual(line);
     for (const drill of ['switchtrack', 'switchflick'] as const) {
       const b = PARAM_BOUNDS[drill];
@@ -431,6 +433,54 @@ describe('switchtrack and switchflick params', () => {
     }
     expect(PARAM_BOUNDS.switchtrack.killMs).toEqual({ min: 100, max: 2000, integer: true, multipleOf: 2 });
     expect('killMs' in PARAM_BOUNDS.switchflick).toBe(false);
+    expect(PARAM_BOUNDS.switchtrack.lanes).toEqual({ min: 1, max: 4, integer: true });
+    expect(PARAM_BOUNDS.switchtrack.laneGapDeg).toEqual({ min: 0, max: 15 });
+    expect('lanes' in PARAM_BOUNDS.switchflick).toBe(false);
+  });
+
+  it('switch tracking lanes: the gap clears the targets, every lane is in view and above the floor', () => {
+    const p = resolveParams('switchtrack', { lanes: 4, laneGapDeg: 15, radius: 0.8, distance: 8 });
+    const a = angularRadiusDeg(0.8, 8);
+    expect(p.laneGapDeg).toBeGreaterThanOrEqual(2 * a + SPAWN_GAP_DEG);
+    for (let k = 0; k < p.lanes; k++) {
+      const pitch = lanePitchDeg(p, k);
+      expect(pitch).toBeLessThanOrEqual(viewPitchLimitDeg(0.8, 8) + 1e-9);
+      expect(pitch).toBeGreaterThanOrEqual(minPitchDeg(0.8, 8) - 1e-9);
+    }
+    // Every combination at the editor's edges: in view, above the floor, lanes apart; lanes only lowered if they must.
+    for (const lanes of [1, 2, 3, 4]) {
+      for (const radius of [0.2, 0.45, 0.8]) {
+        for (const distance of [8, 12, 16]) {
+          for (const laneGapDeg of [0, 1, 6, 15]) {
+            const q = resolveParams('switchtrack', { lanes, laneGapDeg, radius, distance });
+            const qa = angularRadiusDeg(radius, distance);
+            expect(q.lanes).toBeLessThanOrEqual(lanes);
+            expect(q.lanes).toBeGreaterThanOrEqual(1);
+            const top = lanePitchDeg(q, q.lanes - 1);
+            const bottom = lanePitchDeg(q, 0);
+            expect(top).toBeLessThanOrEqual(viewPitchLimitDeg(radius, distance) + 1e-9);
+            expect(bottom).toBeGreaterThanOrEqual(minPitchDeg(radius, distance) - 1e-9);
+            if (q.lanes > 1) expect(q.laneGapDeg).toBeGreaterThanOrEqual(2 * qa + SPAWN_GAP_DEG - 1e-9);
+            if (q.lanes < lanes) {
+              // One more lane could not have fitted, even at the smallest gap.
+              const need = 2 * qa + SPAWN_GAP_DEG;
+              const room = Math.min(viewPitchLimitDeg(radius, distance), -minPitchDeg(radius, distance));
+              expect((q.lanes * need) / 2).toBeGreaterThan(room - 1e-9);
+            }
+          }
+        }
+      }
+    }
+  });
+
+  it('switch tracking lanes: the defaults are kept; a gap too small is raised, one too large is cut', () => {
+    expect(resolveParams('switchtrack')).toMatchObject({ lanes: 3, laneGapDeg: 6 });
+    const a = angularRadiusDeg(0.8, 14);
+    expect(resolveParams('switchtrack', { radius: 0.8, laneGapDeg: 1 }).laneGapDeg).toBeCloseTo(2 * a + SPAWN_GAP_DEG, 12);
+    expect(resolveParams('switchtrack', { lanes: 1, laneGapDeg: 0 })).toMatchObject({ lanes: 1 });
+    const cut = resolveParams('switchtrack', { lanes: 4, laneGapDeg: 15, distance: 16, radius: 0.2 });
+    expect(cut.lanes).toBe(4);
+    expect(cut.laneGapDeg).toBeLessThan(15);
   });
 
   it('killMs: a whole even number of ms in 100..2000, else the default', () => {

@@ -1,4 +1,4 @@
-import { strafeFits, type StrafeParams } from './strafe';
+import { SPAWN_GAP_DEG, strafeFits, type LanedStrafeParams, type StrafeParams } from './strafe';
 import { EYE, NO_MODIFIERS, NO_VARIANT, WALL, type DrillId, type Modifiers, type Variant } from './types';
 
 /** World units for sizes and distances; the grid is centred on the crosshair's rest direction. */
@@ -30,8 +30,8 @@ export interface ClustersParams {
 
 /** Switch flicking: a StrafeLine of `count` targets, one click kills each. */
 export type SwitchFlickParams = StrafeParams;
-/** Switch tracking: the same line; a target dies after `killMs` of damage (TICK_MS a tick, held and on it). */
-export interface SwitchTrackParams extends StrafeParams { killMs: number }
+/** Switch tracking: the same line in `lanes` height lanes; a target dies after `killMs` of damage (TICK_MS a tick, held and on it). */
+export interface SwitchTrackParams extends LanedStrafeParams { killMs: number }
 
 export interface DrillParamsOf {
   gridshot: GridshotParams;
@@ -52,7 +52,7 @@ export const DEFAULT_PARAMS: DrillParamsOf = {
   precision: { live: 6, radius: 0.14, distance: 14, spreadYawDeg: 22, spreadPitchDeg: 9, minSepDeg: 2 },
   tracking: { radius: 0.5, distance: 14, speedDegPerSec: 22, rangeYawDeg: 24, rangePitchDeg: 9, minHoldMs: 350, maxHoldMs: 1400 },
   clusters: { total: 150, radius1: 0.3, radius2: 0.45, radius3: 0.09, distance: 14, spreadYawDeg: 22, spreadPitchDeg: 13 },
-  switchtrack: { count: 3, radius: 0.45, distance: 14, minSpeedDegPerSec: 10, maxSpeedDegPerSec: 26, rangeYawDeg: 22, minSpawnDeg: 10, killMs: 500 },
+  switchtrack: { count: 3, radius: 0.45, distance: 14, minSpeedDegPerSec: 10, maxSpeedDegPerSec: 26, rangeYawDeg: 22, minSpawnDeg: 10, killMs: 500, lanes: 3, laneGapDeg: 6 },
   switchflick: { count: 3, radius: 0.45, distance: 14, minSpeedDegPerSec: 10, maxSpeedDegPerSec: 26, rangeYawDeg: 22, minSpawnDeg: 10 },
 };
 
@@ -164,7 +164,12 @@ export const PARAM_BOUNDS: { [D in DrillId]: { [K in keyof DrillParamsOf[D]]: Pa
     spreadYawDeg: { min: 1, max: 35 },
     spreadPitchDeg: { min: 1, max: 25 },
   },
-  switchtrack: { ...STRAFE_BOUNDS, killMs: { min: 100, max: 2000, integer: true, multipleOf: 2 } },
+  switchtrack: {
+    ...STRAFE_BOUNDS,
+    killMs: { min: 100, max: 2000, integer: true, multipleOf: 2 },
+    lanes: { min: 1, max: 4, integer: true },
+    laneGapDeg: { min: 0, max: 15 },
+  },
   switchflick: STRAFE_BOUNDS,
 };
 
@@ -195,6 +200,11 @@ export const PARAM_BOUNDS: { [D in DrillId]: { [K in keyof DrillParamsOf[D]]: Pa
  * - switchtrack, switchflick: minSpeedDegPerSec <= maxSpeedDegPerSec, else both defaults.
  *   rangeYawDeg is reduced to the view's yaw limit. Then count is lowered (not below 1, which
  *   always fits) until the line holds count targets with a spawn gap each (strafeFits).
+ * - switchtrack lanes: the lanes sit at +-(lanes - 1) / 2 * laneGapDeg, so the outer ones must stay
+ *   in the view (viewPitchLimitDeg) and above the floor (minPitchDeg), and neighbours must clear
+ *   each other by a target's width and a spawn gap (2a + SPAWN_GAP_DEG). laneGapDeg is raised to
+ *   that least gap, then cut to the largest the view and floor allow; if the least gap does not fit
+ *   either, lanes is lowered until it does (1 always fits, and then the gap is moot).
  */
 export function resolveParams<D extends DrillId>(drill: D, partial?: Partial<DrillParamsOf[D]>): DrillParamsOf[D] {
   const def = DEFAULT_PARAMS[drill] as unknown as Record<string, number>;
@@ -274,6 +284,13 @@ export function resolveParams<D extends DrillId>(drill: D, partial?: Partial<Dri
     }
     out.rangeYawDeg = Math.min(out.rangeYawDeg, viewYawLimitDeg(out.radius, out.distance));
     while (out.count > 1 && !strafeFits(out as unknown as StrafeParams)) out.count--;
+  }
+  if (drill === 'switchtrack') {
+    const least = 2 * angularRadiusDeg(out.radius, out.distance) + SPAWN_GAP_DEG;
+    // The outer lanes sit (lanes - 1) / 2 gaps from eye level; the nearer of the view and the floor limits them.
+    const reach = Math.min(viewPitchLimitDeg(out.radius, out.distance), -minPitchDeg(out.radius, out.distance));
+    while (out.lanes > 1 && (reach * 2) / (out.lanes - 1) < least) out.lanes--;
+    if (out.lanes > 1) out.laneGapDeg = Math.min(Math.max(out.laneGapDeg, least), (reach * 2) / (out.lanes - 1));
   }
   return out as unknown as DrillParamsOf[D];
 }

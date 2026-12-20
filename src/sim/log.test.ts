@@ -235,7 +235,7 @@ const NON_DEFAULT: { [D in DrillId]: Partial<DrillParamsOf[D]> } = {
   precision: { live: 4, radius: 0.2, distance: 12, spreadYawDeg: 15, spreadPitchDeg: 4, minSepDeg: 3 },
   tracking: { radius: 0.4, distance: 15, speedDegPerSec: 45, rangeYawDeg: 15, rangePitchDeg: 6, minHoldMs: 200, maxHoldMs: 900 },
   clusters: { total: 240, radius1: 0.2, radius2: 0.3, radius3: 0.08, distance: 12, spreadYawDeg: 20, spreadPitchDeg: 9 },
-  switchtrack: { count: 4, radius: 0.6, distance: 12, minSpeedDegPerSec: 6, maxSpeedDegPerSec: 18, rangeYawDeg: 26, minSpawnDeg: 8, killMs: 300 },
+  switchtrack: { count: 4, radius: 0.6, distance: 12, minSpeedDegPerSec: 6, maxSpeedDegPerSec: 18, rangeYawDeg: 26, minSpawnDeg: 8, killMs: 300, lanes: 2, laneGapDeg: 9 },
   switchflick: { count: 5, radius: 0.5, distance: 13, minSpeedDegPerSec: 12, maxSpeedDegPerSec: 30, rangeYawDeg: 28, minSpawnDeg: 12 },
 };
 

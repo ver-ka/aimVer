@@ -662,7 +662,8 @@ function nearestOnLine(run: Run, aim: Aim, not: number): Target {
  */
 export function strafeClip(drill: 'switchtrack' | 'switchflick', seed: number, fromMs: number): { input: ClipInput; seamErr: number; lastPopMs: number } {
   const s = STRAFE_STYLE;
-  const cfg: RunConfig = { ...stillRun(drill).cfg, seed, durationMs: 120_000 };
+  // Switch tracking in one lane: the clip is pinned to the single eye-level line (its default is now three lanes).
+  const cfg: RunConfig = { ...(drill === 'switchtrack' ? stillRun('switchtrack', { lanes: 1 }) : stillRun('switchflick')).cfg, seed, durationMs: 120_000 };
   const m = new Mirror(cfg);
   const run = m.run;
   const end = fromMs + clipMs(drill);
