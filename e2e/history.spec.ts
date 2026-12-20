@@ -219,6 +219,12 @@ test('switching runs: today\'s rules count as kills and a best; older ones are d
   // an older switch flicking score reads as plain points, with no rating
   await expect(rows(page).nth(3).getByTestId('hist-row-score')).toHaveText('2400');
   await noSentences(page, 'history');
+
+  // opened, it shows no best: today's kills best is not a comparison for a points score
+  await rows(page).nth(3).click();
+  const detail = page.getByTestId('hist-detail');
+  await expect(detail.getByTestId('result-score')).toHaveText('2400');
+  await expect(detail.getByTestId('result-best')).toHaveText('-');
 });
 
 test('opening a run: with its log the full result, without it numbers only', async ({ page }) => {

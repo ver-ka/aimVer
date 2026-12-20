@@ -79,7 +79,10 @@ function RunOpen({ run, model, cache }: { run: RunSummary; model: HistoryModel; 
   if (replayable && loaded === null) return null;
   // A funbox run shows its twist's own best, as its result screen did; a daily run is in no series and shows none.
   const funbox = isFunboxRun(run);
-  const best = isPlainRun(run)
+  // a switching run of older rules is points, and the best is of today's kills: no comparison across them
+  const best = isSwitchDrill(run.drill) && !isCurrentRun(run)
+    ? null
+    : isPlainRun(run)
     ? bestOf(model.byKey.get(keyOf(run.drill, run.durationMs))?.values)
     : funbox
       ? bestOf(model.funbox.get(bestKey(run.drill, run.durationMs, run.twist))?.values)
