@@ -1,6 +1,6 @@
 import { ROUTINES, routineOf, type RoutineId } from '../../preset';
 import { formatScoreFigure } from '../../game/setup';
-import type { DrillId } from '../../sim';
+import { SWITCH_RULES, isSwitchDrill, type DrillId } from '../../sim';
 import { countsForRoutine, isCurrentPlaylist, type PlaylistResult, type RunSummary } from '../../store';
 import { easternDay } from '../../time/eastern';
 import { SKILLS } from '../home/skills';
@@ -107,8 +107,10 @@ export type LevelHint = { kind: 'up' | 'down'; to: number };
 /** A result's judged steps: not warm-ups, and of a drill with thresholds (a corrupt step or an unknown drill is not judged). */
 function judged(r: PlaylistResult): { acc: number; drill: DrillId }[] {
   if (!Array.isArray(r.steps)) return [];
+  // a switching step of before the rework carries click-era numbers: it is not judged against today's thresholds
+  const old = r.switchRules !== SWITCH_RULES;
   return r.steps.flatMap((s, i) =>
-    !s || isWarmup(r, i) || !Object.hasOwn(ACCURACY_THRESHOLDS, s.drill) ? [] : [{ drill: s.drill, acc: stepAccuracy(s.drill, s.score, s.accuracy) }],
+    !s || isWarmup(r, i) || (old && isSwitchDrill(s.drill)) || !Object.hasOwn(ACCURACY_THRESHOLDS, s.drill) ? [] : [{ drill: s.drill, acc: stepAccuracy(s.drill, s.score, s.accuracy) }],
   );
 }
 

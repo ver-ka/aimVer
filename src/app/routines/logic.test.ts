@@ -228,6 +228,20 @@ describe('results with a switching step and no switching rules number', () => {
   });
 });
 
+describe('old switching results are not judged on their switch flicking step', () => {
+  // click-era: switch flicking carried click accuracy, not hold time, so it is not comparable to today's thresholds
+  const oldFlick = (at: string, acc = 0.8, others: S[] = []) => result(core(2), at, [{ drill: 'switchflick', acc }, ...others]);
+  const newFlick = (at: string, others: S[] = []) => result(core(2), at, [{ drill: 'switchflick', acc: 0.9, score: 40 }, ...others], { switchRules: SWITCH_RULES });
+  it('three old results with only a click-era switch flicking step give no hint', () => {
+    expect(levelSuggestion([oldFlick(T(3)), oldFlick(T(2)), oldFlick(T(1))], 2, 3)).toBeNull();
+  });
+  it('a mixed window judges the old result on its other steps only', () => {
+    const g = [{ drill: 'gridshot' as const, acc: 0.9 }];
+    // the old result's click-era 0.05 would have read weak; it is skipped, so the window is strong
+    expect(levelSuggestion([newFlick(T(3), g), newFlick(T(2), g), oldFlick(T(1), 0.05, g)], 2, 3)).toEqual({ kind: 'up', to: 3 });
+  });
+});
+
 describe('playing the switching routine at a good level', () => {
   // Real switch flicking sims on the routine's own level-1 params: the button is held for the whole run, and the
   // aim snaps to a target `travelMs` after the last kill (or the start), then stays on it until it dies.
@@ -281,7 +295,7 @@ describe('levelSuggestion', () => {
     expect(levelSuggestion([t(65, T(3)), t(65, T(2)), t(65, T(1))], 2, 3)).toEqual({ kind: 'up', to: 3 });
   });
   it('switchtrack up threshold 0.8', () => {
-    const t = (acc: number, at: string) => result(core(2), at, [{ drill: 'switchtrack', acc }]);
+    const t = (acc: number, at: string) => result(core(2), at, [{ drill: 'switchtrack', acc }], { switchRules: SWITCH_RULES });
     expect(levelSuggestion([t(0.8, T(3)), t(0.8, T(2)), t(0.79, T(1))], 2, 3)).toBeNull();
     expect(levelSuggestion([t(0.8, T(3)), t(0.8, T(2)), t(0.8, T(1))], 2, 3)).toEqual({ kind: 'up', to: 3 });
   });
