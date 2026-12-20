@@ -549,27 +549,41 @@ test('switch tracking: a scripted hold kills targets; the result shows kills and
   await page.goto(SCRIPTED_URL.replace('gridshot', 'switchtrack'));
   await playScript(page, evs, SCRIPTED_MS);
   await expect(page.getByTestId('result-score')).toHaveText(new RegExp(`^${score} kills?$`));
+  await expect(page.getByTestId('hud-primary')).toHaveText(String(score));
   const accuracy = (await page.getByTestId('result-accuracy').textContent())!;
   expect(accuracy).toMatch(/^\d+(\.\d+)?%$/);
   expect(parseFloat(accuracy)).toBeGreaterThan(0);
   await expectStats(page, ['accuracy', 'kps', 'kill', 'consistency']);
   await expect(page.getByTestId('result-stat-accuracy')).toHaveText(/^\d+(\.\d+)?%$/);
+  await expect(page.getByTestId('result-hitmap')).toHaveCount(0);
   await noSentences(page);
 });
 
-test('switch flicking: scripted clicks score like gridshot', async ({ page }) => {
+test('switch flicking: a scripted hold kills targets it rests on; the HUD and result show kills, with no hit map', async ({ page }) => {
   const cfg = { drill: 'switchflick' as const, seed: 1, durationMs: SCRIPTED_MS, degPerCount: K };
   const { evs, score } = scriptFor(cfg);
   expect(score).toBeGreaterThan(0);
+  // a hold drill: one press at the start, one release at the end, and no click in between
+  expect(evs.filter((e) => e[1] === 1)).toHaveLength(1);
+  expect(evs.filter((e) => e[1] === 5)).toHaveLength(1);
   await withStart(page, 'countdown');
   await page.goto(SCRIPTED_URL.replace('gridshot', 'switchflick'));
   await playScript(page, evs, SCRIPTED_MS);
-  await expect(page.getByTestId('result-score')).toHaveText(String(score));
-  expect(score % 50).toBe(0);
-  await expectStats(page, ['hits', 'misses', 'kps', 'kill', 'consistency']);
+  await expect(page.getByTestId('result-score')).toHaveText(new RegExp(`^${score} kills?$`));
+  // the HUD's last frame shows the kills
+  await expect(page.getByTestId('hud-primary')).toHaveText(String(score));
+  const accuracy = (await page.getByTestId('result-accuracy').textContent())!;
+  expect(accuracy).toMatch(/^\d+(\.\d+)?%$/);
+  expect(parseFloat(accuracy)).toBeGreaterThan(0);
+  await expectStats(page, ['accuracy', 'kps', 'kill', 'consistency']);
+  // no hit map and no miss marks: a hit or a miss is not a click here
+  await expect(page.getByTestId('result-hitmap')).toHaveCount(0);
+  await expect(page.getByTestId('graph-miss')).toHaveCount(0);
   await noSentences(page);
+  // saved as a run under today's switching rules, its kills the hits and the shots
+  const [saved] = (await savedSummaries(page)) as unknown as { drill: string; score: number; hits: number; shots: number; switchRules?: number }[];
+  expect(saved).toMatchObject({ drill: 'switchflick', score, hits: score, shots: score, switchRules: 2 });
 });
-
 
 test('free aim turns the view before the start, with no clock running and nothing saved', async ({ page }) => {
   await page.goto(URL);

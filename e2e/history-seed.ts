@@ -1,6 +1,6 @@
 import { expect, type Page } from '@playwright/test';
 import { presetHash, stepConfig, type Preset } from '../src/preset';
-import { RULES_VERSION, type DrillId, type RunConfig, type RunLog } from '../src/sim';
+import { RULES_VERSION, SWITCH_RULES, isSwitchDrill, type DrillId, type RunConfig, type RunLog } from '../src/sim';
 import type { PlaylistResult, RunSummary } from '../src/store';
 import { K, logOf, scriptFor } from './scripts';
 
@@ -24,9 +24,12 @@ export interface Seed {
   playlists: PlaylistResult[];
 }
 
-/** A run summary with the fields a test does not care about filled in. */
+/**
+ * A run summary with the fields a test does not care about filled in. A switching run is under today's
+ * switching rules unless `over` says otherwise (`switchRules: undefined` for an older-rules run).
+ */
 export function summary(over: Partial<RunSummary> & { id: string; at: string }): RunSummary {
-  return {
+  const made: RunSummary = {
     drill: 'gridshot',
     durationMs: 30000,
     seed: 1,
@@ -43,6 +46,8 @@ export function summary(over: Partial<RunSummary> & { id: string; at: string }):
     rules: RULES_VERSION,
     ...over,
   };
+  if (isSwitchDrill(made.drill) && !('switchRules' in over)) made.switchRules = SWITCH_RULES;
+  return made;
 }
 
 /** A single-drill run with a realistic scripted log; its summary holds what the log replays to. */
@@ -94,6 +99,7 @@ export function playlistWithLogs(id: string, at: string, preset: Preset, seed = 
     cm360: 34,
     gameId: null,
     raw: true,
+    ...(preset.steps.some((s) => isSwitchDrill(s.drill)) && { switchRules: SWITCH_RULES }),
   };
   return { result, runs, logs };
 }

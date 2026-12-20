@@ -169,8 +169,8 @@ test.describe('determinism', () => {
       if (r.drill === 'tracking') {
         expect(r.onTargetPct, name).toBeGreaterThan(0);
         expect(r.onTargetPct, name).toBeLessThan(100);
-      } else if (r.drill === 'switchtrack') {
-        // no misses (its hits are its kills): the held-on-target ratio is what is partial
+      } else if (r.drill === 'switchtrack' || r.drill === 'switchflick') {
+        // hold drills, no misses (their hits are their kills): the held-on-target ratio is what is partial
         expect(r.hits, name).toBeGreaterThan(0);
         expect(r.accuracy, name).toBeGreaterThan(0);
         expect(r.accuracy, name).toBeLessThan(1);

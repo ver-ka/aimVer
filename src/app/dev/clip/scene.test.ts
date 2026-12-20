@@ -5,8 +5,8 @@ import { POP_MS } from '../../../render/pop';
 import { stillScene } from '../still/scene';
 import { CLIP_BYTES_MAX, CLIP_FPS, CLIP_HEIGHT, CLIP_WIDTH, STRAFE_CLIPS, clipAimEnds, clipFov, clipFrames, clipInput, clipMs, clipPlayer, strafeClip, trackingSeamError, type ClipFrame } from './scene';
 
-// Switchtrack holds rather than clicks: its kills are tested on their own below.
-const CLICKERS = DRILL_IDS.filter((d) => d !== 'tracking' && d !== 'switchtrack');
+// The switching drills hold rather than click: their kills are tested on their own below.
+const CLICKERS = DRILL_IDS.filter((d) => d !== 'tracking' && d !== 'switchtrack' && d !== 'switchflick');
 const FRAME_MS = 1000 / CLIP_FPS;
 
 const places = (l: readonly Target[]) => l.map(({ x, y, z, r }) => ({ x, y, z, r })).sort((a, b) => a.x - b.x || a.y - b.y || a.z - b.z);
@@ -133,12 +133,12 @@ describe('clip scenes', () => {
     for (const f of frames(d)) expect(f.targets).toHaveLength(3);
   });
 
-  test("switchtrack: the button pressed at the first frame and never let go; several kills, each popping its target, none ringing at the seam; health drawn as it drains", () => {
-    const input = clipInput('switchtrack');
-    const end = input.fromMs + clipMs('switchtrack');
+  test.each(['switchtrack', 'switchflick'] as const)("%s: the button pressed at the first frame and never let go; several kills, each popping its target, none ringing at the seam; health drawn as it drains", (d) => {
+    const input = clipInput(d);
+    const end = input.fromMs + clipMs(d);
     const downs = input.evs.filter(([, kind]) => kind === 1);
     expect(downs.map(([t]) => t)).toEqual([input.fromMs]);
-    const all = frames('switchtrack');
+    const all = frames(d);
     expect(all[0].pops).toEqual([]);
     const pops = all.flatMap((f) => f.pops.map((p) => ({ ...p, frame: f.t })));
     expect(pops.length).toBeGreaterThanOrEqual(4);
@@ -156,8 +156,12 @@ describe('clip scenes', () => {
     }
     // some target is part drained on some frame
     expect(all.some((f) => f.health!.some((h) => h < 0.5))).toBe(true);
-    // the other drills draw no health
-    expect(frames('switchflick')[0].health).toBeNull();
+  });
+
+  test('switchtrack: the clip shows the three lanes (a target at each height, one after another)', () => {
+    const heights = new Set<number>();
+    for (const f of frames('switchtrack')) for (const t of f.targets) heights.add(Math.round(anglesTo(t.x, t.y, t.z).pitch));
+    for (const h of [-6, 0, 6]) expect(heights).toContain(h);
   });
 
   // Node runs scripts/clips.mts by type stripping, so it imports nothing from the app and writes the

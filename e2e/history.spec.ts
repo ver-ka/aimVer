@@ -192,6 +192,35 @@ test('recent rows: newest first, bests marked, older rules dim', async ({ page }
   await expect(rows(page).nth(4).getByTestId('hist-pb')).toHaveCount(f.g3.score > f.g2.score ? 1 : 0);
 });
 
+test('switching runs: today\'s rules count as kills and a best; older ones are dim, plain points, never a best', async ({ page }) => {
+  // a click-era switch flicking run (points, no switchRules) and an older switch tracking run, both before today's runs
+  const oldFlick = summary({ id: 'of', at: ago(4), drill: 'switchflick', score: 2400, hits: 48, shots: 50, accuracy: 0.96, switchRules: undefined });
+  const oldTrack = summary({ id: 'ot', at: ago(3), drill: 'switchtrack', score: 99, hits: 99, shots: 99, accuracy: 0.5, switchRules: undefined });
+  const flick = runWithLog('nf', ago(2), 'switchflick', 30000);
+  const track = runWithLog('nt', ago(1), 'switchtrack', 30000);
+  expect(flick.run.switchRules).toBe(2);
+  await page.goto('/history');
+  await seedHistory(page, { runs: [oldFlick, oldTrack, flick.run, track.run], logs: [{ id: 'nf', log: flick.log }, { id: 'nt', log: track.log }] });
+  await openHistory(page);
+  await expect(rows(page)).toHaveCount(4);
+  // newest first: switch tracking, switch flicking (today's), then the two older ones
+  const names = await rows(page).locator('.hs-name').allInnerTexts();
+  expect(names).toEqual(['switch tracking', 'switch flicking', 'switch tracking', 'switch flicking']);
+  await expect(rows(page).nth(0).getByTestId('hist-row-score')).toHaveText(`${track.run.score} kills`);
+  await expect(rows(page).nth(1).getByTestId('hist-row-score')).toHaveText(`${flick.run.score} kills`);
+  for (const i of [0, 1]) {
+    await expect(rows(page).nth(i)).not.toHaveClass(/hs-old/);
+    await expect(rows(page).nth(i).getByTestId('hist-pb')).toHaveCount(1);
+  }
+  for (const i of [2, 3]) {
+    await expect(rows(page).nth(i)).toHaveClass(/hs-old/);
+    await expect(rows(page).nth(i).getByTestId('hist-pb')).toHaveCount(0);
+  }
+  // an older switch flicking score reads as plain points, with no rating
+  await expect(rows(page).nth(3).getByTestId('hist-row-score')).toHaveText('2400');
+  await noSentences(page, 'history');
+});
+
 test('opening a run: with its log the full result, without it numbers only', async ({ page }) => {
   const f = await seeded(page);
   const g3 = rows(page).nth(4);

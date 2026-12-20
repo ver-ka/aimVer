@@ -80,27 +80,37 @@ describe('still scenes', () => {
     expect(Math.hypot(want.yaw, want.pitch)).toBeGreaterThan(2);
   });
 
-  it('the switching drills: three targets on the line, at eye level and one distance; switch tracking with its middle target part drained', () => {
+  it('the switching drills: three targets at one distance; switch tracking one in each lane and part drained, switch flicking spread over its area', () => {
     for (const name of ['switchtrack', 'switchflick'] as const) {
       const { targets, health } = stillScene(name);
       expect(targets).toHaveLength(3);
-      for (const t of targets) {
-        expect(t.y).toBeCloseTo(EYE.y, 9);
-        expect(Math.hypot(t.x - EYE.x, t.z - EYE.z)).toBeCloseTo(14, 6);
-      }
-      // apart: no two touch
-      const yaws = targets.map((t) => anglesTo(t.x, t.y, t.z).yaw).sort((a, b) => a - b);
-      expect(yaws[1] - yaws[0]).toBeGreaterThan(4);
-      expect(yaws[2] - yaws[1]).toBeGreaterThan(4);
+      for (const t of targets) expect(Math.hypot(t.x - EYE.x, t.y - EYE.y, t.z - EYE.z)).toBeCloseTo(14, 6);
       if (name === 'switchflick') expect(health).toBeUndefined();
     }
+    // switch tracking: a target in each of the three lanes (6 degrees apart, centred on eye level), the yaws apart so no two touch
     const { targets, health } = stillScene('switchtrack');
+    const at = targets.map((t) => anglesTo(t.x, t.y, t.z));
+    expect(at.map((a) => Math.round(a.pitch)).sort((a, b) => a - b)).toEqual([-6, 0, 6]);
+    const yaws = at.map((a) => a.yaw).sort((a, b) => a - b);
+    expect(yaws[1] - yaws[0]).toBeGreaterThan(4);
+    expect(yaws[2] - yaws[1]).toBeGreaterThan(4);
     expect(health).toHaveLength(3);
     const middle = [...targets].sort((p, q) => anglesTo(p.x, p.y, p.z).yaw - anglesTo(q.x, q.y, q.z).yaw)[1];
     const k = targets.indexOf(middle);
     // held 300 ms of its 500: 0.4 left
     expect(health![k]).toBeCloseTo(0.4, 9);
     expect(health!.filter((_, i) => i !== k)).toEqual([1, 1]);
+    // switch flicking: inside the 40 by 15 degree area (half-extents 20 and 7.5), no two touching, at different heights and yaws
+    const flick = stillScene('switchflick').targets.map((t) => anglesTo(t.x, t.y, t.z));
+    for (const a of flick) {
+      expect(Math.abs(a.yaw)).toBeLessThanOrEqual(20);
+      expect(Math.abs(a.pitch)).toBeLessThanOrEqual(7.5);
+    }
+    for (let i = 0; i < 3; i++) for (let j = i + 1; j < 3; j++) expect(Math.hypot(flick[i].yaw - flick[j].yaw, flick[i].pitch - flick[j].pitch)).toBeGreaterThan(4);
+    const fp = flick.map((a) => a.pitch);
+    expect(Math.max(...fp) - Math.min(...fp)).toBeGreaterThan(5);
+    const fy = flick.map((a) => a.yaw);
+    expect(Math.max(...fy) - Math.min(...fy)).toBeGreaterThan(6);
   });
 
   it('isStillName', () => {

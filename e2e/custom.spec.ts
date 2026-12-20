@@ -283,7 +283,7 @@ test('a clusters step: its length fixed at its cap, no modifiers, its own params
   await noSentences(page);
 });
 
-test('the custom editor edits count and killMs', async ({ page }) => {
+test('the custom editor edits the switching drills: targets, kill time, lanes and lane gap; spreads and hold time', async ({ page }) => {
   await newOne(page);
   await page.getByTestId('add-drill').selectOption('switchtrack');
   await page.getByRole('button', { name: 'add step' }).click();
@@ -291,6 +291,12 @@ test('the custom editor edits count and killMs', async ({ page }) => {
   await expect(step(page, 1)).toContainText('kill');
   await expect(page.getByTestId('step-1-count')).toHaveValue('3');
   await expect(page.getByTestId('step-1-killMs')).toHaveValue('500');
+  // the lanes, new with the rework
+  await expect(step(page, 1)).toContainText('lanes');
+  await expect(step(page, 1)).toContainText('lane gap');
+  await expect(page.getByTestId('step-1-lanes')).toHaveValue('3');
+  await expect(page.getByTestId('step-1-laneGapDeg')).toHaveValue('6');
+  await expect(page.getByTestId('step-1-holdMs')).toHaveCount(0);
   await expect(page.getByTestId('step-1-sudden-on')).toHaveCount(0);
   const field = async (key: string, typed: string, shown: string) => {
     await page.getByTestId(`step-1-${key}`).fill(typed);
@@ -299,14 +305,29 @@ test('the custom editor edits count and killMs', async ({ page }) => {
   };
   await field('count', '4', '4');
   await field('killMs', '800', '800');
-  expect((await stored(page))[0].steps[1]).toMatchObject({ drill: 'switchtrack', params: { count: 4, killMs: 800 } });
+  await field('lanes', '2', '2');
+  await field('laneGapDeg', '8', '8');
+  expect((await stored(page))[0].steps[1]).toMatchObject({ drill: 'switchtrack', params: { count: 4, killMs: 800, lanes: 2, laneGapDeg: 8 } });
   await page.reload();
   await expect(page.getByTestId('step-1-count')).toHaveValue('4');
   await expect(page.getByTestId('step-1-killMs')).toHaveValue('800');
-  // switch flicking has a count but no kill time
+  await expect(page.getByTestId('step-1-lanes')).toHaveValue('2');
+  await expect(page.getByTestId('step-1-laneGapDeg')).toHaveValue('8');
+  // switch flicking: a count, its two spreads and a hold time; no kill time and no lanes
   await page.getByTestId('step-1-drill').selectOption('switchflick');
+  await expect(step(page, 1)).toContainText('hold time');
+  await expect(step(page, 1)).toContainText('spread x');
+  await expect(step(page, 1)).toContainText('spread y');
   await expect(page.getByTestId('step-1-count')).toBeVisible();
+  await expect(page.getByTestId('step-1-holdMs')).toHaveValue('200');
+  await expect(page.getByTestId('step-1-spreadYawDeg')).toHaveValue('20');
+  await expect(page.getByTestId('step-1-spreadPitchDeg')).toHaveValue('7.5');
   await expect(page.getByTestId('step-1-killMs')).toHaveCount(0);
+  await expect(page.getByTestId('step-1-lanes')).toHaveCount(0);
+  await expect(page.getByTestId('step-1-laneGapDeg')).toHaveCount(0);
+  await field('holdMs', '300', '300');
+  await field('spreadYawDeg', '15', '15');
+  expect((await stored(page))[0].steps[1]).toMatchObject({ drill: 'switchflick', params: { holdMs: 300, spreadYawDeg: 15 } });
   await noSentences(page);
 });
 

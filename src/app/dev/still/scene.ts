@@ -34,6 +34,8 @@ export interface StillScene {
 }
 
 const SEED = 0x5717;
+/** Switch flicking's still run: a seed whose first three targets all stand on the right of its area, for the card's text on the left (found by searching seeds from SEED). */
+export const STILL_FLICK_SEED = 0x5908;
 const RUN_MS = 30000;
 /** The turn per mouse count of the clicks below; small, so a turn lands on a target's centre. */
 const DEG_PER_COUNT = 0.022;
@@ -76,12 +78,12 @@ export function stillRun<D extends DrillId>(drill: D, params?: Partial<DrillPara
 export const STILL_HITS = { gridshot: 54, flicks: 7, precision: 24, clusters: 0 } as const;
 export const STILL_TRACKING_MS = 1200;
 /**
- * The switching drills' stills: the line this many ms in, where its three targets are about five
- * degrees apart and close together (6708: yaw -3.9, 1.0 and 6.4; 16948: -1.1, 4.3 and 9.9).
- * Switchtrack's has been held on its middle target for its last STILL_HELD_MS, so that target is part
- * drained.
+ * Switch tracking's still: its three lanes this many ms in, one target in each lane and the three
+ * about five and seven degrees apart in yaw (10000: yaw -8.0, -3.4 and 3.9). The middle one (in yaw) has
+ * been held on for its last STILL_HELD_MS, so that target is part drained. Switch flicking's still is
+ * the first three still targets of a run (STILL_FLICK_SEED), none yet held.
  */
-export const STILL_STRAFE_MS = { switchtrack: 6708, switchflick: 16948 } as const;
+export const STILL_STRAFE_MS = 10000;
 export const STILL_HELD_MS = 300;
 
 /** A target's yaw, degrees. */
@@ -108,8 +110,10 @@ export function stillHold(r: Run, id: number, from: number, to: number): number[
  * The switching stills' cameras: the line's three targets centred about 65% across the frame and
  * two thirds down, under the card's figures and beside its play link, at 1440 and at 390.
  */
-const STRAFE_AIM: Record<'switchtrack' | 'switchflick', Aim> = { switchtrack: { yaw: 8.85, pitch: 4.5 }, switchflick: { yaw: 12.8, pitch: 4.5 } };
+const STRAFE_AIM: Record<'switchtrack' | 'switchflick', Aim> = { switchtrack: { yaw: 10.2, pitch: 7.6 }, switchflick: { yaw: -4.8, pitch: 2.5 } };
 const STRAFE_FOV = 30;
+/** Switch tracking's three lanes are taller than the old line: wider, so the top target clears the card's rank. */
+const TRACK_FOV = 38;
 
 const finderBlock = () => new FinderBlock(blockConfig(SEED, DEG_PER_COUNT));
 
@@ -138,21 +142,22 @@ export function stillScene(name: StillName): StillScene {
       r.advance(STILL_TRACKING_MS);
       return { targets: stillPlay(r, 0), aim: { yaw: 25.7, pitch: -1.2 }, fov: 14 };
     }
-    // The line STILL_STRAFE_MS in: its three targets low across the middle and the right of the card,
-    // below its figures; switchtrack's middle one part drained by a hold.
-    case 'switchflick': {
-      const r = stillRun('switchflick');
-      r.advance(STILL_STRAFE_MS.switchflick);
-      return { targets: stillPlay(r, 0), aim: STRAFE_AIM.switchflick, fov: STRAFE_FOV };
-    }
+    // The field's first three targets, still, a triangle across the right of its 40 by 15
+    // degree area, in the middle and the right of the card.
+    case 'switchflick':
+      return { targets: stillPlay(new Run({ ...stillRun('switchflick').cfg, seed: STILL_FLICK_SEED }), 0), aim: STRAFE_AIM.switchflick, fov: STRAFE_FOV };
+    // The three lanes STILL_STRAFE_MS in: one target in each, stepping down across the middle and the
+    // right of the card, below its figures; the middle one (in yaw) part drained by a hold.
     case 'switchtrack': {
-      // One lane: this still and its clip are pinned to the single eye-level line (switch tracking now defaults to three lanes).
-      const r = stillRun('switchtrack', { lanes: 1 });
-      const at = STILL_STRAFE_MS.switchtrack;
+      const r = stillRun('switchtrack');
+      const at = STILL_STRAFE_MS;
+      // the target that is the middle one in yaw at the still (a copy of the run, so no target is moved)
+      const probe = stillRun('switchtrack');
+      probe.advance(at);
+      const middle = [...probe.targets()].sort((p, q) => yawOf(p) - yawOf(q))[1];
       r.advance(at - STILL_HELD_MS);
-      const middle = [...r.targets()].sort((p, q) => yawOf(p) - yawOf(q))[1];
       const health = stillHold(r, middle.id, at - STILL_HELD_MS, at);
-      return { targets: stillPlay(r, 0), aim: STRAFE_AIM.switchtrack, fov: STRAFE_FOV, health };
+      return { targets: stillPlay(r, 0), aim: STRAFE_AIM.switchtrack, fov: TRACK_FOV, health };
     }
     // The whole first wave.
     case 'clusters':

@@ -1,4 +1,4 @@
-import { Run, aimDir, anglesTo, mulberry32, rayHitsSphere, EYE, type Aim, type DrillId, type RunConfig, type Target, type Vec3 } from '../../../sim';
+import { Run, aimDir, anglesTo, isSwitchDrill, mulberry32, rayHitsSphere, EYE, type Aim, type DrillId, type RunConfig, type Target, type Vec3 } from '../../../sim';
 import { POP_MS } from '../../../render/pop';
 import { CLIP_FPS, clipMs } from '../../home/clips';
 import { STILL_HITS, stillPlay, stillRun, stillScene, type Driven } from '../still/scene';
@@ -627,11 +627,11 @@ function trackingClip(): ClipInput {
 
 /**
  * How a player plays the line, ms: a rest after a kill (the aim coasting to a stop), a flick to the
- * nearest target at a Fitts time that ends on it and moving with it, then on it (switchflick: a short
- * rest before the click; switchtrack: held on it until it dies). On a target the aim sways a little
+ * nearest target at a Fitts time that ends on it and moving with it, then on it with the button held
+ * until it dies (switch tracking: 500 ms of damage; switch flicking: the hold time). On a target the aim sways a little
  * about a point near its centre, within SWAY_SHARE of its radius.
  */
-const STRAFE_STYLE = { react: 150, dwell: 45, a: 70, b: 85 };
+const STRAFE_STYLE = { react: 150, a: 70, b: 85 };
 const SWAY_SHARE = 0.35;
 /** A target's direction and angular radius, by id; null once it has gone (killed and replaced). */
 function strafeTarget(run: Run, id: number): { aim: Aim; rad: number } | null {
@@ -639,13 +639,13 @@ function strafeTarget(run: Run, id: number): { aim: Aim; rad: number } | null {
   return t ? angles(t) : null;
 }
 
-/** The target nearest `aim` in yaw, other than `not`. */
+/** The target nearest `aim` (in yaw and height, across the lanes), other than `not`. */
 function nearestOnLine(run: Run, aim: Aim, not: number): Target {
   let best: Target | null = null;
   let d = Infinity;
   for (const t of run.targets()) {
     if (t.id === not) continue;
-    const e = Math.abs(angles(t).aim.yaw - aim.yaw);
+    const e = apart(angles(t).aim, aim);
     if (e < d) {
       d = e;
       best = t;
@@ -656,14 +656,13 @@ function nearestOnLine(run: Run, aim: Aim, not: number): Target {
 
 /**
  * A switching drill's clip from `fromMs` of the run seeded `seed`: the aim opens on the target nearest
- * the line's middle (switchtrack: the button pressed there and held to the end), then plays as
+ * the line's middle (the button pressed there and held to the end, in both drills), then plays as
  * STRAFE_STYLE. `seamErr` is how far the aim ends from where it began (degrees) plus how far its last
  * frame's step is from its first one's; `lastPopMs` is the run time of the clip's last kill (or hit).
  */
 export function strafeClip(drill: 'switchtrack' | 'switchflick', seed: number, fromMs: number): { input: ClipInput; seamErr: number; lastPopMs: number } {
   const s = STRAFE_STYLE;
-  // Switch tracking in one lane: the clip is pinned to the single eye-level line (its default is now three lanes).
-  const cfg: RunConfig = { ...(drill === 'switchtrack' ? stillRun('switchtrack', { lanes: 1 }) : stillRun('switchflick')).cfg, seed, durationMs: 120_000 };
+  const cfg: RunConfig = { ...stillRun(drill).cfg, seed, durationMs: 120_000 };
   const m = new Mirror(cfg);
   const run = m.run;
   const end = fromMs + clipMs(drill);
@@ -687,7 +686,8 @@ export function strafeClip(drill: 'switchtrack' | 'switchflick', seed: number, f
   const first = strafeTarget(run, id)!;
   const start = on(fromMs, first);
   m.moveTo(fromMs, start);
-  if (drill === 'switchtrack') m.down(fromMs);
+  // both switching drills are hold drills: the button goes down at the first frame and is never let go
+  m.down(fromMs);
   let phase: 'on' | 'react' | 'flick' = 'on';
   let phaseAt = fromMs;
   let flickMs = 0;
@@ -703,24 +703,13 @@ export function strafeClip(drill: 'switchtrack' | 'switchflick', seed: number, f
     if (phase === 'on') {
       const g = strafeTarget(run, id);
       if (g === null) {
-        // switchtrack: it died on a tick since the last report
+        // it died on a tick since the last report
         phase = 'react';
         phaseAt = t;
         gone = id;
         aim = { yaw: prev.yaw + v.yaw * REPORT_MS, pitch: prev.pitch + v.pitch * REPORT_MS };
       } else {
         aim = on(t, g);
-        // switchflick: the click after a short rest on it, none in the ring's life before the seam
-        if (drill === 'switchflick' && t - phaseAt >= s.dwell && t <= end - LAST_RING_MS) {
-          m.moveTo(t, aim);
-          m.click(t);
-          lastPopMs = t;
-          phase = 'react';
-          phaseAt = t;
-          gone = id;
-          prev = { ...run.aim };
-          continue;
-        }
       }
     } else if (phase === 'react') {
       // coasting to a stop
@@ -773,10 +762,12 @@ function aimEndsOf(input: ClipInput): { start: { aim: Aim; step: Aim }; end: { a
 }
 
 /**
- * The switching clips' runs and windows: found by searching seeds 0x5a17 to 0x5a19 from 3 s to 60 s in
- * steps of 50 ms for the least seamErr with no kill (or hit) in a ring's life before the seam.
+ * The switching clips' runs and windows: found by searching seeds 0x5a17 to 0x5a19 (switch tracking) and
+ * 0x5a17 to 0x5a2e (switch flicking) from 3 s to 60 s (flicking: 40 s) in steps of 50 ms for the least
+ * seamErr (at most 0.5) with no kill in a ring's life before the seam, the line whole on every frame,
+ * a target part drained and at least four kills.
  */
-export const STRAFE_CLIPS = { switchtrack: { seed: 0x5a19, fromMs: 50500 }, switchflick: { seed: 0x5a19, fromMs: 4900 } } as const;
+export const STRAFE_CLIPS = { switchtrack: { seed: 0x5a18, fromMs: 46450 }, switchflick: { seed: 0x5a1d, fromMs: 17700 } } as const;
 
 /** The clip's seeded run and the input that plays it. */
 export function clipInput(drill: DrillId): ClipInput {
@@ -808,7 +799,7 @@ export interface ClipPop {
 
 /**
  * One frame: its run time, the aim, the live targets (the run's own list: copy to keep), the hits since
- * the last frame (switchtrack: its kills), and switchtrack's targets' health in list order (else null).
+ * the last frame (the switching drills: their kills), and their targets' health in list order (else null).
  */
 export interface ClipFrame {
   t: number;
@@ -826,14 +817,14 @@ export interface ClipPlayer {
 
 /**
  * Plays a clip's input into its Run frame by frame, as the play page does: each click's target is
- * the first the aim ray hits (in list order), noted before the click, and a hit pops it. Switchtrack
- * kills on its hold, not on clicks: as the play page does, a target gone since the last frame pops
+ * the first the aim ray hits (in list order), noted before the click, and a hit pops it. The switching drills
+ * kill on their hold, not on clicks: as the play page does, a target gone since the last frame pops
  * where that frame drew it.
  */
 export function clipPlayer(input: ClipInput): ClipPlayer {
   const run = new Run(input.cfg);
   const dir: Vec3 = { x: 0, y: 0, z: 0 };
-  const hold = input.cfg.drill === 'switchtrack';
+  const hold = isSwitchDrill(input.cfg.drill);
   let drawn: Target[] = [];
   let next = 0;
   let k = 0;

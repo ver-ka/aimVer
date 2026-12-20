@@ -8,7 +8,7 @@ import { DEFAULT_SETTINGS } from '../src/store';
 /** Degrees per count under the default settings: what the play pages use in test mode. */
 export const K = degPerCount(DEFAULT_SETTINGS.cm360, DEFAULT_SETTINGS.mice[0].dpi);
 
-/** kind 0 a move, 1 a click (button down), 5 a release (`EV_UP`, switchtrack's hold only). */
+/** kind 0 a move, 1 a click (button down), 5 a release (`EV_UP`, the switching drills' hold). */
 export type Ev = [t: number, kind: 0 | 1 | 5, dx: number, dy: number];
 
 function gauss(rand: () => number): number {
@@ -53,8 +53,6 @@ export function clickScript(cfg: RunConfig, salt = 0, pause: [at: number, ms: nu
       run.advance(t);
       continue;
     }
-    // Strafing targets move: read them where they are at t.
-    if (drill === 'switchflick') run.advance(t);
     const list = run.targets();
     if (list.length === 0 || run.finished) break;
     const tg = clusters ? nearest(run, list) : list[Math.floor(rand() * list.length)];
@@ -120,8 +118,9 @@ export function trackScript(cfg: RunConfig): { evs: Ev[]; score: number } {
 }
 
 /**
- * Switch tracking: press on the target nearest the aim and hold, following the nearest live target
- * with a short lag (each new one is flicked to as the last dies), then release a moment before the run ends.
+ * The switching drills: press on the target nearest the aim and hold, staying on the nearest live target
+ * (switch tracking: following it as it slides; switch flicking: dwelling on it until the hold time kills
+ * it), flicking to the next as each dies, then release a moment before the run ends.
  */
 export function holdScript(cfg: RunConfig): { evs: Ev[]; score: number } {
   const ms = cfg.durationMs;
@@ -146,7 +145,7 @@ export function holdScript(cfg: RunConfig): { evs: Ev[]; score: number } {
 
 /** A realistic script for any step. */
 export function scriptFor(cfg: RunConfig, salt = 0, pause: [number, number] | null = null): { evs: Ev[]; score: number } {
-  return cfg.drill === 'tracking' ? trackScript(cfg) : cfg.drill === 'switchtrack' ? holdScript(cfg) : clickScript(cfg, salt, pause);
+  return cfg.drill === 'tracking' ? trackScript(cfg) : cfg.drill === 'switchtrack' || cfg.drill === 'switchflick' ? holdScript(cfg) : clickScript(cfg, salt, pause);
 }
 
 
