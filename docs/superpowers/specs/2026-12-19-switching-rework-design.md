@@ -24,7 +24,7 @@ The owner chose to change the two drills **in place** over adding new drills or 
 - **Lanes.** Each target is in one of `lanes` height lanes (default 3). The lanes are evenly spaced around eye level, `laneGapDeg` apart in pitch (default 6, builder's call, tuned by playing). With 3 lanes they sit at -6°, 0° and +6°.
 - **Motion.** A target moves only along yaw within its lane, at a constant seeded speed, reversing at the range edges, exactly as today. There is no vertical motion.
 - **Bounces.** Only targets in the same lane bounce off each other. Targets in different lanes pass freely, because they can never touch: the gap must be at least one target diameter plus a margin, which the editor bounds enforce.
-- **Respawns.** A replacement spawns in a seeded lane **other than** the lane of the target it replaces. That way every switch after a kill needs a vertical move. It keeps today's other spawn rules:
+- **Respawns.** A replacement spawns in a seeded lane **other than** the lane of the target it replaces. That way every switch after a kill needs a vertical move. With 1 lane it uses that lane (builder's call). It keeps today's other spawn rules:
   - It does not touch any live target in its lane.
   - It is at least `minSpawnDeg` from the aim. Measure this as an angle in 2D now (builder's call).
   - It uses a bounded number of seeded tries, then a deterministic fallback.
@@ -35,7 +35,7 @@ The owner chose to change the two drills **in place** over adding new drills or 
 
 ### Switch flicking: still targets, flick and hold
 
-- **Targets.** `count` targets are up at once (default 3). They are **still**, placed at seeded points in an area `spreadYawDeg` wide by `spreadPitchDeg` tall, centred on eye level. Defaults are about 40° × 15° (builder's call, tuned by playing; wider than gridshot's ~12° grid as the owner asked).
+- **Targets.** `count` targets are up at once (default 3). They are **still**, placed at seeded points in an area `spreadYawDeg` wide by `spreadPitchDeg` tall, centred on eye level; the area is where target centres may go, and every target stays wholly in view. Defaults are about 40° × 15° (builder's call, tuned by playing; wider than gridshot's ~12° grid as the owner asked).
 - **Input.** The button is held for the drill, as in switch tracking: `onDown` holds, `onUp` releases, and holding is no shot.
 - **Kill.** A target dies after `holdMs` of continuous held time with the aim on it (default 200 ms, builder's call). Its fill shows the progress the same way switch tracking shows health.
   - Leaving the target, or releasing the button, resets that target's progress to zero. This differs from switch tracking, where damage stays (builder's call, proposed to the owner and not objected to).
