@@ -10,9 +10,9 @@ import { dailyWorld } from './daily';
 import { CLICK_TO_START, firstShotWhenWaiting, firstStepHits, noSentences, paletteColour, pastLockGuard } from './helpers';
 import { playlistWithLogs, seedHistory } from './history-seed';
 
-// Routines end to end: home's section and its level switch, a routine played through (its warm-up, its
+// Routines end to end: the /routines page's cards and their level switch, a routine played through (its warm-up, its
 // `last` column, its total), paused by a lost lock and resumed or quit, copied to custom, in history,
-// and the section and the result table laid out at 390 and 1440.
+// and the cards and the result table laid out at 390 and 1440.
 
 /** Step length: long enough that scripted input never races the end of a step on a loaded machine. */
 const MS = 3000;
@@ -131,20 +131,25 @@ async function pauseAtStepTwo(page: Page): Promise<void> {
   await expect(page.getByTestId('overlay')).toBeVisible();
 }
 
-test('1. home: routines after daily, five cards in order, each aimVer with its minutes and level 1; core suggested on an empty history', async ({ page }) => {
+test('1. /routines: reached from the navbar, five cards in order, each aimVer with its minutes and level 1; core suggested on an empty history', async ({ page }) => {
   await useFake(page, dailyWorld());
   await page.clock.setFixedTime(FIXTURE_NOW);
   await page.goto('/');
-  await expect(page.getByTestId('daily-card')).toBeVisible();
+  await page.locator('nav.nav').getByRole('link', { name: 'routines', exact: true }).click();
+  await expect(page).toHaveURL(/\/routines$/);
+  await expect(page.getByRole('heading', { level: 1, name: 'routines' })).toHaveCount(1);
   await expect(page.getByTestId('routines')).toBeVisible();
-  await expect(page.getByRole('heading', { level: 2 })).toHaveText(['daily', 'routines', ...SKILLS.map((k) => k.label), 'tools']);
+  // only the routines: no daily, skills or tools on this page
+  await expect(page.getByRole('heading', { level: 2 })).toHaveText(['routines']);
+  await expect(page.getByTestId('daily-card')).toHaveCount(0);
+  await expect(page.getByTestId('drill-card')).toHaveCount(0);
   const cards = page.getByTestId('routine-card');
   await expect(cards).toHaveCount(5);
   expect(await cards.evaluateAll((els) => els.map((e) => e.getAttribute('data-routine')))).toEqual(['core', 'tracking', 'clicking', 'switching', 'pre-game']);
   await expect(cards.getByRole('heading', { level: 3 })).toHaveText(['core', 'tracking', 'clicking', 'switching', 'pre-game']);
   await expect(cards.locator('.tag')).toHaveText(['aimVer', 'aimVer', 'aimVer', 'aimVer', 'aimVer']);
-  // minutes at level 1: core 60 + 6 x 45 s, tracking and clicking 6 x 45, switching 5 x 45 (to the half minute), pre-game 4 x 30
-  await expect(cards.locator('.tool-stat:first-child .n')).toHaveText(['5.5', '4.5', '4.5', '4', '2']);
+  // minutes at level 1, every step 30 s: core 7 steps, tracking and clicking 6, switching 5, pre-game 4
+  await expect(cards.locator('.tool-stat:first-child .n')).toHaveText(['3.5', '3', '3', '2.5', '2']);
   await expect(cards.locator('.tool-stat:first-child .u')).toHaveText(['min', 'min', 'min', 'min', 'min']);
   await expect(page.getByTestId('routine-last')).toHaveText(['–', '–', '–', '–', '–']);
   for (const id of ['core', 'tracking', 'clicking', 'switching']) {
@@ -166,7 +171,7 @@ test('1. home: routines after daily, five cards in order, each aimVer with its m
 });
 
 test('2. a level pressed on tracking stays pressed after a reload, and play opens that level', async ({ page }) => {
-  await page.goto('/');
+  await page.goto('/routines');
   await expect(levelButton(page, 'tracking', 1)).toHaveAttribute('aria-pressed', 'true');
   await levelButton(page, 'tracking', 2).click();
   await expect(levelButton(page, 'tracking', 2)).toHaveAttribute('aria-pressed', 'true');
@@ -183,7 +188,7 @@ test('2. a level pressed on tracking stays pressed after a reload, and play open
   await expect(page.getByText(CLICK_TO_START)).toBeVisible();
 });
 
-test('3. pre-game twice: four rows and a total with no last, then last values with a change; home marks it done today with its last total', async ({ page }) => {
+test('3. pre-game twice: four rows and a total with no last, then last values with a change; /routines marks it done today with its last total', async ({ page }) => {
   test.setTimeout(120_000);
   await page.goto(playUrl(PRE_GAME.id));
   await expect(page.getByRole('heading', { name: 'pre-game', exact: true })).toBeVisible();
@@ -225,7 +230,7 @@ test('3. pre-game twice: four rows and a total with no last, then last values wi
   const total = (await page.getByTestId('result-total').textContent())!;
   await expect.poll(async () => (await storedPlaylists(page)).length).toBe(2);
 
-  await page.goto('/');
+  await page.goto('/routines');
   await expect(card(page, 'pre-game').getByTestId('routine-mark')).toHaveText('done today');
   await expect(card(page, 'pre-game').getByTestId('routine-last')).toHaveText(total);
   await expect(card(page, 'pre-game').locator('.tool-stat').nth(1).locator('.u')).toHaveText(/^last (<1m|\dm)$/);
@@ -358,12 +363,12 @@ test('6. copy to custom from a core result makes the preset core level 1 on /cus
   await expect(rows).toHaveCount(1);
   await expect(rows.getByTestId('preset-name')).toHaveText('core level 1');
   await expect(rows.getByTestId('preset-steps')).toHaveText('7');
-  await expect(rows.getByTestId('preset-time')).toHaveText('5:30');
+  await expect(rows.getByTestId('preset-time')).toHaveText('3:30');
   await expect(rows.getByRole('link', { name: 'edit', exact: true })).toBeVisible();
 });
 
-test('6. copy to custom from a home card copies the level it shows and opens the copy in the editor, not the routine', async ({ page }) => {
-  await page.goto('/');
+test('6. copy to custom from a routine card copies the level it shows and opens the copy in the editor, not the routine', async ({ page }) => {
+  await page.goto('/routines');
   await levelButton(page, 'tracking', 2).click();
   await expect(levelButton(page, 'tracking', 2)).toHaveAttribute('aria-pressed', 'true');
   const copy = card(page, 'tracking').getByRole('button', { name: 'copy to custom', exact: true });
@@ -381,15 +386,15 @@ test('6. copy to custom from a home card copies the level it shows and opens the
   expect(await storedPlaylists(page)).toEqual([]);
 });
 
-test('6. copy to custom on a home card is disabled at the preset limit', async ({ page }) => {
+test('6. copy to custom on a routine card is disabled at the preset limit', async ({ page }) => {
   const list = Array.from({ length: MAX_PRESETS }, (_, i) => newPreset(`p${i}`, '2026-12-01T10:00:00.000Z'));
   await page.addInitScript((json) => localStorage.setItem('aimver.presets.v1', json), JSON.stringify(list));
-  await page.goto('/');
+  await page.goto('/routines');
   const copies = page.getByTestId('routines').getByRole('button', { name: 'copy to custom', exact: true });
   await expect(copies).toHaveCount(5);
   for (const c of await copies.all()) await expect(c).toBeDisabled();
   await card(page, 'core').getByRole('button', { name: 'copy to custom', exact: true }).click({ force: true });
-  await expect(page).toHaveURL(/\/$/);
+  await expect(page).toHaveURL(/\/routines$/);
   expect(await page.evaluate((key) => (JSON.parse(localStorage.getItem(key) ?? '[]') as Preset[]).length, PRESETS_KEY)).toBe(MAX_PRESETS);
 });
 
@@ -424,13 +429,28 @@ test('8. history: a routines tab after a routine run, with the group pre-game', 
   await page.getByRole('tab', { name: 'routines', exact: true }).click();
   await expect(page.getByRole('tab', { name: 'routines', exact: true })).toHaveAttribute('aria-selected', 'true');
   const groups = page.getByTestId('hist-options').getByRole('button');
-  await expect(groups).toHaveText(['pre-game']);
+  // played at the test's own step length (`ms`), not the routine's 30 s: the group says so
+  await expect(groups).toHaveText([`pre-game · ${MS / 1000} s`]);
   await expect(groups.first()).toHaveAttribute('aria-pressed', 'true');
   await expect(page.getByTestId('hist-count')).toHaveText('1');
   await expect(page.getByTestId('hist-best')).toHaveText(total);
   // the custom tab keeps only the player's own presets: none here
   await page.getByRole('tab', { name: 'custom', exact: true }).click();
   await expect(page.getByTestId('hist-nopreset')).toHaveText('no presets');
+});
+
+test('8. history: a 45 s routine result (an older length than the routine\'s now) is named with its step length', async ({ page }) => {
+  const preset = routine('core').levels[0];
+  expect(preset.steps.some((s) => s.durationMs === 30_000)).toBe(true);
+  // core level 1 as it was played when its steps were 45 s: a different hash from the level's current one
+  const old: Preset = { ...preset, steps: preset.steps.map((s, i) => ({ ...s, durationMs: i === 0 ? 60_000 : 45_000 })) };
+  expect(presetHash(old)).not.toBe(presetHash(preset));
+  const seeded = playlistWithLogs('core-45', new Date(Date.now() - 3_600_000).toISOString(), old);
+  await page.goto('/history');
+  await seedHistory(page, { runs: seeded.runs, logs: seeded.logs, playlists: [seeded.result] });
+  await page.goto('/history');
+  await page.getByRole('tab', { name: 'routines', exact: true }).click();
+  await expect(page.getByTestId('hist-options').getByRole('button')).toHaveText(['core · level 1 · 45 s']);
 });
 
 /** Bounding boxes of what `selector` matches inside `root`. */
@@ -461,12 +481,12 @@ function strongClicking(): ReturnType<typeof playlistWithLogs>[] {
 }
 
 test('9. layout at 390 and 1440: the routine cards inside the viewport, none overlapping, nothing inside one overlapping', async ({ page }) => {
-  await page.goto('/');
+  await page.goto('/routines');
   const seeded = strongClicking();
   await seedHistory(page, { runs: seeded.flatMap((p) => p.runs), playlists: seeded.map((p) => p.result) });
   for (const width of [1440, 390]) {
     await page.setViewportSize({ width, height: 900 });
-    await page.goto('/');
+    await page.goto('/routines');
     await expect(card(page, 'clicking').getByTestId('routine-hint')).toHaveText('ready for level 2');
     await expect(card(page, 'clicking').getByTestId('routine-mark')).toHaveText('done today');
     await expect(card(page, 'core').getByTestId('routine-mark')).toHaveText('suggested · not done today');

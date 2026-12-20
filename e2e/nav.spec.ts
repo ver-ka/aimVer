@@ -16,17 +16,40 @@ async function expectMarked(page: Page, t: { theme: Theme; mode: 'dark' | 'light
   else await expect(html).toHaveAttribute('data-theme', attr);
 }
 
-test('the navbar: mark home, history, leaderboard, settings, then the account end', async ({ page }) => {
+test('the navbar: mark home, history, routines, leaderboard, settings, then the account end', async ({ page }) => {
   await page.goto('/');
   // the tab spells the brand as the wordmark does
   await expect(page).toHaveTitle('aimVer');
   const nav = page.locator('nav.nav');
-  // signed out with no backend there is no account end; the links start with these four
-  await expect(nav.getByRole('link').filter({ hasNotText: /^sign in$/ })).toHaveText(['aimVer', 'history', 'leaderboard', 'settings']);
+  // signed out with no backend there is no account end; the links start with these five
+  await expect(nav.getByRole('link').filter({ hasNotText: /^sign in$/ })).toHaveText(['aimVer', 'history', 'routines', 'leaderboard', 'settings']);
   for (const name of ['home', 'finder', 'custom', 'privacy', 'boards']) await expect(nav.getByRole('link', { name, exact: true })).toHaveCount(0);
   const mark = nav.getByRole('link', { name: 'aimver' });
   await expect(mark).toHaveAttribute('aria-current', 'page');
   await expect(mark.locator('svg')).toHaveCount(1);
+});
+
+test('the navbar with five links: one row, inside the view and no sideways scroll at 390 and 1440', async ({ page }) => {
+  for (const width of [1440, 390]) {
+    await page.setViewportSize({ width, height: 900 });
+    await page.goto('/');
+    const nav = page.locator('nav.nav');
+    const links = nav.getByRole('link');
+    await expect(links.filter({ hasNotText: /^sign in$/ })).toHaveText(['aimVer', 'history', 'routines', 'leaderboard', 'settings']);
+    const boxes = await links.evaluateAll((els) => els.map((e) => ({ text: e.textContent, ...e.getBoundingClientRect().toJSON() })));
+    // one row: every link's centre on the first link's line
+    for (const b of boxes) {
+      expect(Math.abs(b.y + b.height / 2 - (boxes[0].y + boxes[0].height / 2)), `${width}: "${b.text}" wraps to another line`).toBeLessThanOrEqual(boxes[0].height / 2);
+      expect(b.x, `${width}: "${b.text}" starts inside`).toBeGreaterThanOrEqual(0);
+      expect(b.right, `${width}: "${b.text}" ends inside`).toBeLessThanOrEqual(width);
+    }
+    for (const [i, b] of boxes.entries()) {
+      const o = boxes[i + 1];
+      if (o) expect(b.right, `${width}: "${b.text}" overlaps "${o.text}"`).toBeLessThanOrEqual(o.x + 0.5);
+    }
+    expect(await nav.evaluate((e) => e.scrollWidth - e.clientWidth), `${width}: the navbar scrolls sideways`).toBeLessThanOrEqual(0);
+    expect(await page.evaluate(() => document.documentElement.scrollWidth - window.innerWidth), `${width}: the page scrolls sideways`).toBeLessThanOrEqual(0);
+  }
 });
 
 test('the footer links privacy in the server HTML of home, and not on play pages', async ({ page }) => {
