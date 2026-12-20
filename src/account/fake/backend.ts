@@ -85,7 +85,7 @@ import type { RunSummary } from '../../store';
 import type { DailyToday } from '../../daily/def';
 import { streakOf } from '../../daily/streak';
 import { dailyDaysFor, dailyRanked, dailyStreakFor } from './daily';
-import { FAKE_STORAGE_ORIGIN, PROVIDER_USERS, avatarShown, bannerFileUrl, counted, emptyState, identityOf, onBoard, publicAvatarShown, ranked, seasonStandings, shown, supporterActive, type FakeRun, type FakeState, type StoredProfile } from './state';
+import { FAKE_STORAGE_ORIGIN, PROVIDER_USERS, avatarShown, bannerFileUrl, counted, emptyState, identityOf, onBoard, publicAvatarShown, ranked, seasonStandings, shown, supporterActive, switchCounts, type FakeRun, type FakeState, type StoredProfile } from './state';
 import { boardsOf, liveBadges, liveIds, revoked } from './badges';
 import { fakeDeps } from './server';
 import type { ServerDeps } from '../../server/store';
@@ -750,12 +750,12 @@ export class FakeBackend implements Backend {
   recent(userId: string): Promise<Res<RecentRow[]>> {
     return result(this.store, (s) => {
       if (failing(s, 'recent')) return FAILED;
-      // Every listed run must open (pre-flight N7): nothing of a banned player, and only runs on a board.
+      // Every listed run must open (pre-flight N7): nothing of a banned player, and only runs on a board (a switching run only of the current rules).
       if (!shown(s).has(userId)) return ok([]);
       const mine = signedIn(s) === userId;
       return ok(
         s.runs
-          .filter((r) => r.userId === userId && r.verified && !r.hidden && (!r.held || mine) && isBoard(r.summary))
+          .filter((r) => r.userId === userId && r.verified && !r.hidden && (!r.held || mine) && isBoard(r.summary) && switchCounts(r))
           .sort((a, b) => byTime(b, a))
           .slice(0, RECENT_MAX)
           .map((r) => {

@@ -197,12 +197,38 @@ describe('boards: switching runs of older rules (000028)', () => {
     expect(await db.sql(`select * from public.stale_logs($1, 100)`, [WEEK])).toEqual([]);
   });
 
-  it('the file keeps the privileges of the four functions it replaces', async () => {
+  it('the profile\'s recent list leaves out an old-rules switching run, so every listed run opens', async () => {
+    const a = await player('aaa');
+    await verified(a, OLD, 'switchflick', 4200, '{}');
+    await verified(a, NEW, 'switchflick', 31, '{"switchRules": 2}');
+    await verified(a, GRID, 'gridshot', 50, '{}');
+    const rows = await db.sql<{ run_id: string }>(`select run_id from public.profile_recent($1)`, [a]);
+    expect(rows.map((r) => r.run_id).sort()).toEqual([NEW, GRID].sort());
+  });
+
+  it('log retention: new switching and gridshot non-bests are still stale; gridshot best_score ignores old switching runs', async () => {
+    const a = await player('aaa');
+    const LOW = '00000000-0000-4000-8000-0000000000b1';
+    const GLOW = '00000000-0000-4000-8000-0000000000b2';
+    await verified(a, OLD, 'switchflick', 4200, '{}');
+    await verified(a, NEW, 'switchflick', 31, '{"switchRules": 2}');
+    await verified(a, LOW, 'switchflick', 5, '{"switchRules": 2}');
+    await db.sql(`update public.runs set at = now() - interval '30 days' where id = $1`, [LOW]);
+    await verified(a, GRID, 'gridshot', 50, '{}');
+    await verified(a, GLOW, 'gridshot', 10, '{}');
+    await db.sql(`update public.runs set at = now() - interval '30 days' where id = $1`, [GLOW]);
+    const stale = await db.sql<{ run_id: string }>(`select run_id from public.stale_logs(now() - interval '7 days', 100)`);
+    expect(stale.map((r) => r.run_id).sort()).toEqual([LOW, GLOW].sort());
+    expect(await db.sql(`select public.best_score($1, 'gridshot', 30000, null) as s`, [a])).toEqual([{ s: 50 }]);
+  });
+
+  it('the file keeps the privileges of the functions it replaces', async () => {
     const fns = [
       'public.counted(public.runs)',
       'public.board_window(text, integer, timestamptz, timestamptz)',
       'public.best_score(uuid, text, integer, timestamptz)',
       'public.stale_logs(timestamptz, integer)',
+      'public.profile_recent(uuid)',
     ];
     const pre = await openDb({ through: '20261204000027_switching.sql' });
     try {
@@ -223,7 +249,7 @@ describe('boards: switching runs of older rules (000028)', () => {
         return out;
       };
       const before = await read();
-      expect(Object.values(before).map((v) => (v as { def: string }).def.startsWith('true s'))).toEqual([true, true, true, true]);
+      expect(Object.values(before).map((v) => (v as { def: string }).def.startsWith('true s'))).toEqual(fns.map(() => true));
       await pre.exec(readRules());
       expect(await read()).toEqual(before);
     } finally {
@@ -235,6 +261,10 @@ describe('boards: switching runs of older rules (000028)', () => {
     const sql = readRules();
     expect(sql).toContain(`set lock_timeout = '5s';`);
     expect(sql).toContain(`(r.drill not in ('switchtrack', 'switchflick') or coalesce((r.data->>'switchRules') = '2', false))`);
-    expect(sql.match(/\(r\.drill not in \('switchtrack', 'switchflick'\) or \(r\.data->>'switchRules'\) = '2'\)/g)).toHaveLength(5);
+    expect(sql).toMatch(/reset lock_timeout;\s*$/);
+    // Each replaced function's own body carries a switching condition.
+    const bodies = sql.split(/create or replace function /).slice(1);
+    expect(bodies.length).toBeGreaterThanOrEqual(5);
+    for (const body of bodies) expect(body, body.slice(0, 40)).toMatch(/\(r\.drill not in \('switchtrack', 'switchflick'\) or (coalesce\()?\(r\.data->>'switchRules'\) = '2'/);
   });
 });

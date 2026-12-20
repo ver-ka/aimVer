@@ -7,7 +7,7 @@
 -- only when `(r.data->>'switchRules') = '2'`. A summary that stores the number 2 reads back as the text '2';
 -- a run without it reads back null, which is not '2'. Any other drill is untouched.
 --
--- The board rule is spelled out in four functions, so this file replaces four, each with that one condition
+-- The board rule is spelled out in several functions, so this file replaces five, each with that one condition
 -- added to its latest body and nothing else changed:
 -- - public.counted(r) (20261204000002_functions.sql): the profile's series (profile_series), a run's page
 --   (public_run) and a log's readability (private.log_readable) read it.
@@ -20,11 +20,12 @@
 --   best of thousands of points would outrank every new run, so the new run would store no log and the
 --   cleanup would remove the new best's log as stale. Now an older-rules run is no best, and stale_logs does
 --   not list its log either: it stays, so the hide is reversible.
--- profile_recent() (000002) and profile_activity() list a player's own history and are left as they are: an
--- older run still shows in the recent list, and its page answers null now (public_run reads counted()).
+-- - public.profile_recent() (20261204000002_functions.sql, never redefined): a listed run must open, and an older
+--   switching run's page answers null now (public_run reads counted()), so it leaves the list too.
+-- profile_activity() counts every run of a player, on a board or not, and is left as it is.
 --
 -- Grants: create or replace keeps each function's privileges (counted and board_window to nobody, best_score
--- and stale_logs to service_role), so none is stated again; a test holds their ACLs, owners, security definer,
+-- and stale_logs to service_role, profile_recent to the public reads' roles), so none is stated again; a test holds their ACLs, owners, security definer,
 -- volatility and search_path equal before and after this file.
 --
 -- Applied live through the SQL editor, like the earlier ones, only when the owner says go (migration first, then
@@ -98,3 +99,21 @@ create or replace function public.stale_logs(p_week_start timestamptz, p_limit i
   order by r.user_id, r.id
   limit greatest(coalesce(p_limit, 0), 0)
 $$;
+
+-- As in 20261204000002_functions.sql, with the switching condition: a listed run opens.
+create or replace function public.profile_recent(p_user uuid)
+  returns table (run_id uuid, drill text, duration_ms integer, score double precision, accuracy double precision,
+    cm360 double precision, at timestamptz, has_log boolean, held boolean)
+  language sql stable security definer set search_path = ''
+  as $$
+  select r.id, r.drill, r.duration_ms, r.score, r.accuracy, r.cm360, r.at, r.log_path is not null, r.held
+  from public.runs r
+  where r.user_id = p_user and public.shown(p_user)
+    and r.verified and not r.hidden and public.on_board(r.drill, r.duration_ms)
+    and (not r.held or p_user = (select auth.uid()))
+    and (r.drill not in ('switchtrack', 'switchflick') or (r.data->>'switchRules') = '2')
+  order by r.at desc, r.id desc
+  limit 10
+$$;
+
+reset lock_timeout;

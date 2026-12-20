@@ -113,4 +113,32 @@ describe('boards: switching runs of older rules', () => {
     // The new best keeps its log; the old run's log is not listed (hidden from the boards, not deleted).
     expect(stale.filter((s) => s.userId === A).map((s) => s.runId)).toEqual([]);
   });
+
+  it('the recent list leaves out an old-rules switching run, so every listed run opens', async () => {
+    const { fake } = world(extra);
+    expect(data(await fake.recent(A)).map((r) => r.runId)).not.toContain(OLD);
+    expect(data(await fake.recent(A)).map((r) => r.runId)).toContain(GRIDOLD);
+    expect(data(await fake.recent(B)).map((r) => r.runId)).toContain(NEW);
+    expect(data(await fake.recent(C)).map((r) => r.runId)).not.toContain(OLDTRACK);
+  });
+
+  it('log retention: new switching and gridshot non-bests are still stale; gridshot bestOf ignores old switching runs', async () => {
+    const day = 86_400_000;
+    const at = (d: number) => new Date(FIXTURE_NOW - d * day).toISOString();
+    const withLog = (r: FakeRun): FakeRun => ({ ...r, logPath: `${r.userId}/${r.summary.id}.avl.gz` });
+    const LOW = '00000000-0000-4000-8000-0000000000b1';
+    const GLOW = '00000000-0000-4000-8000-0000000000b2';
+    const { state } = world([
+      withLog(run(A, OLD, FLICK30, 4200)),
+      withLog(run(A, NEW, FLICK30, 31, { switchRules: SWITCH_RULES })),
+      withLog(run(A, LOW, FLICK30, 5, { switchRules: SWITCH_RULES, at: at(30) })),
+      withLog(run(A, GRIDOLD, GRID30, 1e9)),
+      withLog(run(A, GLOW, GRID30, 10, { at: at(30) })),
+    ]);
+    let cur = state;
+    const store = new FakeServerStore(() => cur, (s) => void (cur = s));
+    const stale = await store.staleLogs(at(7), 100);
+    expect(stale.filter((x) => [OLD, NEW, LOW, GRIDOLD, GLOW].includes(x.runId)).map((x) => x.runId).sort()).toEqual([LOW, GLOW].sort());
+    expect(await store.bestOf(A, GRID30, null)).toBe(1e9);
+  });
 });
