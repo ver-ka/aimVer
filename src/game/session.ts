@@ -3,6 +3,7 @@ import type { InputSink, InputSource } from '../input';
 import type { Arena } from '../render/arena';
 import {
   aimDir,
+  isSwitchDrill,
   LogWriter,
   normCounts,
   rayHitsSphere,
@@ -100,7 +101,7 @@ export interface Session {
   /** Stops without calling onEnd and releases the lock, unless `keepLock` or the session was started with keepLock. */
   abort(keepLock?: boolean): void;
   /**
-   * Switchtrack: while the button is held (a press the session logged, not yet released), logs and
+   * Switching drills: while the button is held (a press the session logged, not yet released), logs and
    * applies a release at `ts` (deps.now()'s clock, default now), as a pointerup would. The session
    * calls it itself on lock loss, window blur and a hidden tab; a page calls it when it pauses a run
    * it keeps. Nothing when not held, on any other drill or task, or at or past the run's planned end.
@@ -297,12 +298,12 @@ function streakHud(hud: TaskHud, run: Run, onStreak: (streak: number) => void): 
 
 /**
  * A drill's HUD: the remaining time (clusters: kills of its count), the running score or hits (tracking:
- * on target, refreshed every TRACKING_HUD_MS of run time; switchtrack: kills) and accuracy (switchtrack:
+ * on target, refreshed every TRACKING_HUD_MS of run time; switching: kills) and accuracy (switching:
  * held on a target / held). Every text it can show is formatted up front, so a frame never builds a string.
  */
 function drillHud(cfg: RunConfig, run: Run, hud: SessionDeps['hud']): TaskHud {
   const tracking = cfg.drill === 'tracking';
-  const hold = cfg.drill === 'switchtrack';
+  const hold = isSwitchDrill(cfg.drill);
   // Clusters shows its points (falling with time), accuracy, and kills of its count where the others
   // show the time: the run ends on the count.
   const clusters = cfg.drill === 'clusters';
@@ -322,7 +323,7 @@ function drillHud(cfg: RunConfig, run: Run, hud: SessionDeps['hud']): TaskHud {
     for (let n = 0; n <= total; n++) killText.push(`${n} / ${total}`);
     for (let n = 0; n <= 10 * total; n++) scoreText.push(String(n));
   }
-  // Switchtrack's accuracy, `0%` to `100%`.
+  // The switching drills' accuracy, `0%` to `100%`.
   const pctText: string[] = [];
   if (hold) for (let n = 0; n <= 100; n++) pctText.push(`${n}%`);
   let shownTenths = -1;
@@ -480,11 +481,11 @@ export function startTask<C extends TaskConfig, R extends { endedAtMs: number }>
   if (layer !== null) arena.setGold((id) => layer.isGold(id));
   const streak = drill !== null && layer === null && opts.pitch === 'streak' ? createStreak() : null;
 
-  // Switchtrack's hold: the button is held from a press the session logged to its release. A press it
+  // The switching drills' hold: the button is held from a press the session logged to its release. A press it
   // ignored (the countdown, the first-shot guard) holds nothing. Every other drill logs no releases.
-  const hold = drill !== null && layer === null && drill.cfg.drill === 'switchtrack' ? drill : null;
+  const hold = drill !== null && layer === null && isSwitchDrill(drill.cfg.drill) ? drill : null;
   let held = false;
-  // Switchtrack kills on ticks, not clicks: each frame compares the kills with the last frame's, and a
+  // The switching drills kill on ticks, not clicks: each frame compares the kills with the last frame's, and a
   // target whose id changed since then was killed (its slot respawned in place). It pops where that frame
   // drew it, from these copies of the drawn targets; one kill sound a frame. Sized once: the line's
   // targets never change in number.
@@ -623,7 +624,7 @@ export function startTask<C extends TaskConfig, R extends { endedAtMs: number }>
       // Bring the run up to t (down would do the same), then note the target under the aim.
       run.advance(t);
       if (run.finished) return; // time ran out at t: not a shot
-      if (hold !== null) held = true; // switchtrack's press holds; it is no shot
+      if (hold !== null) held = true; // a switching drill's press holds; it is no shot
       captureAimed();
       const shotsBefore = run.liveShots?.() ?? 0;
       // The streak takes the misses since it last looked (expired targets too) before this click counts.

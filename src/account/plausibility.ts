@@ -1,4 +1,4 @@
-import type { RunLog } from '../sim';
+import { isSwitchDrill, resolveParams, type RunLog, type SwitchFlickParams } from '../sim';
 import { analyzeRun, type RunAnalysis } from '../stats';
 import { PERCENTILE_MIN_TOTAL } from './boards';
 
@@ -27,7 +27,7 @@ export type Inhuman = 'reaction' | 'no_input' | 'uniform';
  *   click after it, hit or miss, not counting a click under CHATTER_MS after the previous hit (the
  *   opening hit on the centre target left out). Other clicking drills: the gap since the previous
  *   kill or the run's start (a first kill at time 0 left out).
- *   Tracking and switchtrack: none. Switchflick: as gridshot.
+ *   Tracking and the switching drills: none (a held drill has no click to react to).
  * - moveTimes, moveSizes: the log's move events, in order, and their [dx, dy] counts.
  */
 export interface InputStats { killTimes: number[]; killMs: number[]; moveTimes: number[]; moveSizes: [number, number][] }
@@ -37,7 +37,7 @@ export function inputStats(log: RunLog, analysis?: RunAnalysis): InputStats {
   const a = analysis ?? analyzeRun(log);
   const killTimes = a.kills.map((k) => k.t);
   let killMs: number[];
-  if (a.drill === 'tracking' || a.drill === 'switchtrack') killMs = [];
+  if (a.drill === 'tracking' || isSwitchDrill(a.drill)) killMs = [];
   else if (a.drill === 'flicks') {
     // Each kill is a hit click, in order. A target appears flickMs before its kill (at the previous
     // hit, or an expiry); its first click is the first one after the previous hit's click, not before
@@ -114,9 +114,22 @@ export function inhumanFrom(s: InputStats): Inhuman | null {
   return count >= UNIFORM_MIN_MOVES ? 'uniform' : null;
 }
 
-/** `analysis` as for inputStats. */
+/**
+ * Switch flicking: more kills than a hand can hold for. Each kill takes holdMs on a target, so a run
+ * of durationMs has at most floor(durationMs / holdMs). Never reached by the sim's own runs, which is
+ * what makes more a log that was not played.
+ */
+function overHold(log: RunLog, a: RunAnalysis): boolean {
+  if (a.drill !== 'switchflick') return false;
+  const { holdMs } = resolveParams('switchflick', log.cfg.params as Partial<SwitchFlickParams> | undefined);
+  return a.kills.length > Math.floor(log.cfg.durationMs / holdMs);
+}
+
+/** `analysis` as for inputStats. The first of overHold (switchflick only: reaction) and inhumanFrom. */
 export function inhuman(log: RunLog, analysis?: RunAnalysis): Inhuman | null {
-  return inhumanFrom(inputStats(log, analysis));
+  const a = analysis ?? analyzeRun(log);
+  if (overHold(log, a)) return 'reaction';
+  return inhumanFrom(inputStats(log, a));
 }
 
 /** Whether `score` beats a positive board top by more than HOLD_OVER_TOP times it. */

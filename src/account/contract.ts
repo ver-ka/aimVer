@@ -13,7 +13,7 @@ import { FIRST_SEASON, PERIODS, periodStart } from './periods';
 import { BADGES, BETA_BEFORE, isBadgeId } from './badges';
 import { NAME_COLOURS } from './nameColours';
 import { HOLD_OVER_TOP } from './plausibility';
-import { humanRun, humanRunUnder, jpegOf, pngOf, runCfg, summaryFor, underTop, webpOf, webpXOf } from './testing';
+import { humanRun, humanRunUnder, jpegOf, pngOf, runCfg, scriptedSwitchFlickRun, summaryFor, underTop, webpOf, webpXOf } from './testing';
 import { MAX_LOG_BYTES, decodeLog, encodeLog } from './wire';
 import { easternDay } from '../time/eastern';
 import { dailyConfig, dailyFor, epochOf, easternDate, type DailyToday } from '../daily/def';
@@ -779,6 +779,25 @@ export function backendContract(name: string, rig: () => Promise<ContractRig>, s
       const gz = data(await b.log(pub!.logPath!));
       expect(gz).not.toBeNull();
       expect(replay(decodeLog(await gunzipCapped(gz!, MAX_LOG_BYTES))).score).toBe(mine!.row.score);
+    }, 60_000);
+
+    check('a verified switching run keeps switchRules when read back', async (ctx) => {
+      const r = await rig();
+      const b = r.backend;
+      await r.signInAs(1);
+      const me = (await b.session())!.id;
+      data(await b.claimHandle(freshHandle()));
+      const board: Board = { drill: 'switchflick', durationMs: 15000 };
+      const [ticket] = data(await b.tickets(board, 1));
+      const top = data(await b.board(board, null, 1)).rows[0]?.score ?? null;
+      const run = scriptedSwitchFlickRun(ticket.seed, board.durationMs);
+      if (!underTop(run.result.score, top)) return ctx.skip(`the scripted run scores past ${HOLD_OVER_TOP} × the board's top of ${top}`);
+      const summary = summaryFor(run);
+      expect(summary.switchRules).toBeDefined();
+      await r.elapse(board.durationMs);
+      expect(data(await b.submit(summary, ticket, await gzip(encodeLog(run.log)!)))).toMatchObject({ status: 'verified', reason: null });
+      const pub = data(await b.run(me, summary.id));
+      expect(pub?.summary.switchRules).toBe(summary.switchRules);
     }, 60_000);
 
     /**

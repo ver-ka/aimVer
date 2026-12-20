@@ -3,7 +3,7 @@ import { DRILL_IDS, CLUSTERS_CAP_MS, type RunLog } from '../sim';
 import { analyzeRun } from '../stats';
 import { PERCENTILE_MIN_TOTAL } from './boards';
 import { beatsTopTooFar, holdsOverTop, inhuman, inhumanFrom, inputStats, type InputStats } from './plausibility';
-import { humanRun, perfectRun, runCfg, scriptedSwitchTrackRun } from './testing';
+import { humanRun, perfectRun, runCfg, scriptedSwitchFlickRun, scriptedSwitchTrackRun } from './testing';
 
 const stats = (over: Partial<InputStats>): InputStats => ({ killTimes: [], killMs: [], moveTimes: [], moveSizes: [], ...over });
 
@@ -162,14 +162,26 @@ describe('the switching drills', () => {
     expect(inhuman(run.log)).toBeNull();
   });
 
-  it('switchflick reaction check as gridshot: the gap since the previous kill', () => {
-    const { log } = humanRun(runCfg('switchflick', 30000, 2));
-    const a = analyzeRun(log);
-    const s = inputStats(log, a);
+  it('switchflick has no reaction check either: no kill times, a script run is not held', () => {
+    const run = scriptedSwitchFlickRun(2, 30000);
+    const a = analyzeRun(run.log);
     expect(a.kills.length).toBeGreaterThan(10);
-    expect(s.killMs).toEqual((a.kills[0].t === 0 ? a.kills.slice(1) : a.kills).map((k) => k.gapMs));
-    expect(inhuman(log)).toBeNull();
-    // Kills every 40 ms are too fast for a hand.
+    expect(inputStats(run.log, a).killMs).toEqual([]);
+    expect(inhuman(run.log, a)).toBeNull();
+    // Kills every 40 ms are too fast for a hand, and a drill with no kill times cannot show it.
     expect(inhumanFrom(stats({ killMs: Array.from({ length: 12 }, () => 40) }))).toBe('reaction');
+  });
+
+  it('switchflick: more kills than floor(durationMs / holdMs) are inhuman', () => {
+    const run = scriptedSwitchFlickRun(2, 30000);
+    const a = analyzeRun(run.log);
+    // 30000 / 200 = 150 kills at most: a hand, held on a target for holdMs each, cannot make more.
+    const kills = (n: number) => ({ ...a, kills: Array.from({ length: n }, (_, i) => ({ t: i * 10, gapMs: 10, flickMs: null })) });
+    expect(inhuman(run.log, kills(150))).toBeNull();
+    expect(inhuman(run.log, kills(151))).toBe('reaction');
+    // holdMs is the log's own: a run of a longer hold allows fewer
+    const slow = { ...run.log, cfg: { ...run.log.cfg, params: { holdMs: 1000 } } };
+    expect(inhuman(slow, kills(30))).toBeNull();
+    expect(inhuman(slow, kills(31))).toBe('reaction');
   });
 });

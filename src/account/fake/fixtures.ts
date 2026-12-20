@@ -1,7 +1,7 @@
 // The seeded world the fake's tests, the browser tests and the database's comparison (Task 8) read:
 // players, verified runs over a year, and the few rows the boards must leave out.
 
-import { CLUSTERS_CAP_MS, RULES_VERSION, clustersScore, mulberry32, type DrillId } from '../../sim';
+import { CLUSTERS_CAP_MS, RULES_VERSION, SWITCH_RULES, clustersScore, isSwitchDrill, mulberry32, type DrillId } from '../../sim';
 import type { RunSummary } from '../../store';
 import { BOARDS, type Board } from '../boards';
 import { periodStart } from '../periods';
@@ -130,9 +130,9 @@ function numbersOf(board: Board, perf: number, rand: () => number): Pick<RunSumm
       return { score: kills, hits: kills, shots: kills, accuracy: acc };
     }
     case 'switchflick': {
-      const hits = Math.round((0.8 + perf * 1.2) * secs);
-      const misses = Math.round(hits * (1 / acc - 1));
-      return { score: Math.max(0, 100 * hits - 50 * misses), hits, shots: hits + misses, accuracy: hits / (hits + misses) };
+      // Held like switchtrack: kills, one per holdMs at the very most (5 a second).
+      const kills = Math.round((0.8 + perf * 1.2) * secs);
+      return { score: kills, hits: kills, shots: kills, accuracy: acc };
     }
     case 'clusters': {
       const misses = Math.round((1 - perf) * 30 + rand() * 5);
@@ -177,6 +177,7 @@ function draftOf(p: Player, board: Board, rand: () => number, perf = clamp01(p.s
       gameId: p.gameId,
       raw: true,
       rules: RULES_VERSION,
+      ...(isSwitchDrill(board.drill) && { switchRules: SWITCH_RULES }),
     },
   };
 }

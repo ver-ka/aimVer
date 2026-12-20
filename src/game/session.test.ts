@@ -11,6 +11,7 @@ import {
   EV_STOP,
   EV_TARGET,
   EV_UP,
+  isSwitchDrill,
   LogWriter,
   mulberry32,
   replay,
@@ -2201,6 +2202,7 @@ describe('hit pitch', () => {
 
 describe('switchtrack: holding', () => {
   const switchtrack: RunConfig = { drill: 'switchtrack', seed: 5, durationMs: 3000, degPerCount: 0.01 };
+  const switchflick: RunConfig = { drill: 'switchflick', seed: 5, durationMs: 3000, degPerCount: 0.01 };
   const K = switchtrack.degPerCount;
 
   afterEach(() => {
@@ -2369,10 +2371,10 @@ describe('switchtrack: holding', () => {
     expect(upsOf(upped)).toEqual([]);
     expect(Array.from(encodeLog(upped)!)).toEqual(Array.from(encodeLog(plain)!));
 
-    // and no other drill but switchtrack logs one
+    // and no other drill but the switching two logs one
     stubPage();
     for (const drill of DRILL_IDS) {
-      if (drill === 'switchtrack') continue;
+      if (isSwitchDrill(drill)) continue;
       const h = holding({ drill, seed: 5, durationMs: 1000, degPerCount: K });
       h.follow(START + 20);
       h.input.emitDown(START + 21);
@@ -2445,20 +2447,86 @@ describe('switchtrack: holding', () => {
     expect(h.hud.secondary.textContent).toBe(`${Math.round(100 * end.result.accuracy)}%`);
   });
 
-  it("switchflick's HUD matches gridshot's", () => {
-    for (const drill of ['gridshot', 'switchflick'] as const) {
-      const h = holding({ drill, seed: 5, durationMs: 3000, degPerCount: K });
-      expect([h.hud.primary.textContent, h.hud.secondary.textContent], drill).toEqual(['0', '0%']);
-      h.follow(START + 20);
-      h.input.emitDown(START + 21);
-      h.frame(START + 24);
-      expect([h.hud.primary.textContent, h.hud.secondary.textContent], drill).toEqual(['100', '100%']);
-      h.follow(START + 25, 0, 30); // well above every target
-      h.input.emitDown(START + 26);
-      h.frame(START + 32);
-      expect([h.hud.primary.textContent, h.hud.secondary.textContent], drill).toEqual(['50', '50%']);
-      expect(h.healthCalls, drill).toEqual([]);
-    }
+  it("switchflick's HUD is switchtrack's: kills, and held on a target / held", () => {
+    const h = holding(switchflick);
+    expect([h.hud.primary.textContent, h.hud.secondary.textContent]).toEqual(['0', '0%']);
+    h.follow(START + 20);
+    h.input.emitDown(START + 21);
+    h.play(START + 32, START + 600);
+    const kills = h.pops.length;
+    expect(kills).toBeGreaterThanOrEqual(1);
+    expect(h.hud.primary.textContent).toBe(String(kills));
+    expect(parseInt(h.hud.secondary.textContent!, 10)).toBeGreaterThan(50);
+    // the press was no shot
+    expect(h.calls.misses).toBe(0);
+    expect(h.fired.some(([e]) => e === 'miss')).toBe(false);
+  });
+
+
+  /**
+   * Holds switchflick's targets()[0] from START + 21 to START + 168 (part way to its kill), then
+   * `release` at START + 170, then follows it with no new press to the run's end: the hold's progress is
+   * 0 on every target, nothing dies, the one release is in the log and the log replays.
+   */
+  function flickReleasedBy(release: (h: ReturnType<typeof holding>) => void, more: Parameters<typeof harness>[8] = {}) {
+    const h = holding(switchflick, more);
+    h.follow(START + 20);
+    h.input.emitDown(START + 21);
+    h.play(START + 32, START + 168);
+    h.setNow(START + 170);
+    expect(h.health()!(0)).toBeLessThan(0.5); // filling
+    expect(h.calls.hits).toBe(0);
+    release(h);
+    for (let i = 0; i < 3; i++) expect(h.health()!(i)).toBe(1);
+    h.play(START + 416, START + 2992);
+    // still no progress, and nothing died, with no new press
+    for (let i = 0; i < 3; i++) expect(h.health()!(i)).toBe(1);
+    h.play(START + 3008, START + 3008);
+    const end = finishedOf(h);
+    expect(end.result.score).toBe(0);
+    expect(h.calls.hits).toBe(0);
+    expect(upsOf(end.log)).toEqual([170]);
+    expect(replay(end.log)).toEqual(end.result);
+  }
+
+  it('switchflick: pointerup logs EV_UP and zeroes the progress', () => {
+    flickReleasedBy((h) => h.input.emitUp(START + 170));
+  });
+
+  it('switchflick: lock loss while held logs EV_UP and zeroes the progress', () => {
+    flickReleasedBy(
+      (h) => {
+        h.input.loseLock();
+        h.input.emitMove(START + 171, 0, 0);
+      },
+      { keepOnLockLoss: true },
+    );
+  });
+
+  it('switchflick: blur while held logs EV_UP and zeroes the progress', () => {
+    const page = stubPage();
+    flickReleasedBy(() => page.blur());
+  });
+
+  it('switchflick: a hidden tab while held logs EV_UP and zeroes the progress', () => {
+    const page = stubPage();
+    flickReleasedBy(() => page.hide());
+  });
+
+  it('switchflick: pause while held logs EV_UP and zeroes the progress', () => {
+    flickReleasedBy((h) => h.session.release());
+  });
+
+  it('a switchflick kill on a tick plays the hit sound and pops the target, no miss', () => {
+    const h = holding(switchflick);
+    h.follow(START + 20);
+    h.input.emitDown(START + 21);
+    const first = { ...h.targets()[0] };
+    h.play(START + 32, START + 400);
+    expect(h.calls.hits).toBeGreaterThanOrEqual(1);
+    expect(h.calls.misses).toBe(0);
+    expect(h.pops[0]).toEqual([first.x, first.y, first.z, first.r]);
+    expect(h.healthCalls).toEqual(['fn']);
   });
 
   it('the targets show their health: the arena reads it on switchtrack, and is cleared at the end', () => {

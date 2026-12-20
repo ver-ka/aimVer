@@ -1,7 +1,7 @@
 import { describe, expect, it } from 'vitest';
 import { analyzeRun } from '../stats';
 import { degPerCount } from '../sens';
-import { mulberry32, packIncoming, replay, resolveParams, resolveVariant, Run, type ArcadeConfig, type DrillId, type Incoming, type RunConfig, type RunLog, type RunResult } from '../sim';
+import { SWITCH_RULES, LogWriter, mulberry32, packIncoming, replay, resolveParams, resolveVariant, Run, type ArcadeConfig, type DrillId, type Incoming, type RunConfig, type RunLog, type RunResult } from '../sim';
 import { dailyConfig, type DailyToday } from '../daily/def';
 import { K, countsTo, logOf, type Ev } from '../../e2e/scripts';
 import { BOARDS } from './boards';
@@ -10,7 +10,7 @@ import { parseRunSummary } from './summary';
 import { badShape, ineligible, roomTiming, verifyDailyRun, verifyRoomRun, verifyRun, type RoomRoundCheck, type VerifyFailure } from './verify';
 import { TICKET_EARLY_MS } from './ticket';
 import { resolveRoomSettings, roundRunConfig, type RoundConfig } from '../rooms/settings';
-import { arcadeRun, arcadeRunCfg, humanRun, humanRuns, perfectRun, runCfg, scriptedSwitchTrackRun, summaryFor, underTop } from './testing';
+import { arcadeRun, arcadeRunCfg, humanRun, humanRuns, perfectRun, runCfg, scriptedSwitchFlickRun, scriptedSwitchTrackRun, summaryFor, underTop } from './testing';
 
 /** A log of `times` under cfg: moves of no counts, or clicks where `click(i)`. */
 function logAt(cfg: RunConfig, times: ArrayLike<number>, click: (i: number) => boolean = () => false): RunLog {
@@ -910,13 +910,83 @@ describe('switchtrack: releases', { timeout: 30000 }, () => {
     up.kind[up.n - 1] = 5;
     expect(badShape(up)).toBe('kind');
     expect(failure(verifyRun(summaryFor(run), up))).toEqual({ kind: 'shape', why: 'kind' });
-    const flick = withMoveAt(honest('switchflick', 30000).log, 29000);
-    flick.kind[flick.n - 1] = 5;
-    expect(badShape(flick)).toBe('kind');
+    const precision = withMoveAt(honest('precision', 30000).log, 29000);
+    precision.kind[precision.n - 1] = 5;
+    expect(badShape(precision)).toBe('kind');
   });
 
   it('on a switchtrack log a release must carry no counts, and kinds 2 to 4 and an arcade cfg are refused', () => {
     const { log } = scriptedSwitchTrackRun(3);
+    expect(badShape(log)).toBeNull();
+    const i = [...log.kind].indexOf(5);
+    expect(i).toBeGreaterThan(0);
+    const counted = { ...log, dx: Int32Array.from(log.dx) };
+    counted.dx[i] = 1;
+    expect(badShape(counted)).toBe('kind');
+    for (const k of [2, 3, 4]) {
+      const bad = { ...log, kind: Uint8Array.from(log.kind) };
+      bad.kind[i] = k;
+      expect(badShape(bad)).toBe('arcade');
+    }
+    expect(badShape({ ...log, cfg: { ...log.cfg, arcade: { v: 1, win: 'score', slot: 0, roster: 3 } } })).toBe('arcade');
+  });
+});
+
+describe('the switching drills: house rules and releases', { timeout: 30000 }, () => {
+  const runs = {
+    switchtrack: () => scriptedSwitchTrackRun(11, 30000),
+    switchflick: () => scriptedSwitchFlickRun(11, 30000),
+  } as const;
+
+  it.each(['switchtrack', 'switchflick'] as const)('%s: a scripted run verifies, with switchRules on the verified summary', (drill) => {
+    const run = runs[drill]();
+    expect([...run.log.kind].filter((k) => k === 5).length).toBeGreaterThan(2);
+    expect(run.result.score).toBeGreaterThan(5);
+    const r = verifyRun(summaryFor(run), run.log);
+    expect(failure(r)).toBeNull();
+    if (!r.ok) return;
+    expect(r.summary).toMatchObject({ drill, score: run.result.score, hits: run.result.score, shots: run.result.score, switchRules: SWITCH_RULES });
+    expect(r.analysis.clicks).toEqual([]);
+  });
+
+  it.each(['switchtrack', 'switchflick'] as const)('%s: a summary without switchRules, or of another number, is refused as rules before any replay', (drill) => {
+    const run = runs[drill]();
+    const s = summaryFor(run);
+    const old: Record<string, unknown> = { ...s };
+    delete old.switchRules;
+    expect(ineligible(old as unknown as typeof s, run.log.cfg)).toBe('rules');
+    expect(ineligible({ ...s, switchRules: SWITCH_RULES + 1 }, run.log.cfg)).toBe('rules');
+    expect(ineligible({ ...s, switchRules: 1 }, run.log.cfg)).toBe('rules');
+    expect(ineligible(s, run.log.cfg)).toBeNull();
+    expect(failure(verifyRun(old as unknown as typeof s, run.log))).toEqual({ kind: 'ineligible', why: 'rules' });
+  });
+
+  it('an AVL1-era switchflick log (clicks, no releases) from older rules is refused as rules and does not throw', () => {
+    const cfg = runCfg('switchflick', 15000, 4);
+    const w = new LogWriter(cfg);
+    for (let t = 300; t < 14000; t += 400) {
+      w.move(t, 40, -10);
+      w.down(t + 1);
+    }
+    const log = w.finish();
+    const old = summaryFor({ log, result: replay(log) });
+    delete (old as { switchRules?: number }).switchRules;
+    expect(() => verifyRun(old, log)).not.toThrow();
+    expect(failure(verifyRun(old, log))).toEqual({ kind: 'ineligible', why: 'rules' });
+  });
+
+  it('a gridshot summary never gains switchRules, even one that arrives with it', () => {
+    const run = honest('gridshot', 60000);
+    const plain = verifyRun(summaryFor(run), run.log);
+    expect(failure(plain)).toBeNull();
+    if (plain.ok) expect('switchRules' in plain.summary).toBe(false);
+    const stray = verifyRun(summaryFor(run, { switchRules: SWITCH_RULES }), run.log);
+    expect(failure(stray)).toBeNull();
+    if (stray.ok) expect('switchRules' in stray.summary).toBe(false);
+  });
+
+  it('a release is accepted on a switchflick log with no counts; with counts, or as kinds 2 to 4, it is not', () => {
+    const { log } = scriptedSwitchFlickRun(3);
     expect(badShape(log)).toBeNull();
     const i = [...log.kind].indexOf(5);
     expect(i).toBeGreaterThan(0);

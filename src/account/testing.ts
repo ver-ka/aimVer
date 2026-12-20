@@ -5,7 +5,7 @@ import { crc32, deflateSync } from 'node:zlib';
 import { K, countsTo, logOf, microEvs, scriptFor, type Ev } from '../../e2e/scripts';
 import { summaryOf } from '../game/setup';
 import { degPerCount } from '../sens';
-import { EYE, LogWriter, anglesTo, angularRadiusDeg, applyEvent, attacksFor, mulberry32, normCounts, replay, resolveParams, Run, type ArcadeWin, type DrillId, type Incoming, type Level, type Target, type RunConfig, type RunLog, type RunResult } from '../sim';
+import { EYE, isSwitchDrill, LogWriter, anglesTo, angularRadiusDeg, applyEvent, attacksFor, mulberry32, normCounts, replay, resolveParams, Run, type ArcadeWin, type DrillId, type Incoming, type Level, type Target, type RunConfig, type RunLog, type RunResult } from '../sim';
 import { activeMouse, DEFAULT_SETTINGS, type RunSummary } from '../store';
 import { beatsTopTooFar } from './plausibility';
 
@@ -237,14 +237,15 @@ function offBy(run: Run, tg: Target): number {
 }
 
 /**
- * A switchtrack run as a hand plays it, logged as a session logs it (mirror Run, 8 ms ticks): the aim
- * closes on a target in short moves (each tick, about half the way, with noise), the button goes down
- * once it is on, and is held until that target dies; two kills in three it is then released and the
- * next target is acquired after a short pause, otherwise the hold carries over to the next one. Every
- * 2.5 s the aim slips 4 deg off for 400 ms, so some held ticks miss. The run's last hold is released
- * on its last tick. `cfg` must be a switchtrack config under the default settings (runCfg).
+ * A switching drill's run (switchtrack or switchflick: both are held) as a hand plays it, logged as a
+ * session logs it (mirror Run, 8 ms ticks): the aim closes on a target in short moves (each tick,
+ * about half the way, with noise), the button goes down once it is on, and is held on it (the dwell)
+ * until that target dies; two kills in three it is then released and the next target is acquired after
+ * a short pause, otherwise the hold carries over to the next one. Every 2.5 s the aim slips 4 deg off
+ * for 400 ms, so some held ticks miss. The run's last hold is released on its last tick. `cfg` must be
+ * a switching config under the default settings (runCfg).
  */
-function switchTrackScript(cfg: RunConfig, salt: number): { log: RunLog; result: RunResult } {
+function switchHoldScript(cfg: RunConfig, salt: number): { log: RunLog; result: RunResult } {
   const rand = mulberry32(cfg.seed * 7919 + salt);
   const run = new Run(cfg);
   const w = new LogWriter(cfg);
@@ -297,38 +298,16 @@ function switchTrackScript(cfg: RunConfig, salt: number): { log: RunLog; result:
 }
 
 /**
- * A scripted switchtrack run for tests and e2e: a human hand (switchTrackScript) on `seed`, holds and
+ * A scripted switchtrack run for tests and e2e: a human hand (switchHoldScript) on `seed`, holds and
  * releases both, under the default settings. `salt` varies the hand, not the targets.
  */
 export function scriptedSwitchTrackRun(seed: number, durationMs = 15000, salt = 0): { log: RunLog; result: RunResult } {
-  return switchTrackScript(runCfg('switchtrack', durationMs, seed), salt);
+  return switchHoldScript(runCfg('switchtrack', durationMs, seed), salt);
 }
 
-/**
- * A switchflick run: every 330 to 600 ms a random live target is clicked, aimed where it will be at
- * the click (a gaussian offset inside its edge, 1 click in 8 well off), as a list of events for
- * splitMoves to cut into several moves.
- */
-function switchFlickEvs(cfg: RunConfig, salt: number): Ev[] {
-  const rand = mulberry32(cfg.seed * 104729 + salt);
-  const run = new Run(cfg);
-  const evs: Ev[] = [];
-  for (let t = 300 + Math.floor(rand() * 200); t < cfg.durationMs - 120; t += 330 + Math.floor(rand() * 270)) {
-    run.advance(t);
-    const list = run.targets();
-    if (list.length === 0 || run.finished) break;
-    const tg = list[Math.floor(rand() * list.length)];
-    const rad = angularRadiusDeg(tg.r, Math.hypot(tg.x - EYE.x, tg.y - EYE.y, tg.z - EYE.z));
-    const c = anglesTo(tg.x, tg.y, tg.z);
-    const off = rand() < 0.125 ? rad * (1.3 + rand()) : Math.min(0.8, Math.abs(gauss(rand)) * 0.3) * rad;
-    const ang = rand() * 2 * Math.PI;
-    const dx = Math.round(-(c.yaw + off * Math.cos(ang) - run.aim.yaw) / cfg.degPerCount);
-    const dy = Math.round(-(c.pitch + off * Math.sin(ang) - run.aim.pitch) / cfg.degPerCount);
-    run.move(t, dx, dy);
-    run.down(t);
-    evs.push([t, 0, dx, dy], [t, 1, 0, 0]);
-  }
-  return evs;
+/** scriptedSwitchTrackRun for switchflick: the same hand holds on each still target for holdMs, then moves on. */
+export function scriptedSwitchFlickRun(seed: number, durationMs = 15000, salt = 0): { log: RunLog; result: RunResult } {
+  return switchHoldScript(runCfg('switchflick', durationMs, seed), salt);
 }
 
 /**
@@ -340,8 +319,7 @@ function switchFlickEvs(cfg: RunConfig, salt: number): Ev[] {
  */
 export function humanRun(cfg: RunConfig, seed = 1, idle: [at: number, ms: number] | null = null): { log: RunLog; result: RunResult } {
   if (cfg.degPerCount !== K) throw new Error('humanRun: cfg.degPerCount must be that of DEFAULT_SETTINGS (use runCfg)');
-  if (cfg.drill === 'switchtrack') return switchTrackScript(cfg, seed);
-  if (cfg.drill === 'switchflick') return logOf(cfg, untilEnd(cfg, microEvs(splitMoves(switchFlickEvs(cfg, seed), mulberry32(seed)))));
+  if (isSwitchDrill(cfg.drill)) return switchHoldScript(cfg, seed);
   const { evs } = scriptFor(cfg, seed, idle);
   return logOf(cfg, untilEnd(cfg, microEvs(cfg.drill === 'tracking' ? evs : splitMoves(evs, mulberry32(seed)))));
 }

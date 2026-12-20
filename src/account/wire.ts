@@ -1,4 +1,4 @@
-import type { RunConfig, RunLog } from '../sim';
+import { isSwitchDrill, type RunConfig, type RunLog } from '../sim';
 
 // A run's input log on the wire, for submission and storage. Times are whole microseconds, so the
 // decoded log holds the very doubles the run logged (run time on the microsecond clock, see
@@ -14,14 +14,14 @@ import type { RunConfig, RunLog } from '../sim';
 // for a move or an incoming (0, 3), zig-zag dx for a target (2), and nothing for a down or a stop
 // (1, 4). So every log has one encoding, and a plain log's bytes are what they always were.
 //
-// A switchtrack log (cfg.drill 'switchtrack', no arcade) is `AVL3`, always, even with no release in it:
-// AVL2's layout (`dtUs * 8 + kind`), kinds 0, 1 and 5 only (a release, EV_UP, carries nothing), and
-// no other drill's log may be one. Kind 5 is refused in AVL1 and AVL2, kinds 2..4 in AVL3.
+// A switching drill's log (cfg.drill 'switchtrack' or 'switchflick', no arcade) is `AVL3`, always, even
+// with no release in it: AVL2's layout (`dtUs * 8 + kind`), kinds 0, 1 and 5 only (a release, EV_UP,
+// carries nothing), and no other drill's log may be one. Kind 5 is refused in AVL1 and AVL2, kinds 2..4 in AVL3.
 
 export const WIRE_MAGIC = 'AVL1';
 /** An arcade log's magic: AVL1's with its version byte changed. */
 export const WIRE_MAGIC_ARCADE = 'AVL2';
-/** A switchtrack log's magic: AVL2's layout with releases, for that drill alone. */
+/** A switching drill's log's magic: AVL2's layout with releases, for those drills alone. */
 export const WIRE_MAGIC_HOLD = 'AVL3';
 export const MAX_EVENTS = 1_000_000;
 export const MAX_CFG_BYTES = 4096;
@@ -49,8 +49,8 @@ const KIND_MAX_ARCADE = 4;
 /** AVL3 carries a move, a down and a release (EV_UP). */
 const KIND_UP = 5;
 type Format = 'plain' | 'arcade' | 'hold';
-/** The drill whose logs are AVL3. */
-const HOLD_DRILL = 'switchtrack';
+/** Whether `drill` is one whose logs are AVL3: the switching drills. */
+const holdDrill = (drill: unknown): boolean => typeof drill === 'string' && isSwitchDrill(drill);
 /** Whether format `f` carries kind `k`. */
 const carries = (f: Format, k: number): boolean => (f === 'plain' ? k <= KIND_MAX_PLAIN : f === 'arcade' ? k <= KIND_MAX_ARCADE : k <= 1 || k === KIND_UP);
 /** 5 bytes of 7 bits. */
@@ -91,7 +91,7 @@ function arcadeOf(cfg: object): 'plain' | 'arcade' | 'bad' {
  * MAX_CFG_BYTES, a gap is past a 5-byte varint's head (2^34 µs in AVL1, 2^32 µs in AVL2) or the
  * total passes Number.MAX_SAFE_INTEGER µs: a blob decodeLog would refuse, or decode to another log.
  * A cfg without `arcade` writes AVL1 and is null for a kind other than 0 or 1; one with an object
- * `arcade` writes AVL2 and is null for a kind above 4; any other `arcade` is null. A switchtrack cfg
+ * `arcade` writes AVL2 and is null for a kind above 4; any other `arcade` is null. A switching cfg
  * writes AVL3 (null for an `arcade`, or a kind other than 0, 1 and 5). Null too for what would not
  * round-trip: a down (1), stop (4) or release (5) with dx or dy not 0, a target (2) with dy not 0.
  */
@@ -102,7 +102,7 @@ export function encodeLog(log: RunLog): Uint8Array | null {
   if (!allFinite(log.cfg)) return null;
   const format = arcadeOf(log.cfg);
   if (format === 'bad') return null;
-  const hold = log.cfg.drill === HOLD_DRILL;
+  const hold = holdDrill(log.cfg.drill);
   if (hold && format !== 'plain') return null;
   const fmt: Format = hold ? 'hold' : format;
   const magic = fmt === 'hold' ? MAGIC_HOLD : fmt === 'arcade' ? MAGIC_ARCADE : MAGIC;
@@ -137,8 +137,8 @@ export function encodeLog(log: RunLog): Uint8Array | null {
 
 /**
  * Throws LogFormatError on anything but one whole log, in any format: AVL2 only with an object
- * `arcade` in its cfg, AVL1 only with none, AVL3 only with a switchtrack cfg without one (and a
- * switchtrack cfg only in AVL3). Checks a claimed count against MAX_EVENTS and the bytes
+ * `arcade` in its cfg, AVL1 only with none, AVL3 only with a switching cfg without one (and a
+ * switching cfg only in AVL3). Checks a claimed count against MAX_EVENTS and the bytes
  * left before allocating.
  */
 export function decodeLog(bytes: Uint8Array): RunLog {
@@ -182,8 +182,8 @@ export function decodeLog(bytes: Uint8Array): RunLog {
     throw new LogFormatError('cfg is not JSON');
   }
   if (typeof cfg !== 'object' || cfg === null || Array.isArray(cfg)) throw new LogFormatError('cfg is not an object');
-  const holdCfg = (cfg as { drill?: unknown }).drill === HOLD_DRILL;
-  if (holdCfg !== (fmt === 'hold')) throw new LogFormatError(holdCfg ? 'a switchtrack cfg outside AVL3' : 'an AVL3 cfg of another drill');
+  const holdCfg = holdDrill((cfg as { drill?: unknown }).drill);
+  if (holdCfg !== (fmt === 'hold')) throw new LogFormatError(holdCfg ? 'a switching cfg outside AVL3' : 'an AVL3 cfg of another drill');
   if (arcadeOf(cfg) !== (fmt === 'arcade' ? 'arcade' : 'plain')) throw new LogFormatError(fmt === 'arcade' ? 'an AVL2 cfg without arcade' : 'an AVL1 or AVL3 cfg with arcade');
   pos += cfgLen;
 

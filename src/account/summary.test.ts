@@ -1,6 +1,7 @@
 import { describe, expect, it } from 'vitest';
 import { parseRunSummary } from './summary';
-import { humanRun, perfectRun, runCfg, summaryFor } from './testing';
+import { SWITCH_RULES } from '../sim';
+import { humanRun, perfectRun, runCfg, scriptedSwitchFlickRun, scriptedSwitchTrackRun, summaryFor } from './testing';
 
 describe('parseRunSummary', () => {
   const s = summaryFor(humanRun(runCfg('gridshot', 15000, 7)));
@@ -13,6 +14,38 @@ describe('parseRunSummary', () => {
     expect(early.total).toBe(150);
     expect(parseRunSummary(early)).toEqual(early);
     expect(parseRunSummary({ ...s, playlistId: 'p', gameId: null })).toEqual({ ...s, playlistId: 'p', gameId: null });
+  });
+
+  describe('switchRules', () => {
+    const track = summaryFor(scriptedSwitchTrackRun(3, 15000));
+    const flick = summaryFor(scriptedSwitchFlickRun(3, 15000));
+
+    it('a switching summary keeps switchRules, through JSON too', () => {
+      for (const sw of [track, flick]) {
+        expect(sw.switchRules).toBe(SWITCH_RULES);
+        expect(parseRunSummary(sw)).toEqual(sw);
+        expect(parseRunSummary(JSON.parse(JSON.stringify(sw)))?.switchRules).toBe(SWITCH_RULES);
+      }
+    });
+
+    it('a switching summary without it stays without it (older rules), and any other value is dropped', () => {
+      const old: Record<string, unknown> = { ...flick };
+      delete old.switchRules;
+      expect(parseRunSummary(old)).toEqual(old);
+      for (const v of [1, 3, 0, '2', true, null]) {
+        const out = parseRunSummary({ ...flick, switchRules: v });
+        expect(out, String(v)).toEqual(old);
+        expect(out && 'switchRules' in out).toBe(false);
+      }
+    });
+
+    it('a non-switching summary never gains or keeps the key', () => {
+      expect('switchRules' in s).toBe(false);
+      expect(parseRunSummary(s) && 'switchRules' in parseRunSummary(s)!).toBe(false);
+      const out = parseRunSummary({ ...s, switchRules: SWITCH_RULES });
+      expect(out).toEqual(s);
+      expect(out && 'switchRules' in out).toBe(false);
+    });
   });
 
   it('refuses a missing, mistyped or out-of-range field', () => {

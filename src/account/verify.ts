@@ -8,9 +8,11 @@ import {
   EV_STOP,
   EV_TARGET,
   EV_UP,
+  isSwitchDrill,
   NO_MODIFIERS,
   NO_VARIANT,
   RULES_VERSION,
+  SWITCH_RULES,
   TICK_MS,
   resolveModifiers,
   resolveParams,
@@ -113,12 +115,12 @@ function badArcade(log: RunLog): boolean {
   const { n, dx, dy, kind } = log;
   const cfg = log.cfg as RunConfig & { arcade?: unknown };
   if (cfg.arcade === undefined) {
-    // A plain log holds moves and clicks; a switchtrack log may hold releases too.
-    const up = cfg.drill === 'switchtrack';
+    // A plain log holds moves and clicks; a switching drill's log may hold releases too.
+    const up = isSwitchDrill(cfg.drill);
     for (let i = 0; i < n; i++) if (kind[i] > EV_DOWN && !(up && kind[i] === EV_UP)) return true;
     return false;
   }
-  if (cfg.drill === 'switchtrack' || cfg.modifiers !== undefined || cfg.variant !== undefined || !arcadeConfig(cfg.arcade)) return true;
+  if (isSwitchDrill(cfg.drill) || cfg.modifiers !== undefined || cfg.variant !== undefined || !arcadeConfig(cfg.arcade)) return true;
   const { win, slot, roster } = cfg.arcade;
   // The latest seq from each slot (unpackIncoming's from is 0..7); seqs start at 1.
   const lastSeq = new Int32Array(8);
@@ -168,7 +170,8 @@ function crowded(t: ArrayLike<number>, n: number, max: number): boolean {
  * - params: params missing, holding a key the drill does not have, or a value not identical to its default;
  * - modifiers: any modifier or variant that resolves to something other than off, or a summary
  *   labelled with a twist or a daily;
- * - rules: not the current RULES_VERSION;
+ * - rules: not the current RULES_VERSION, or a switching drill's summary without switchRules: SWITCH_RULES
+ *   (an older switching run, whose log is no longer replayed under today's rules);
  * - playlist: a playlist step;
  * - sens: degPerCount not finite and positive, dpi or cm360 outside the settings' bounds, or
  *   degPerCount not that of the summary's cm360 and dpi.
@@ -208,6 +211,7 @@ function notTheDaily(summary: RunSummary, cfg: RunConfig, d: DailyToday): boolea
 /** rules, playlist and sens, the same for a board run and a daily's. */
 function houseRules(summary: RunSummary, cfg: RunConfig): Ineligible | null {
   if (summary.rules !== RULES_VERSION) return 'rules';
+  if (isSwitchDrill(cfg.drill) && summary.switchRules !== SWITCH_RULES) return 'rules';
   if (summary.playlistId !== undefined) return 'playlist';
   const k = cfg.degPerCount;
   if (typeof k !== 'number' || !Number.isFinite(k) || k <= 0) return 'sens';
@@ -220,9 +224,9 @@ function houseRules(summary: RunSummary, cfg: RunConfig): Ineligible | null {
  * What is wrong with the log's shape, in this order, or null:
  * - cfg: a cfg key that is not a RunConfig's;
  * - arrays: n not a whole number, or a typed array shorter than n;
- * - kind: a kind above 5 (src/sim/log.ts EV_*), a release (5) on any drill but switchtrack, or on a
+ * - kind: a kind above 5 (src/sim/log.ts EV_*), a release (5) on any drill but a switching one, or on a
  *   plain log a click or release with dx or dy not 0;
- * - arcade: on a plain log, a target, incoming or stop (2 to 4). A switchtrack log has no arcade at
+ * - arcade: on a plain log, a target, incoming or stop (2 to 4). A switching drill's log has no arcade at
  *   all (cfg.arcade is refused, a release in an arcade log too). On an arcade log (cfg.arcade):
  *   - modifiers or a variant beside it (arcade has no twists), or cfg.arcade not exactly
  *     { v: 1, win: 'score' | 'knockout', slot, roster } with roster a whole 2 to ROOM_MAX and slot a
@@ -249,7 +253,7 @@ export function badShape(log: RunLog): BadShape | null {
   const plain = log.cfg.arcade === undefined;
   for (let i = 0; i < n; i++) {
     const k = kind[i];
-    if (k > EV_UP || (k === EV_UP && log.cfg.drill !== 'switchtrack')) return 'kind';
+    if (k > EV_UP || (k === EV_UP && !isSwitchDrill(log.cfg.drill))) return 'kind';
     if (plain && (k === EV_DOWN || k === EV_UP) && (dx[i] !== 0 || dy[i] !== 0)) return 'kind';
   }
   if (badArcade(log)) return 'arcade';
@@ -290,7 +294,7 @@ const numbersOf = (r: Pick<RunResult, 'score' | 'hits' | 'shots' | 'accuracy' | 
  * hits, shots and accuracy must be identical to the replay's, and the summary's end (endedAtMs, else
  * durationMs) to the replay's. On success `summary` is the submitted one with drill, durationMs and
  * seed from the log's cfg, the numbers from the replay, endedAtMs present exactly when the replay
- * ended early, total (clusters only) from the cfg's params, and no firstClusters.
+ * ended early, total (clusters only) from the cfg's params, no firstClusters, and switchRules: SWITCH_RULES for a switching drill alone.
  */
 export function verifyRun(summary: RunSummary, log: RunLog): Verified {
   return checked(summary, log, ineligible(summary, log.cfg));
@@ -412,6 +416,9 @@ function checked(summary: RunSummary, log: RunLog, why: Ineligible | null): Veri
   delete verified.endedAtMs;
   delete verified.total;
   delete verified.firstClusters;
+  // The rules a switching run was verified under: the server's, never the submitted claim; no other drill has one.
+  delete verified.switchRules;
+  if (isSwitchDrill(cfg.drill)) verified.switchRules = SWITCH_RULES;
   if (early) verified.endedAtMs = result.endedAtMs;
   if (cfg.drill === 'clusters') verified.total = resolveParams('clusters', cfg.params as Partial<ClustersParams>).total;
   return { ok: true, summary: verified, result, analysis };

@@ -1,4 +1,4 @@
-import { DRILL_IDS, type DrillId } from '../sim';
+import { DRILL_IDS, SWITCH_RULES, isSwitchDrill, type DrillId } from '../sim';
 import { isTwistId } from '../daily/twists';
 import type { RunSummary } from '../store';
 
@@ -32,6 +32,8 @@ export const HIDDEN_SETUP = { mouseId: '', mouseName: '', dpi: 0, gameId: null }
  * The optional playlistId, endedAtMs, total, twist, daily and room, and rules, are left out when absent or null and
  * refused when of another type: summaries saved before RULES_VERSION existed lack rules, and the
  * stores read such a run as one of older rules (isCurrentRun is false, verifyRun refuses it).
+ * `switchRules` is kept only on a switching drill's summary and only when it is SWITCH_RULES: a switching
+ * summary without it is of older rules (isCurrentRun, verifyRun), and no other drill has one.
  * Unknown keys and `firstClusters` (set only when read from the local store) are dropped.
  */
 export function parseRunSummary(v: unknown): RunSummary | null {
@@ -70,6 +72,7 @@ export function parseRunSummary(v: unknown): RunSummary | null {
     gameId,
     raw,
     ...(absent(rules) ? {} : { rules: rules as number }),
+    ...(isSwitchDrill(drill as DrillId) && r.switchRules === SWITCH_RULES ? { switchRules: SWITCH_RULES } : {}),
     ...(absent(playlistId) ? {} : { playlistId: playlistId as string }),
     ...(absent(endedAtMs) ? {} : { endedAtMs: endedAtMs as number }),
     ...(absent(total) ? {} : { total: total as number }),

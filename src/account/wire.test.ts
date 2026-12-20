@@ -2,7 +2,7 @@ import { createHash } from 'node:crypto';
 import { describe, expect, it } from 'vitest';
 import { CLUSTERS_CAP_MS, DRILL_IDS, LogWriter, mulberry32, packIncoming, replay, type DrillId, type Incoming, type RunConfig, type RunLog } from '../sim';
 import { gzip } from './gzip';
-import { arcadeRun, arcadeRunCfg, humanRun, mouseNoise, perfectRun, runCfg, scriptedSwitchTrackRun } from './testing';
+import { arcadeRun, arcadeRunCfg, humanRun, mouseNoise, perfectRun, runCfg, scriptedSwitchFlickRun, scriptedSwitchTrackRun } from './testing';
 import { LogFormatError, MAX_CFG_BYTES, MAX_EVENTS, MAX_LOG_BYTES, MAX_SUBMIT_BYTES, WIRE_MAGIC, WIRE_MAGIC_ARCADE, WIRE_MAGIC_HOLD, decodeLog, encodeLog } from './wire';
 
 type Ev = [t: number, kind: 0 | 1, dx?: number, dy?: number];
@@ -37,7 +37,7 @@ function blob(cfgText: string, rest: number[], magic = WIRE_MAGIC): Uint8Array {
   return new Uint8Array([...ascii(magic), ...varuint(cfg.length), ...cfg, ...rest]);
 }
 
-describe('AVL3: switchtrack logs with releases', () => {
+describe('AVL3: switching logs with releases', () => {
   const ST = runCfg('switchtrack', 15000, 7);
   /** A switchtrack log of [t, kind] events (kind 0 a move of (3, -2), 1 a down, 5 a release). */
   const stLog = (evs: readonly [number, 0 | 1 | 5][], cfg: RunConfig = ST): RunLog => {
@@ -81,7 +81,41 @@ describe('AVL3: switchtrack logs with releases', () => {
 
   it('AVL3 with a gridshot cfg is refused', () => {
     expect(() => decodeLog(blob(JSON.stringify(CFG), [0], 'AVL3'))).toThrow(LogFormatError);
-    expect(() => decodeLog(blob(JSON.stringify(runCfg('switchflick', 15000, 1)), [0], 'AVL3'))).toThrow(LogFormatError);
+    for (const d of DRILL_IDS.filter((x) => x !== 'switchtrack' && x !== 'switchflick')) {
+      expect(() => decodeLog(blob(JSON.stringify(runCfg(d, 15000, 1)), [0], 'AVL3')), d).toThrow(LogFormatError);
+    }
+  });
+
+  describe('switchflick', () => {
+    const SF = runCfg('switchflick', 15000, 7);
+
+    it('AVL3 round-trips a switchflick log with ups', () => {
+      const { log } = scriptedSwitchFlickRun(5);
+      expect([...log.kind].filter((k) => k === 5).length).toBeGreaterThan(2);
+      const bytes = encodeLog(log);
+      expect(bytes).not.toBeNull();
+      expect(magicOf(bytes!)).toBe('AVL3');
+      expectSameLog(decodeLog(bytes!), log);
+      expect(encodeLog(decodeLog(bytes!))).toEqual(bytes);
+    });
+
+    it('is never AVL1: AVL3 even with no release, and AVL1 or AVL2 bytes of its cfg are refused', () => {
+      const w = new LogWriter(SF);
+      w.move(0.5, 3, -2);
+      w.down(1);
+      expect(magicOf(encodeLog(w.finish())!)).toBe('AVL3');
+      expect(magicOf(encodeLog(new LogWriter(SF).finish())!)).toBe('AVL3');
+      expect(() => decodeLog(blob(JSON.stringify(SF), [0], 'AVL1'))).toThrow(LogFormatError);
+      expect(() => decodeLog(blob(JSON.stringify(SF), [0], 'AVL2'))).toThrow(LogFormatError);
+      expect(decodeLog(blob(JSON.stringify(SF), [1, 5], 'AVL3')).kind[0]).toBe(5);
+    });
+
+    it('with arcade is refused both ways', () => {
+      const arc = { ...SF, arcade: { v: 1, win: 'score', slot: 0, roster: 3 } } as RunConfig;
+      const log = new LogWriter(arc).finish();
+      expect(encodeLog(log)).toBeNull();
+      expect(() => decodeLog(blob(JSON.stringify(arc), [0], 'AVL3'))).toThrow(LogFormatError);
+    });
   });
 
   it('a switchtrack cfg with arcade is refused both ways', () => {
@@ -500,8 +534,8 @@ describe('test builders', () => {
   it.each(DRILL_IDS.filter((d) => d !== 'tracking'))('%s: a human run hits, each flick in 3 or more moves', (drill) => {
     const { log, result } = humanRun(runCfg(drill, lengthOf(drill), 2));
     expect(result.hits).toBeGreaterThan(10);
-    // Switchtrack counts no misses: hits = shots = kills.
-    if (drill === 'switchtrack') expect(result.hits).toBe(result.shots);
+    // The switching drills count no misses: hits = shots = kills.
+    if (drill === 'switchtrack' || drill === 'switchflick') expect(result.hits).toBe(result.shots);
     else expect(result.hits).toBeLessThan(result.shots);
     let moves = 0;
     for (let i = 0; i < log.n; i++) {
