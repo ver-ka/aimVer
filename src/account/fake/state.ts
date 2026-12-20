@@ -14,7 +14,7 @@ import type { DailyRow } from '../../server/store';
 import type { TwistId } from '../../daily/twists';
 import type { RoomStatus } from '../../rooms/score';
 import type { RoundConfig, StoredRoomSettings } from '../../rooms/settings';
-import type { AttackKind, Level } from '../../sim';
+import { SWITCH_RULES, isSwitchDrill, type AttackKind, type Level } from '../../sim';
 
 /** The user each provider signs in as, so signing in again with a provider returns to the same player. */
 export const PROVIDER_USERS: Readonly<Record<Provider, string>> = {
@@ -273,10 +273,13 @@ export function shown(s: FakeState): Map<string, FakeState['profiles'][number]> 
   return new Map(s.profiles.filter((p) => !p.banned).map((p) => [p.id, p]));
 }
 
-/** The board rule: verified, not held, not hidden runs of a board, of players with a profile who are not banned. */
+/** The switching rule of the boards (migration 20261204000028): a switching run counts only under the current switching rules; every other drill does. */
+export const switchCounts = (r: FakeRun): boolean => !isSwitchDrill(r.summary.drill) || r.summary.switchRules === SWITCH_RULES;
+
+/** The board rule: verified, not held, not hidden runs of a board, of players with a profile who are not banned, and switching runs only of the current rules. */
 export function counted(s: FakeState): FakeRun[] {
   const players = shown(s);
-  return s.runs.filter((r) => r.verified && !r.held && !r.hidden && players.has(r.userId) && isBoard(r.summary));
+  return s.runs.filter((r) => r.verified && !r.held && !r.hidden && players.has(r.userId) && isBoard(r.summary) && switchCounts(r));
 }
 
 export const onBoard = (r: FakeRun, b: Board) => r.summary.drill === b.drill && r.summary.durationMs === b.durationMs;

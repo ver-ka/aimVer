@@ -17,7 +17,7 @@ import { awardFor, awardRanksAt, revoked } from './badges';
 import { dailyBestFor, dailyRanked } from './daily';
 import { fakeNudge } from './nudge';
 import { fakeRoomCreate, fakeRoomJoin, fakeRoomRound, fakeRoomSettings, fakeRoomStart, fakeRoomSubmit, fakeRoomArcadeOf, fakeRoomsCleanup, fakeRoomsUserDeleted } from './rooms';
-import { counted, FAKE_STORAGE_ORIGIN, FIXTURE_DAILY_EPOCH, identityOf, onBoard, ranked, shown, supporterActive, type FakeRun, type FakeState } from './state';
+import { counted, FAKE_STORAGE_ORIGIN, FIXTURE_DAILY_EPOCH, identityOf, onBoard, ranked, shown, supporterActive, switchCounts, type FakeRun, type FakeState } from './state';
 
 /** The fake's daily secret: for tests and the dev fake only, never the server's. */
 export const FAKE_DAILY_SECRET = 'aimver-fake-daily-secret-tests-only';
@@ -101,7 +101,7 @@ export class FakeServerStore implements ServerStore {
   async bestOf(userId: string, board: Board, since: string | null): Promise<number | null> {
     const sinceMs = since === null ? -Infinity : Date.parse(since);
     const scores = this.read()
-      .runs.filter((r) => r.userId === userId && onBoard(r, board) && r.verified && !r.hidden && !r.held && Date.parse(r.summary.at) >= sinceMs)
+      .runs.filter((r) => r.userId === userId && onBoard(r, board) && r.verified && !r.hidden && !r.held && switchCounts(r) && Date.parse(r.summary.at) >= sinceMs)
       .map((r) => r.summary.score);
     return scores.length ? Math.max(...scores) : null;
   }
@@ -230,7 +230,8 @@ export class FakeServerStore implements ServerStore {
   /**
    * As stale_logs (20261204000006_held_bests.sql): the best of each player's board (score, then the
    * earliest, then the id) over verified runs that are not hidden or held, for all time and since
-   * `weekStart`, keep their logs, and so does every held run.
+   * `weekStart`, keep their logs, and so does every held run. A switching run of older rules is no
+   * best and on no board (20261204000028_switch_rules.sql), and its log is kept, not listed.
    */
   async staleLogs(weekStart: string, limit: number): Promise<{ userId: string; runId: string; path: string }[]> {
     const runs = this.read().runs;
@@ -239,7 +240,7 @@ export class FakeServerStore implements ServerStore {
     for (const period of [-Infinity, since]) {
       const best = new Map<string, FakeRun>();
       for (const r of runs) {
-        if (!r.verified || r.hidden || r.held || Date.parse(r.summary.at) < period) continue;
+        if (!r.verified || r.hidden || r.held || !switchCounts(r) || Date.parse(r.summary.at) < period) continue;
         const key = `${r.userId} ${r.summary.drill} ${r.summary.durationMs}`;
         const b = best.get(key);
         if (!b || beats(r, b)) best.set(key, r);
@@ -247,7 +248,7 @@ export class FakeServerStore implements ServerStore {
       for (const r of best.values()) bests.add(r);
     }
     return runs
-      .filter((r): r is FakeRun & { logPath: string } => r.logPath !== null && !r.held && !bests.has(r))
+      .filter((r): r is FakeRun & { logPath: string } => r.logPath !== null && !r.held && switchCounts(r) && !bests.has(r))
       .sort((a, b) => cmp(a.userId, b.userId) || cmp(a.summary.id, b.summary.id))
       .slice(0, Math.max(limit, 0))
       .map((r) => ({ userId: r.userId, runId: r.summary.id, path: r.logPath }));

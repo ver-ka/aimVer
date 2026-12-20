@@ -106,3 +106,135 @@ describe('privileges across 000027', () => {
     }
   }, 60_000);
 });
+
+// 20261204000028_switch_rules.sql: a switching run counts on the boards only when its summary says switchRules 2.
+const RULES_FILE = '20261204000028_switch_rules.sql';
+const readRules = () => readFileSync(new URL(`../migrations/${RULES_FILE}`, import.meta.url), 'utf8');
+
+describe('boards: switching runs of older rules (000028)', () => {
+  let db: Db;
+  beforeAll(async () => {
+    db = await openDb();
+  }, 30_000);
+  afterAll(async () => {
+    await db.close();
+  });
+  beforeEach(async () => {
+    await db.reset();
+  });
+
+  const OLD = '00000000-0000-4000-8000-0000000000a1';
+  const NEW = '00000000-0000-4000-8000-0000000000a2';
+  const ONE = '00000000-0000-4000-8000-0000000000a3';
+  const GRID = '00000000-0000-4000-8000-0000000000a4';
+  const WEEK = '2026-01-01T00:00:00Z';
+
+  async function player(handle: string): Promise<string> {
+    const id = await db.addUser();
+    await db.sql(`insert into public.profiles (id, handle) values ($1, $2)`, [id, handle]);
+    return id;
+  }
+  /** A verified run of `drill` with `data` as its summary and a stored log. */
+  async function verified(uid: string, id: string, drill: string, score: number, data: string, withLog = true): Promise<void> {
+    await db.sql(
+      `insert into public.runs (user_id, id, at, drill, duration_ms, played_ms, score, accuracy, cm360, data, verified, log_path)
+       values ($1, $2, now(), $3, 30000, 30000, $4, 1, 34, $5::jsonb, true, $6)`,
+      [uid, id, drill, score, data, withLog ? `${uid}/${id}.avl.gz` : null],
+    );
+  }
+
+  it('a board read leaves out an old-rules switching run and keeps a new one', async () => {
+    const a = await player('aaa');
+    const b = await player('bbb');
+    const c = await player('ccc');
+    await verified(a, OLD, 'switchflick', 4200, '{}');
+    await verified(b, NEW, 'switchflick', 31, '{"switchRules": 2}');
+    await verified(c, ONE, 'switchflick', 99, '{"switchRules": 1}');
+    const page = await db.sql<{ run_id: string; total: number }>(`select run_id, total::integer from public.board_page('switchflick', 30000, null, 100, 0)`);
+    expect(page).toEqual([{ run_id: NEW, total: 1 }]);
+    // The same rule for the window read, the player's own row and the profile's bests.
+    expect((await db.sql(`select 1 from public.board_window('switchflick', 30000, null, null)`)).length).toBe(1);
+    expect(await db.sql(`select 1 from public.board_rank('switchflick', 30000, null, $1)`, [a])).toEqual([]);
+    expect(await db.sql(`select 1 from public.profile_bests($1)`, [c])).toEqual([]);
+    expect((await db.sql(`select 1 from public.profile_bests($1)`, [b])).length).toBe(1);
+    expect(await db.sql(`select top_score from (select public.top_score('switchflick', 30000) as top_score) t`)).toEqual([{ top_score: 31 }]);
+  });
+
+  it('counted() is true for a stored number 2 only, and false (not null) for 1 or no switchRules', async () => {
+    const a = await player('aaa');
+    await verified(a, OLD, 'switchtrack', 1, '{}');
+    await verified(a, NEW, 'switchtrack', 2, '{"switchRules": 2}');
+    await verified(a, ONE, 'switchtrack', 3, '{"switchRules": 1}');
+    const rows = await db.sql<{ id: string; ok: boolean }>(`select r.id, public.counted(r) as ok from public.runs r where r.user_id = $1 order by r.id`, [a]);
+    expect(rows).toEqual([{ id: OLD, ok: false }, { id: NEW, ok: true }, { id: ONE, ok: false }]);
+  });
+
+  it('the series, the run page and the log follow counted()', async () => {
+    const a = await player('aaa');
+    await verified(a, OLD, 'switchflick', 4200, '{}');
+    await verified(a, NEW, 'switchflick', 31, '{"switchRules": 2}');
+    expect((await db.sql<{ score: number }>(`select score from public.profile_series($1, 'switchflick', 30000)`, [a])).map((r) => r.score)).toEqual([31]);
+    expect(await db.sql(`select public.public_run($1, $2) as r`, [a, OLD])).toEqual([{ r: null }]);
+    expect((await db.sql<{ r: unknown }>(`select public.public_run($1, $2) as r`, [a, NEW]))[0].r).not.toBeNull();
+    expect(await db.sql<{ ok: boolean }>(`select private.log_readable($1) as ok`, [`${a}/${OLD}.avl.gz`])).toEqual([{ ok: false }]);
+    expect(await db.sql<{ ok: boolean }>(`select private.log_readable($1) as ok`, [`${a}/${NEW}.avl.gz`])).toEqual([{ ok: true }]);
+  });
+
+  it('a gridshot run is unaffected, whatever its summary says', async () => {
+    const a = await player('aaa');
+    await verified(a, GRID, 'gridshot', 50, '{}');
+    await verified(a, ONE, 'gridshot', 60, '{"switchRules": 1}');
+    const [{ n }] = await db.sql<{ n: number }>(`select count(*)::integer as n from public.runs r where public.counted(r)`);
+    expect(n).toBe(2);
+    expect((await db.sql<{ score: number }>(`select score from public.board_window('gridshot', 30000, null, null)`)).map((r) => r.score)).toEqual([60]);
+  });
+
+  it('an old best no longer decides a new run\'s log: best_score and stale_logs skip it, and keep its log', async () => {
+    const a = await player('aaa');
+    await verified(a, OLD, 'switchflick', 4200, '{}');
+    await verified(a, NEW, 'switchflick', 31, '{"switchRules": 2}');
+    expect(await db.sql(`select public.best_score($1, 'switchflick', 30000, null) as s`, [a])).toEqual([{ s: 31 }]);
+    expect(await db.sql(`select * from public.stale_logs($1, 100)`, [WEEK])).toEqual([]);
+  });
+
+  it('the file keeps the privileges of the four functions it replaces', async () => {
+    const fns = [
+      'public.counted(public.runs)',
+      'public.board_window(text, integer, timestamptz, timestamptz)',
+      'public.best_score(uuid, text, integer, timestamptz)',
+      'public.stale_logs(timestamptz, integer)',
+    ];
+    const pre = await openDb({ through: '20261204000027_switching.sql' });
+    try {
+      const read = async () => {
+        const out: Record<string, unknown> = {};
+        for (const fn of fns) {
+          const [{ acl, def }] = await pre.sql<{ acl: string | null; def: string }>(
+            `select proacl::text as acl, (prosecdef::text || ' ' || provolatile::text || ' ' || proconfig::text || ' ' || proowner::regrole::text) as def from pg_proc where oid = $1::regprocedure`,
+            [fn],
+          );
+          const can: Record<string, boolean> = {};
+          for (const role of ['anon', 'authenticated', 'service_role']) {
+            const [{ ok }] = await pre.sql<{ ok: boolean }>(`select has_function_privilege($1, $2::regprocedure, 'execute') as ok`, [role, fn]);
+            can[role] = ok;
+          }
+          out[fn] = { acl, def, can };
+        }
+        return out;
+      };
+      const before = await read();
+      expect(Object.values(before).map((v) => (v as { def: string }).def.startsWith('true s'))).toEqual([true, true, true, true]);
+      await pre.exec(readRules());
+      expect(await read()).toEqual(before);
+    } finally {
+      await pre.close();
+    }
+  }, 60_000);
+
+  it('the file states the one condition and its lock_timeout', () => {
+    const sql = readRules();
+    expect(sql).toContain(`set lock_timeout = '5s';`);
+    expect(sql).toContain(`(r.drill not in ('switchtrack', 'switchflick') or coalesce((r.data->>'switchRules') = '2', false))`);
+    expect(sql.match(/\(r\.drill not in \('switchtrack', 'switchflick'\) or \(r\.data->>'switchRules'\) = '2'\)/g)).toHaveLength(5);
+  });
+});
