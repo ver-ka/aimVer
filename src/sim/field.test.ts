@@ -120,6 +120,38 @@ describe('FlickField', () => {
     }
   });
 
+  it('adversarial: count - 1 gap-clear targets blocking the lattice never leave the last respawn touching', () => {
+    const settings: Partial<SwitchFlickParams>[] = [
+      { count: 5, radius: 0.79, distance: 11.29, spreadYawDeg: 10, spreadPitchDeg: 6.5 },
+      { count: 6, radius: 0.5, distance: 12, spreadYawDeg: 20, spreadPitchDeg: 10 },
+      { count: 4, radius: 0.8, distance: 8, spreadYawDeg: 14, spreadPitchDeg: 8 },
+      { count: 6, radius: 0.3, distance: 16, spreadYawDeg: 12, spreadPitchDeg: 6 },
+      { count: 3, radius: 0.8, distance: 8, spreadYawDeg: 12, spreadPitchDeg: 5 },
+    ];
+    for (const set of settings) {
+      const p = { ...resolveParams('switchflick', { ...set, minSpawnDeg: 0 }) };
+      const room = flickRoom(p, { yaw: 0, low: 0, high: 0 });
+      const g = flickGrid(p, room, { cols: 0, rows: 0, yawStep: 0, pitchStep: 0 });
+      const w = 2 * angularRadiusDeg(p.radius, p.distance);
+      // The others sit at lattice cell centres (each blocks the 4 corners), then every try of the last one lands on the first.
+      const spots: number[][] = [];
+      for (let c = 0; c + 1 < g.cols && spots.length < p.count - 1; c++) for (let r = 0; r + 1 < g.rows && spots.length < p.count - 1; r++) spots.push([-room.yaw + (c + 0.5) * g.yawStep, room.low + (r + 0.5) * g.pitchStep]);
+      // Every lattice point can be blocked by count - 1 others only if the lattice is smaller than the fit rule's 4 (count - 1) + 1.
+      expect(g.cols * g.rows, JSON.stringify(p)).toBeGreaterThanOrEqual(4 * p.count - 3);
+      if (p.count - 1 > spots.length) continue;
+      const draws: number[] = [];
+      for (const [y, q] of spots) draws.push((y / room.yaw + 1) / 2, (q - room.low) / (room.high - room.low));
+      const first = [draws[0], draws[1]];
+      let k = 0;
+      const rng = (): number => (k < draws.length ? draws[k++] : first[k++ % 2 === 0 ? 0 : 1]);
+      const f = new FlickField(p, rng);
+      for (let n = 0; n < 3; n++) {
+        f.respawn(p.count - 1, 0, 0);
+        for (let a = 0; a < p.count; a++) for (let b = a + 1; b < p.count; b++) expect(between(f.targets[a], f.targets[b]), JSON.stringify(p)).toBeGreaterThanOrEqual(w + SPAWN_GAP_DEG - EPS);
+      }
+    }
+  });
+
   it('falls back deterministically when no try is valid', () => {
     const p = { ...def, minSpawnDeg: 20, spreadYawDeg: 8 };
     const run = (): number[] => {
@@ -147,7 +179,8 @@ describe('FlickField', () => {
     const g = flickGrid(p, flickRoom(p, { yaw: 0, low: 0, high: 0 }), { cols: 0, rows: 0, yawStep: 0, pitchStep: 0 });
     const cells = g.cols * g.rows;
     expect(cells).toBeGreaterThan(2);
-    expect(flickFits({ ...p, count: cells - 1 })).toBe(true);
-    expect(flickFits({ ...p, count: cells })).toBe(false);
+    expect(flickFits({ ...p, count: 3 })).toBe(cells >= 9);
+    expect(flickFits({ ...p, count: Math.floor((cells + 3) / 4) })).toBe(true);
+    expect(flickFits({ ...p, count: Math.floor((cells + 3) / 4) + 1 })).toBe(false);
   });
 });

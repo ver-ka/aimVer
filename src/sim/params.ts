@@ -211,7 +211,7 @@ export const PARAM_BOUNDS: { [D in DrillId]: { [K in keyof DrillParamsOf[D]]: Pa
  *   the most any wave can use (see waveRoom), which moves no target.
  * - switchflick: spreadYawDeg and spreadPitchDeg are reduced to the view's limits (the spread's
  *   lower pitch is also held to the floor limit, see flickRoom). Then count is lowered (not below 1,
- *   which always fits) until the spread holds count + 1 spaced cells (flickFits).
+ *   which always fits) until the spread holds 4 * count - 3 spaced cells (flickFits).
  * - switchtrack: minSpeedDegPerSec <= maxSpeedDegPerSec, else both defaults.
  *   rangeYawDeg is reduced to the view's yaw limit. Then count is lowered (not below 1, which
  *   always fits) until the line holds count targets with a spawn gap each (strafeFits).
@@ -343,7 +343,7 @@ export interface FlickGrid { cols: number; rows: number; yawStep: number; pitchS
 export function flickGrid(p: SwitchFlickParams, room: FlickRoom, out: FlickGrid): FlickGrid {
   const step = 2 * angularRadiusDeg(p.radius, p.distance) + SPAWN_GAP_DEG;
   const top = Math.max(Math.abs(room.low), Math.abs(room.high));
-  out.pitchStep = step;
+  out.pitchStep = step * FLICK_GRID_MARGIN;
   out.yawStep = (step / Math.cos(top * DEG_RAD)) * FLICK_GRID_MARGIN;
   out.cols = Math.floor((2 * room.yaw) / out.yawStep + 1e-9) + 1;
   out.rows = Math.floor((room.high - room.low) / out.pitchStep + 1e-9) + 1;
@@ -351,14 +351,15 @@ export function flickGrid(p: SwitchFlickParams, room: FlickRoom, out: FlickGrid)
 }
 
 /**
- * `count` still targets fit the spread: a grid of spacing 2a + SPAWN_GAP_DEG over it (flickGrid) holds
- * at least count + 1 cells, so a respawn has room to go to (the fallback scan takes any spot that clears the
- * others, which the seeded fuzz in field.test.ts finds at every edge). One target always fits.
+ * `count` still targets fit the spread: the lattice of flickGrid (spacing 2a + SPAWN_GAP_DEG, which
+ * FlickField's scan visits) holds at least 4 * (count - 1) + 1 cells. A live target blocks the lattice
+ * points within one spacing of its centre, at most 4 of them, so count - 1 others block at most
+ * 4 * (count - 1) cells and a gap-clear cell is always left for a respawn. One target always fits.
  */
 export function flickFits(p: SwitchFlickParams): boolean {
   if (p.count <= 1) return true;
   const g = flickGrid(p, flickRoom(p, { yaw: 0, low: 0, high: 0 }), { cols: 0, rows: 0, yawStep: 0, pitchStep: 0 });
-  return g.cols * g.rows >= p.count + 1;
+  return g.cols * g.rows >= 4 * p.count - 3;
 }
 
 /** Targets in each wave of a clusters run. */

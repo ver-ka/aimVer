@@ -1,5 +1,5 @@
 import { aimDir } from './math';
-import { angularRadiusDeg, flickRoom, type FlickRoom, type SwitchFlickParams } from './params';
+import { angularRadiusDeg, flickGrid, flickRoom, type FlickGrid, type FlickRoom, type SwitchFlickParams } from './params';
 import { SPAWN_GAP_DEG } from './strafe';
 import { EYE, type Aim, type Target, type Vec3 } from './types';
 
@@ -25,6 +25,8 @@ export class FlickField {
   private readonly p: SwitchFlickParams;
   private readonly rng: () => number;
   private readonly room: FlickRoom = { yaw: 0, low: 0, high: 0 };
+  /** The lattice flickFits counts; the scan visits its points, so a fitting count always has a gap-clear one. */
+  private readonly grid: FlickGrid = { cols: 0, rows: 0, yawStep: 0, pitchStep: 0 };
   /** Each live target's unit direction from the eye. */
   private readonly ux: Float64Array;
   private readonly uy: Float64Array;
@@ -46,6 +48,7 @@ export class FlickField {
     this.p = p;
     this.rng = rng;
     flickRoom(p, this.room);
+    flickGrid(p, this.room, this.grid);
     const w = 2 * angularRadiusDeg(p.radius, p.distance);
     this.cosTouch = Math.cos(w * RAD);
     this.cosGap = Math.cos((w + SPAWN_GAP_DEG) * RAD);
@@ -109,32 +112,47 @@ export class FlickField {
   }
 
   /**
-   * Deterministic fallback over the room's scan grid: the candidate farthest from the aim that keeps
-   * the gap; else the farthest that merely does not touch; else the one with the most room. Leaves its
+   * Deterministic fallback over the room's scan grid and the flickFits lattice: the candidate farthest
+   * from the aim that keeps the gap; else the farthest that merely does not touch; else the one with
+   * the most room. With a count flickFits accepts, the lattice always holds a gap-clear point, so the
+   * last two tiers are unreachable there (they only serve a hand-built, unresolved count). Leaves its
    * choice in pickY / pickP.
    */
   private scan(): void {
-    const { room, angles, dir } = this;
-    let gapD = Infinity, touchD = Infinity, roomC = Infinity;
-    let gapY = 0, gapP = 0, touchY = 0, touchP = 0, roomY = 0, roomP = 0;
-    let haveGap = false, haveTouch = false;
+    const { room, grid } = this;
+    this.best = Infinity;
+    this.bestTier = 0;
+    this.bestRoom = Infinity;
     for (let sy = 0; sy <= SCAN_YAW; sy++) {
       const y = -room.yaw + (2 * room.yaw * sy) / SCAN_YAW;
-      for (let sp = 0; sp <= SCAN_PITCH; sp++) {
-        const q = room.low + ((room.high - room.low) * sp) / SCAN_PITCH;
-        angles.yaw = y;
-        angles.pitch = q;
-        aimDir(angles, dir);
-        const c = this.nearest(dir);
-        // Dots: a smaller one is farther away.
-        const d = this.dotAim(dir);
-        if (c <= this.cosGap && d < gapD) { gapD = d; gapY = y; gapP = q; haveGap = true; }
-        if (c <= this.cosTouch && d < touchD) { touchD = d; touchY = y; touchP = q; haveTouch = true; }
-        if (c < roomC) { roomC = c; roomY = y; roomP = q; }
-      }
+      for (let sp = 0; sp <= SCAN_PITCH; sp++) this.consider(y, room.low + ((room.high - room.low) * sp) / SCAN_PITCH);
     }
-    this.pickY = haveGap ? gapY : haveTouch ? touchY : roomY;
-    this.pickP = haveGap ? gapP : haveTouch ? touchP : roomP;
+    for (let c = 0; c < grid.cols; c++) {
+      for (let r = 0; r < grid.rows; r++) this.consider(-room.yaw + c * grid.yawStep, room.low + r * grid.pitchStep);
+    }
+  }
+
+  private best = Infinity;
+  private bestTier = 0;
+  private bestRoom = Infinity;
+
+  /** Scores candidate (y, q): tier 3 gap-clear, 2 not touching, 1 neither; within a tier the smaller dot to the aim (farther) wins, in tier 1 the smaller nearest dot. */
+  private consider(y: number, q: number): void {
+    const { angles, dir } = this;
+    angles.yaw = y;
+    angles.pitch = q;
+    aimDir(angles, dir);
+    const c = this.nearest(dir);
+    const d = this.dotAim(dir);
+    const tier = c <= this.cosGap ? 3 : c <= this.cosTouch ? 2 : 1;
+    const key = tier === 1 ? c : d;
+    if (tier > this.bestTier || (tier === this.bestTier && key < (tier === 1 ? this.bestRoom : this.best))) {
+      this.bestTier = tier;
+      if (tier === 1) this.bestRoom = key;
+      else this.best = key;
+      this.pickY = y;
+      this.pickP = q;
+    }
   }
 
   private put(i: number, yaw: number, pitch: number): void {
