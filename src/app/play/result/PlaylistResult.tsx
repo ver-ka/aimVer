@@ -20,7 +20,10 @@ export interface StepRow {
   /** The score as the table shows it, with its unit. */
   scoreText: string;
   accuracy: number;
-  rating: number;
+  /** Null: not rated (a switching step of before the new rules). */
+  rating: number | null;
+  /** The score is an old-rules switch flicking one: shown as points. */
+  points?: boolean;
   /** Null if the step's analysis failed: its detail then shows the numbers alone. */
   analysis: RunAnalysis | null;
   /** A warm-up step: dimmed, labelled `warm-up`, with no rating, no last and no change. */
@@ -57,7 +60,7 @@ function LastCell({ row }: { row: StepRow }) {
 
 /** The selected step's own numbers, left of its graph. */
 function StepNumbers({ row }: { row: StepRow }) {
-  const { figure, unit } = scoreParts(row.drill, row.score);
+  const { figure, unit } = scoreParts(row.points ? 'gridshot' : row.drill, row.score);
   return (
     <div className="rv-nums pr-stepnums">
       <div className="rv-big">
@@ -76,7 +79,7 @@ function StepNumbers({ row }: { row: StepRow }) {
       {!row.warmup && (
         <div className="rv-big rv-acc">
           <span className="rv-label">rating</span>
-          <b data-testid="step-rating">{formatRating(row.rating)}</b>
+          <b data-testid="step-rating">{row.rating === null ? DASH : formatRating(row.rating)}</b>
         </div>
       )}
     </div>
@@ -85,7 +88,8 @@ function StepNumbers({ row }: { row: StepRow }) {
 
 export function PlaylistResult(props: {
   rows: StepRow[];
-  total: number;
+  /** Null: not rated. */
+  total: number | null;
   best: number | null;
   previous: number | null;
   newBest: boolean;
@@ -97,7 +101,7 @@ export function PlaylistResult(props: {
   const { rows } = props;
   const [selected, setSelected] = useState(0);
   const buttons = useRef<(HTMLButtonElement | null)[]>([]);
-  const diff = bestDiff(props.previous, props.total);
+  const diff = props.total === null ? null : bestDiff(props.previous, props.total);
   const row = rows[Math.min(selected, rows.length - 1)];
   const lastColumn = showLastColumn(rows);
 
@@ -129,7 +133,7 @@ export function PlaylistResult(props: {
         <div className="rv-nums">
           <div className="rv-big">
             <span className="rv-label">total</span>
-            <CountUp value={props.total} format={formatRating} newBest={props.newBest} testId="result-total" />
+            {props.total === null ? <b data-testid="result-total">{DASH}</b> : <CountUp value={props.total} format={formatRating} newBest={props.newBest} testId="result-total" />}
           </div>
           <BestLine
             best={props.best === null ? DASH : formatRating(props.best)}
@@ -167,7 +171,7 @@ export function PlaylistResult(props: {
               <span className="pr-score">{r.scoreText}</span>
               {lastColumn && <LastCell row={r} />}
               <span className="pr-rating" data-testid="result-rating">
-                {r.warmup ? (lastColumn ? '' : 'warm-up') : formatRating(r.rating)}
+                {r.warmup ? (lastColumn ? '' : 'warm-up') : r.rating === null ? DASH : formatRating(r.rating)}
               </span>
             </button>
           ))}

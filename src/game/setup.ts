@@ -34,6 +34,14 @@ export function formatScoreFigure(drill: DrillId, score: number): string {
   return Math.round(score).toString();
 }
 
+/**
+ * The drill a stored score is read as: a switch flicking score of before the new rules (no
+ * SWITCH_RULES on its run or playlist) is points, as it was then; every other score reads as its own drill.
+ */
+export function readAs(drill: DrillId, switchRules: number | undefined): DrillId {
+  return drill === 'switchflick' && switchRules !== SWITCH_RULES ? 'gridshot' : drill;
+}
+
 /** The unit shown under a bare figure (drill cards). */
 export function scoreUnit(drill: DrillId): string {
   if (drill === 'flicks') return 'bits/s';

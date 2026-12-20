@@ -5,6 +5,7 @@ import { DEFAULT_PARAMS, LogWriter, NO_MODIFIERS, RULES_VERSION, SWITCH_RULES, t
 import { DEFAULT_SETTINGS, type PlaylistResult } from '../store';
 import {
   ESC_AFTER_ABORT_MS,
+  readAs,
   bestAfterSave,
   escapeLeaves,
   escapeLeavesOn,
@@ -63,6 +64,15 @@ describe('the switching drills', () => {
     expect(formatScoreFigure('switchtrack', 12)).toBe('12');
     expect(scoreUnit('switchtrack')).toBe('kills');
     expect(scoresPoints('switchtrack')).toBe(false);
+  });
+
+  it('an old-rules switch flicking score reads as points; a current one, and the other drills, as themselves', () => {
+    expect(readAs('switchflick', undefined)).toBe('gridshot');
+    expect(readAs('switchflick', SWITCH_RULES - 1)).toBe('gridshot');
+    expect(formatScore(readAs('switchflick', undefined), 7500)).toBe('7500');
+    expect(readAs('switchflick', SWITCH_RULES)).toBe('switchflick');
+    expect(readAs('switchtrack', undefined)).toBe('switchtrack');
+    expect(readAs('flicks', undefined)).toBe('flicks');
   });
 
   it('switchflick scores kills, like switchtrack', () => {

@@ -286,6 +286,24 @@ describe('clusters', () => {
   });
 });
 
+describe('switch flicking scores of before the new rules', () => {
+  const now = new Date(2026, 11, 3, 18, 0);
+  it('an old run keeps its points, a new one reads in kills', () => {
+    const old = rowText({ kind: 'run', run: run({ at: at(1), drill: 'switchflick', score: 7500, hits: 50, shots: 55, accuracy: 0.9 }) }, new Map(), now);
+    expect([old.figure, old.unit, old.old]).toEqual(['7500', '', true]);
+    const cur = rowText({ kind: 'run', run: run({ at: at(2), drill: 'switchflick', score: 12, hits: 12, shots: 12, accuracy: 0.3, switchRules: SWITCH_RULES }) }, new Map(), now);
+    expect([cur.figure, cur.unit, cur.old]).toEqual(['12', ' kills', false]);
+  });
+  it('an old playlist with a switching step has no total; a new one has', () => {
+    const steps: PlaylistResult['steps'] = [{ runId: 'a', drill: 'switchflick', plannedMs: 30000, endedAtMs: 30000, score: 7500, hits: 1, shots: 1, accuracy: 0.9 }];
+    const old = playlist({ id: 'po', at: at(1), steps });
+    expect(totalOf(old)).toBeNull();
+    expect(totalOf({ ...old, switchRules: SWITCH_RULES })).not.toBeNull();
+    expect(totalOf(playlist({ id: 'pn', at: at(2) }))).not.toBeNull();
+    expect(buildModel([], [old]).recent.map((e) => (e.kind === 'playlist' ? e.total : 0))).toEqual([null]);
+  });
+});
+
 describe('a playlist row accuracy', () => {
   it('counts the clicking steps only: no switching step, whose hits are its kills', () => {
     const step = (drill: PlaylistResult['steps'][number]['drill'], hits: number, shots: number) => ({ runId: `${drill}-${hits}`, drill, plannedMs: 30000, endedAtMs: 30000, score: 1, hits, shots, accuracy: 1 });
@@ -365,7 +383,7 @@ describe('the switching drills', () => {
     const t = rowText({ kind: 'run', run: run({ at: at(1), drill: 'switchtrack', score: 41, hits: 41, shots: 41, accuracy: 0.734 }) }, played, now);
     expect([t.name, t.length, t.figure, t.unit, t.acc]).toEqual(['switch tracking', '30 s', '41', ' kills', '73.4%']);
     expect(labelCaseOk(t.name)).toBe(true);
-    const f = rowText({ kind: 'run', run: run({ at: at(2), drill: 'switchflick', durationMs: 15000, score: 12, hits: 12, shots: 12, accuracy: 0.31 }) }, played, now);
+    const f = rowText({ kind: 'run', run: run({ at: at(2), drill: 'switchflick', durationMs: 15000, score: 12, hits: 12, shots: 12, accuracy: 0.31, switchRules: SWITCH_RULES }) }, played, now);
     expect([f.name, f.length, f.figure, f.unit, f.acc]).toEqual(['switch flicking', '15 s', '12', ' kills', '31.0%']);
   });
 

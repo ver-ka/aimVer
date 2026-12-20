@@ -1,6 +1,6 @@
 import { describe, expect, it } from 'vitest';
 import { ROUTINES } from '../../preset';
-import { RULES_VERSION, SWITCH_RULES, type DrillId } from '../../sim';
+import { RULES_VERSION, Run, SWITCH_RULES, anglesTo, type DrillId } from '../../sim';
 import type { PlaylistResult, RunSummary } from '../../store';
 import {
   ACCURACY_THRESHOLDS,
@@ -229,16 +229,42 @@ describe('results with a switching step and no switching rules number', () => {
 });
 
 describe('playing the switching routine at a good level', () => {
-  // A good player: 0.8 kills/s on switch flicking. Each kill holds 200 ms on its target and about 100 ms more is
-  // spent on it landing and settling, so they are on a target 0.3 s of every kill: 0.8 * 0.3 = 0.24 of the time held.
-  const good = (at: string, level: number) =>
-    result(`routine-switching-${level}`, at, [{ drill: 'switchflick', acc: 0.8 * 0.3 }, { drill: 'switchflick', acc: 0.24 }, { drill: 'switchtrack', acc: 0.8 }, { drill: 'switchflick', acc: 0.24 }, { drill: 'switchtrack', acc: 0.8 }], { switchRules: SWITCH_RULES });
-  it('three good results reach the next level', () => {
-    expect(levelSuggestion([good(T(3), 1), good(T(2), 1), good(T(1), 1)], 1, 3)).toEqual({ kind: 'up', to: 2 });
-  });
-  it('and a weak one does not', () => {
-    const slow = (at: string) => result('routine-switching-2', at, [{ drill: 'switchflick', acc: 0.05 }, { drill: 'switchtrack', acc: 0.5 }], { switchRules: SWITCH_RULES });
-    expect(levelSuggestion([slow(T(3)), slow(T(2)), slow(T(1))], 2, 3)).toEqual({ kind: 'down', to: 1 });
+  // Real switch flicking sims on the routine's own level-1 params: the button is held for the whole run, and the
+  // aim snaps to a target `travelMs` after the last kill (or the start), then stays on it until it dies.
+  const step = ROUTINES.find((r) => r.id === 'switching')!.levels[0].steps[1];
+  function play(travelMs: number, seed: number): { killsPerSec: number; accuracy: number } {
+    const cfg = { drill: 'switchflick' as const, seed, durationMs: 30000, degPerCount: 0.01, params: step.params as never };
+    const run = new Run(cfg);
+    run.down(1);
+    let kills = 0;
+    let freeAt = 1 + travelMs;
+    for (let t = 8; t < cfg.durationMs; t += 8) {
+      run.advance(t);
+      if (run.liveScore() > kills) {
+        kills = run.liveScore();
+        freeAt = t + travelMs;
+      }
+      if (t >= freeAt) {
+        const tg = run.targets()[0];
+        const want = anglesTo(tg.x, tg.y, tg.z);
+        run.move(t, Math.round(-(want.yaw - run.aim.yaw) / 0.01), Math.round(-(want.pitch - run.aim.pitch) / 0.01));
+      }
+    }
+    run.up(cfg.durationMs - 1);
+    run.advance(cfg.durationMs);
+    const r = run.result();
+    return { killsPerSec: r.score / 30, accuracy: stepAccuracy('switchflick', r.score, r.accuracy) };
+  }
+  const asResults = (acc: number, level: number) =>
+    [3, 2, 1].map((n) => result(`routine-switching-${level}`, T(n), [{ drill: 'switchflick', acc }, { drill: 'switchtrack', acc: 0.8 }], { switchRules: SWITCH_RULES }));
+
+  it('a quick hand (about 1 kill/s) is told to go up; a slow one (about 0.5 or less) to go down', () => {
+    const fast = play(700, 3);
+    const slow = play(2000, 3);
+    expect(fast.killsPerSec).toBeGreaterThanOrEqual(1);
+    expect(slow.killsPerSec).toBeLessThanOrEqual(0.5);
+    expect(levelSuggestion(asResults(fast.accuracy, 1), 1, 3)).toEqual({ kind: 'up', to: 2 });
+    expect(levelSuggestion(asResults(slow.accuracy, 2), 2, 3)).toEqual({ kind: 'down', to: 1 });
   });
 });
 

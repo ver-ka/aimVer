@@ -2,8 +2,8 @@
 
 import { routineOf } from '../../preset/routines';
 import { Fragment, useEffect, useState } from 'react';
-import { formatScore, ratePlaylist, ratedSteps, scoresPoints } from '../../game/setup';
-import type { DrillId } from '../../sim';
+import { formatScore, ratePlaylist, ratedSteps, readAs, scoresPoints } from '../../game/setup';
+import { isSwitchDrill, type DrillId } from '../../sim';
 import { analyzeRun, type RunAnalysis } from '../../stats';
 import { bestKey, getLog, isCurrentPlaylist, isCurrentRun, isFunboxRun, isPlainRun, type PlaylistResult as PlaylistRecord, type RunSummary } from '../../store';
 import { PlaylistResult, type StepRow } from '../play/result/PlaylistResult';
@@ -93,7 +93,7 @@ function RunOpen({ run, model, cache }: { run: RunSummary; model: HistoryModel; 
       compact
       numbers={
         <ResultNumbers
-          drill={run.drill}
+          drill={readAs(run.drill, run.switchRules)}
           score={run.score}
           accuracy={run.accuracy}
           best={best}
@@ -150,9 +150,10 @@ function PlaylistOpen({ result, total, model, cache }: { result: PlaylistRecord;
   const rows: StepRow[] = steps.map((s, i) => ({
     drill: s.drill,
     score: s.score,
-    scoreText: scoreWithUnit(s.drill, s.score),
+    scoreText: scoreWithUnit(readAs(s.drill, result.switchRules), s.score),
+    points: readAs(s.drill, result.switchRules) !== s.drill,
     accuracy: s.accuracy,
-    rating: ratings[i],
+    rating: total === null && isSwitchDrill(s.drill) ? null : ratings[i],
     analysis: loaded?.[i] ?? null,
     warmup: rated[i]?.warmup === true,
     last: null,
@@ -160,7 +161,7 @@ function PlaylistOpen({ result, total, model, cache }: { result: PlaylistRecord;
   const best = bestOf((routineOf(result.presetId) !== null ? model.routineGroups : model.groups).find((g) => g.hash === result.presetHash)?.series.values);
   const played = model.played.get(result.id);
   const newBest = (played?.pb ?? false) && best === total;
-  return <PlaylistResult rows={rows} total={total ?? 0} best={best} previous={played?.previous ?? null} newBest={newBest} arrowKeys={false} />;
+  return <PlaylistResult rows={rows} total={total} best={best} previous={played?.previous ?? null} newBest={newBest} arrowKeys={false} />;
 }
 
 export function Recent(props: {

@@ -1,5 +1,5 @@
-import { formatRating, formatScore, formatScoreFigure, ratePlaylist, ratedSteps } from '../../game/setup';
-import { CLUSTERS_CAP_MS, DRILL_IDS, isSwitchDrill, type DrillId } from '../../sim';
+import { formatRating, formatScore, formatScoreFigure, ratePlaylist, ratedSteps, readAs } from '../../game/setup';
+import { CLUSTERS_CAP_MS, DRILL_IDS, SWITCH_RULES, isSwitchDrill, type DrillId } from '../../sim';
 import { bestKey, isCurrentPlaylist, isCurrentRun, isFunboxRun, isPlainRun, type PlaylistResult, type RunSummary } from '../../store';
 import { TWIST_NAME } from '../../daily/twists';
 import { formatCm360 } from '../settings/logic';
@@ -90,6 +90,8 @@ export function keyOf(drill: DrillId, durationMs: number): string {
 export function totalOf(p: PlaylistResult): number | null {
   try {
     if (!Array.isArray(p.steps)) return null;
+    // A switching step of before the new rules was scored on another scale: no rating from today's.
+    if (p.switchRules !== SWITCH_RULES && p.steps.some((s) => isSwitchDrill(s?.drill))) return null;
     const t = ratePlaylist(ratedSteps(p)).total;
     return Number.isFinite(t) ? t : null;
   } catch {
@@ -377,7 +379,7 @@ export function clustersTotalOf(r: RunSummary): number {
 export function rowText(e: Entry, played: ReadonlyMap<string, PlayedEntry>, now: Date): RowText {
   if (e.kind === 'run') {
     const r = e.run;
-    const { figure, unit } = scoreParts(r.drill, r.score);
+    const { figure, unit } = scoreParts(readAs(r.drill, r.switchRules), r.score);
     return {
       date: dateLabel(r.at, now),
       name: drillName(r.drill),
