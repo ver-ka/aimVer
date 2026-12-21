@@ -36,6 +36,8 @@ export function useHomeKeys({
         menuOpen: document.querySelector('[aria-expanded="true"]') !== null,
       });
       if (action === null) return;
+      // a key held down from another page must not start a drill on arrival
+      if (action === 'start' && e.repeat) return;
       e.preventDefault();
       if (action === 'prev') handlers.current.onPrev();
       else if (action === 'next') handlers.current.onNext();

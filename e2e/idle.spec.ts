@@ -43,6 +43,9 @@ test.describe('idle fade', () => {
     await open(page);
     await page.getByTestId('tools-menu-button').click();
     await expect(page.getByTestId('tools-menu-button')).toHaveAttribute('aria-expanded', 'true');
+    // focus off the button, so this tests the open menu and not focus inside the navbar
+    await page.getByTestId('tools-menu-button').evaluate((e) => (e as HTMLElement).blur());
+    await expect(page.getByTestId('tools-menu-button')).toHaveAttribute('aria-expanded', 'true');
     await page.clock.runFor(5000);
     await expect(page.locator('html')).not.toHaveAttribute('data-idle');
   });

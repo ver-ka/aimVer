@@ -44,12 +44,15 @@ export function StageStats({
         </div>
         <div className="u">{`best ${scoreUnit(drill)}`}</div>
       </div>
-      {scores.length >= 2 && (
+      {/* the row is always there (empty under two runs), so the play button never moves as the history arrives */}
+      {scores.length >= 2 ? (
         <div className="last-runs" data-testid="last-runs" aria-hidden="true">
           {heights.map((h, i) => (
             <span key={i} data-testid="last-run" className={i === heights.length - 1 ? 'new' : undefined} style={{ height: `${h}%` }} />
           ))}
         </div>
+      ) : (
+        <div className="last-runs" aria-hidden="true" />
       )}
       <div className="stage-go">
         <ButtonLink className="go" href={`/play/${drill}`} icon={<PlayIcon size={11} />} data-testid="home-play">

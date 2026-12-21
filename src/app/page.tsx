@@ -45,7 +45,7 @@ export default function Home() {
     onStart: () => router.push(`/play/${drill}`),
     stageRef,
   });
-  /** The local history, read once and shared by the cards' bests and the week strip; null until read. */
+  /** The local history, read once and shared by the stage's best and the week strip; null until read. */
   const [history, setHistory] = useState<{ runs: RunSummary[]; at: number } | null>(null);
   /** Bumped when the sync engine has pulled rows in or a run is saved, so the history is read again. */
   const [reads, setReads] = useState(0);

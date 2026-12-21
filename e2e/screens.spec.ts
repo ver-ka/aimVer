@@ -201,6 +201,7 @@ test('home', async ({ page }) => {
     ],
   });
   await page.goto('/');
+  await page.getByTestId('bar-drill-clusters').click();
   await expect(page.getByTestId('best-clusters')).toHaveText('1086');
   await shootPage(page, 'home');
   // Between the phone layout and desktop, the stage and the bottom area stay inside the view.

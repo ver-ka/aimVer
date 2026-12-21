@@ -464,6 +464,18 @@ test('tools menu: opens, lists the five tools, follows a link', async ({ page })
   await expect(page.getByTestId('tools-menu')).toHaveCount(0);
 });
 
+test('tools menu: stays inside a 390px screen', async ({ page }) => {
+  await page.setViewportSize({ width: 390, height: 844 });
+  await page.goto('/');
+  await page.getByTestId('tools-menu-button').click();
+  const menu = page.getByTestId('tools-menu');
+  await expect(menu).toBeVisible();
+  const box = (await menu.boundingBox())!;
+  expect(box.x + box.width).toBeLessThanOrEqual(390);
+  expect(box.x).toBeGreaterThanOrEqual(0);
+  expect(await page.evaluate(() => document.documentElement.scrollWidth - window.innerWidth)).toBeLessThanOrEqual(0);
+});
+
 test('tools menu: escape closes and returns focus', async ({ page }) => {
   await page.goto('/');
   const button = page.getByTestId('tools-menu-button');

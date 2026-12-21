@@ -658,6 +658,20 @@ test.describe('drill section', () => {
   const BAR_ORDER = ['gridshot', 'flicks', 'precision', 'clusters', 'tracking', 'switchtrack', 'switchflick'];
   const pressed = (page: Page, d: string) => expect(page.getByTestId(`bar-drill-${d}`)).toHaveAttribute('aria-pressed', 'true');
   const seconds = (page: Page, n: number) => page.getByRole('group', { name: 'duration' }).getByRole('button', { name: String(n), exact: true });
+  /** Waits for hydration: the arrow keys only act once the page's listener is on (the clip is not mounted under reduced motion). */
+  const hydrated = async (page: Page) => {
+    await page.waitForFunction(() => Object.keys(document.querySelector('[data-testid="bar-drill-flicks"]')!).some((k) => k.startsWith('__reactProps$')));
+    // the listener goes on just after hydration: press again until the drill steps (and only while it has not)
+    await expect
+      .poll(async () => {
+        const on = await page.locator('[data-testid^="bar-drill-"][aria-pressed="true"]').getAttribute('data-testid');
+        if (on === 'bar-drill-gridshot') await page.keyboard.press('ArrowRight');
+        return on;
+      }, { intervals: [100, 250, 500] })
+      .toBe('bar-drill-flicks');
+    await page.keyboard.press('ArrowLeft');
+    await pressed(page, 'gridshot');
+  };
 
   test('bar lists the seven drills in order with lengths', async ({ page }) => {
     await page.goto('/');
@@ -743,6 +757,7 @@ test.describe('drill section', () => {
   test('new player: dash best and no last runs', async ({ page }) => {
     await page.goto('/');
     await expect(page.getByTestId('stage')).toBeVisible();
+    await hydrated(page);
     await expect(page.getByTestId('best-gridshot')).toHaveText('-');
     await expect(page.getByTestId('last-run')).toHaveCount(0);
   });
@@ -864,6 +879,7 @@ test.describe('drill section', () => {
     await page.emulateMedia({ reducedMotion: 'reduce' });
     await page.goto('/');
     await expect(page.getByTestId('stage')).toBeVisible();
+    await hydrated(page);
     await expect(page.locator('[data-testid="stage"] video')).toHaveCount(0);
     expect(await page.getByTestId('stage').evaluate((e) => (e as HTMLElement).style.getPropertyValue('--still'))).toContain('url(');
   });
@@ -871,6 +887,79 @@ test.describe('drill section', () => {
   test('a stored garbage drill shows gridshot', async ({ page }) => {
     await page.addInitScript(() => localStorage.setItem('aimver.home.drill.v1', 'nope'));
     await page.goto('/');
+    await hydrated(page);
     await pressed(page, 'gridshot');
+  });
+
+  /** Three gridshot runs seeded, the page reloaded to its first paint; flicks has none. */
+  const withRuns = async (page: Page) => {
+    await page.goto('/');
+    await seedHistory(page, {
+      runs: [1, 2, 3].map((n) => summary({ id: randomUUID(), at: `2026-12-0${n}T10:00:00.000Z`, score: 900 + n * 100 })),
+    });
+    await page.reload({ waitUntil: 'domcontentloaded' });
+  };
+  const playTop = async (page: Page) => (await page.getByTestId('home-play').boundingBox())!.y;
+
+  test('the play button stays put when the history arrives', async ({ page }) => {
+    await withRuns(page);
+    await expect(page.getByTestId('home-play')).toBeVisible();
+    const before = await playTop(page);
+    await expect(page.getByTestId('last-run')).toHaveCount(3);
+    expect(await playTop(page)).toBe(before);
+  });
+
+  test('the play button stays put switching between a drill with runs and one without', async ({ page }) => {
+    await withRuns(page);
+    await expect(page.getByTestId('last-run')).toHaveCount(3);
+    const withBars = await playTop(page);
+    await page.getByTestId('bar-drill-flicks').click();
+    await expect(page.getByTestId('last-run')).toHaveCount(0);
+    expect(await playTop(page)).toBe(withBars);
+  });
+
+  test('after a mouse click on the bar, space starts the drill', async ({ page }) => {
+    await page.goto('/');
+    await expect(page.getByTestId('stage').getByTestId('clip')).toHaveCount(1);
+    await page.getByTestId('bar-drill-tracking').click();
+    await pressed(page, 'tracking');
+    await page.keyboard.press(' ');
+    await expect(page).toHaveURL(/\/play\/tracking$/, { timeout: 30000 });
+  });
+
+  test('after a mouse click on a length, space starts the drill', async ({ page }) => {
+    await page.goto('/');
+    await expect(page.getByTestId('stage').getByTestId('clip')).toHaveCount(1);
+    await seconds(page, 60).click();
+    await expect(seconds(page, 60)).toHaveAttribute('aria-pressed', 'true');
+    await page.keyboard.press(' ');
+    await expect(page).toHaveURL(/\/play\/gridshot$/, { timeout: 30000 });
+  });
+
+  test('a repeated space (a key held from another page) does not start a drill', async ({ page }) => {
+    await page.goto('/');
+    await expect(page.getByTestId('stage').getByTestId('clip')).toHaveCount(1);
+    await hydrated(page);
+    await page.evaluate(() => document.dispatchEvent(new KeyboardEvent('keydown', { key: ' ', repeat: true, bubbles: true, cancelable: true })));
+    await page.waitForTimeout(4000);
+    await expect(page).toHaveURL(/\/$/);
+  });
+
+  test('the best figure stays put when its rank tag arrives', async ({ page }) => {
+    await useFake(page, asPlayer(fixtureState(FIXTURE_NOW), 'demo'));
+    await open(page);
+    await expect(page.getByTestId('rank-gridshot')).toBeVisible();
+    const withTag = (await page.getByTestId('best-gridshot').boundingBox())!;
+    await page.addStyleTag({ content: '.stage-n .tag { display: none !important; }' });
+    const without = (await page.getByTestId('best-gridshot').boundingBox())!;
+    expect(withTag.x).toBe(without.x);
+  });
+
+  test('the daily line keeps its links 10px apart', async ({ page }) => {
+    await useFake(page, asPlayer(dailyWorld(), 'demo'));
+    await open(page);
+    const play = page.getByTestId('daily-line').getByRole('link', { name: 'play' });
+    await expect(play).toBeVisible();
+    expect(await play.locator('..').evaluate((e) => getComputedStyle(e).columnGap)).toBe('10px');
   });
 });

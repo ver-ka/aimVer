@@ -348,12 +348,15 @@ test('home shows the clusters best at every chosen length', async ({ page }) => 
   // 150 hits and 4 misses, cleared at 39.4 s.
   await seedHistory(page, { runs: [summary({ id: 'c', at: ago(1), drill: 'clusters', durationMs: CLUSTERS_CAP_MS, score: 1086, hits: 150, shots: 154, endedAtMs: 39400 })] });
   await page.goto('/');
-  await expect(page.getByTestId('card-count')).toHaveText('150 kills');
+  await page.getByTestId('bar-drill-clusters').click();
+  await expect(page.getByTestId('stage-line')).toContainText('150 kills');
   for (const len of ['15', '30', '60']) {
-    await page.getByRole('button', { name: len, exact: true }).click();
+    await page.getByRole('group', { name: 'duration' }).getByRole('button', { name: len, exact: true }).click();
     await expect(page.getByTestId('best-clusters')).toHaveText('1086');
-    await expect(page.getByTestId('best-gridshot')).toHaveText('-');
   }
+  // only the chosen drill renders its best: gridshot has none
+  await page.getByTestId('bar-drill-gridshot').click();
+  await expect(page.getByTestId('best-gridshot')).toHaveText('-');
 });
 
 test('a run played in test mode appears at the top of history', async ({ page }) => {

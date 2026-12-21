@@ -39,7 +39,7 @@ export function DailyLine({ view }: { view: DailyCardView }): ReactElement {
           )}
         </span>
         {read && (
-          <span className="dl-acts">
+          <span className="hl-acts">
             <ButtonLink className="go" href="/play/daily" icon={<PlayIcon size={11} />}>
               play
             </ButtonLink>

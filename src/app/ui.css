@@ -100,7 +100,6 @@ body > main.page { flex: 1 0 auto; width: 100%; }
 .home-line .go { display: inline-flex; align-items: center; gap: 8px; padding: 8px 16px; background: var(--bg); color: var(--hi); border-color: var(--edge); border-radius: 8px; }
 .home-line .go > svg { margin: 0; }
 .home-line .go:hover { border-color: var(--fg); }
-.modes { display: grid; grid-template-columns: repeat(5, minmax(0, 1fr)); gap: 14px; }
 /*
  * A home card. Its figures (--card-n) and labels (--card-dim) sit over its still, so ice lifts the labels
  * a little towards the ink and frost deepens both: each clears 4.5:1 on the card with its still.
@@ -140,10 +139,9 @@ body > main.page { flex: 1 0 auto; width: 100%; }
     linear-gradient(to bottom, color-mix(in srgb, var(--bg2) 72%, transparent) 0 58%, color-mix(in srgb, var(--bg2) 20%, transparent) 68%);
 }
 /* a drill card (a2): its name, its best with the label under it, and play at its foot; one height across the row */
-.modes > .mode { display: flex; flex-direction: column; gap: 14px; min-height: 186px; }
 .mode .head { display: flex; flex-wrap: wrap; align-items: baseline; justify-content: space-between; gap: 2px 8px; margin: 0; }
 .mode h3 { margin: 0; color: var(--hi); font-size: 16px; font-weight: 500; }
-.modes h3, .tool h3 { font-size: 15px; font-weight: 600; }
+.tool h3 { font-size: 15px; font-weight: 600; }
 .mode .tag { color: var(--card-dim); font-size: 12px; white-space: nowrap; }
 .mode .stat { display: grid; gap: 2px; }
 .mode .best { display: flex; align-items: baseline; justify-content: space-between; gap: 8px; }
@@ -151,10 +149,6 @@ body > main.page { flex: 1 0 auto; width: 100%; }
 .mode .n { font-size: 24px; line-height: 1.1; color: var(--card-n); }
 .mode .u { color: var(--card-dim); font-size: 12px; }
 /* play: filled with the page's ground (its label holds over the clip) and edged as a control (--edge) */
-.modes .go { display: inline-flex; align-items: center; gap: 8px; align-self: flex-start; margin-top: auto; padding: 8px 16px; background: var(--bg); color: var(--hi); border-color: var(--edge); border-radius: 8px; }
-.modes .go > svg { margin: 0; }
-.modes .mode:has(> .clip.on) .go { border-color: var(--dim); }
-.modes .mode:has(> .clip.on) .go:hover { border-color: var(--fg); }
 /* the routines page's cards: a row of five */
 .tools { display: grid; grid-template-columns: repeat(5, minmax(0, 1fr)); gap: 14px; }
 .tool { display: flex; flex-direction: column; gap: 14px; }
@@ -168,7 +162,7 @@ body > main.page { flex: 1 0 auto; width: 100%; }
 .home-bottom { margin-top: 36px; }
 .home-bottom .home-sec + .home-sec { margin-top: 4px; }
 .daily-line .dl-text { display: flex; flex-wrap: wrap; align-items: baseline; gap: 4px 18px; min-width: 0; }
-.dl-acts { display: inline-flex; align-items: center; gap: 10px; }
+.hl-acts { display: inline-flex; align-items: center; gap: 10px; }
 .daily-line .dc-prompt { color: var(--fg); text-decoration: underline; }
 /* Home's "this week", signed in only: a card in the profile head's manner, its numbers then the best placements past a rule. */
 .wk { display: flex; flex-wrap: wrap; align-items: flex-end; gap: 16px 40px; margin: 0 0 16px; padding: 20px 24px; background: var(--bg2); border: var(--card-edge); border-radius: var(--card-radius); }
@@ -312,22 +306,15 @@ html[data-session] .wk-slot:empty { height: 85px; margin: 0 0 16px; background: 
 .field input[type='checkbox'][role='switch']:checked::after { transform: translateX(16px); background: var(--on-accent); }
 
 @media (max-width: 820px) {
-  .modes { grid-template-columns: repeat(2, minmax(0, 1fr)); gap: 10px; }
   .mode { padding: 14px 14px 16px; }
   /* two to the row: each card its own height, as before a2 */
-  .modes > .mode { min-height: 0; }
   /* the cards lose their height here, so the best line and its label sit lower: hold the strong scrim band past them */
   .mode:has(> .clip.on)::after { background: linear-gradient(to top right, var(--bg2) 30%, transparent 60%), linear-gradient(to bottom, color-mix(in srgb, var(--bg2) 72%, transparent) 0 62%, color-mix(in srgb, var(--bg2) 20%, transparent) 74%); }
   /* the narrower crop puts precision's and tracking's targets under their labels: their still (and clip) sit a little left of centre */
-  .modes > .mode[data-drill='precision']::before { background-position: 35% 50%; }
-  .modes > .mode[data-drill='precision'] > .clip { object-position: 35% 50%; }
-  .modes > .mode[data-drill='tracking']::before { background-position: 25% 50%; }
-  .modes > .mode[data-drill='tracking'] > .clip { object-position: 25% 50%; }
   /* an odd card out takes the whole last row */
   .mode:last-child:nth-child(odd) { grid-column: 1 / -1; }
   /* clicking's last two, precision and clusters, a row each: beside clusters (its count on a line of its own makes
      its card taller) precision's crop narrows and puts a target under its rank */
-  .modes > .mode[data-drill='precision'], .modes > .mode[data-drill='clusters'] { grid-column: 1 / -1; }
   .tools { grid-template-columns: minmax(0, 1fr); gap: 10px; }
   .wk { display: grid; gap: 14px; margin-bottom: 12px; padding: 16px; }
   html[data-session] .wk-slot:empty { height: 161px; margin-bottom: 12px; }
@@ -338,7 +325,7 @@ html[data-session] .wk-slot:empty { height: 85px; margin: 0 0 16px; background: 
   .wk-places .wk-label { white-space: normal; }
   .tabs { width: 100%; justify-content: space-between; }
   .tabs button { padding: 5px 8px; }
-  /* the phone's navbar: the mark, the four links and the account end wrap to two rows at most */
+  /* the phone's navbar: the mark, the nav links, the tools button and the account end wrap to two rows at most */
   .nav { flex-wrap: wrap; gap: 8px 14px; padding: 10px 16px; min-height: 0; }
   .nav .logo-word { position: absolute; width: 1px; height: 1px; overflow: hidden; clip-path: inset(50%); white-space: nowrap; }
   .nav .sp { display: none; }
@@ -876,6 +863,7 @@ input[aria-invalid='true']:focus, input[aria-invalid='true']:focus-visible { out
 .nav .tools-btn { font: inherit; padding: 0; color: var(--dim); background: transparent; border: 0; cursor: pointer; }
 .nav .tools-btn:hover, .nav .tools-btn.on, .nav .tools-btn[aria-expanded='true'] { color: var(--hi); }
 .tools-menu { right: auto; left: 0; }
+@media (max-width: 820px) { .tools-menu { left: auto; right: 0; } }
 .nav .tools-menu a { color: var(--fg); }
 .nav .tools-menu a:hover, .nav .tools-menu a.on { color: var(--hi); }
 .ac { max-width: 764px; display: grid; justify-items: start; align-content: start; gap: 24px; padding-top: 28px; padding-bottom: 64px; }
@@ -1835,9 +1823,10 @@ html[data-idle] :is(.nav, .foot, .home-bottom) { opacity: .15; transition: opaci
 .stage-stats { display: grid; justify-items: center; gap: 10px; margin: 18px auto 0; max-width: 760px; }
 .stage-line { margin: 0; color: var(--dim); font-size: 13px; }
 .stage-best { display: grid; justify-items: center; gap: 2px; }
-.stage-n { display: flex; align-items: baseline; gap: 10px; }
+.stage-n { position: relative; display: flex; align-items: baseline; }
 .stage-n .n { font-size: 52px; line-height: 1.05; font-weight: 600; color: var(--hi); font-variant-numeric: tabular-nums; }
-.stage-n .rank { color: var(--fg); font-size: 14px; font-variant-numeric: tabular-nums; }
+/* the rank tag sits beside the figure, out of the flow: the figure holds its place when the tag arrives */
+.stage-n .rank { position: absolute; left: 100%; bottom: 0.35em; margin-left: 10px; white-space: nowrap; color: var(--fg); font-size: 14px; font-variant-numeric: tabular-nums; }
 .stage-best .u { color: var(--dim); font-size: 12px; }
 .last-runs { display: flex; align-items: flex-end; gap: 4px; height: 28px; }
 .last-runs > span { width: 8px; border-radius: 2px; background: var(--line); }

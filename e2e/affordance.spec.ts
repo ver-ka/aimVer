@@ -36,8 +36,11 @@ async function segmented(group: Locator, chosen: string): Promise<void> {
 
 test('segmented groups show the selected option filled and ringed', async ({ page }) => {
   const pressed = '[aria-pressed="true"]';
+  // home's bar is quieter by design (spec): the chosen length wears the accent, with no fill or ring
   await page.goto('/');
-  await segmented(page.getByRole('group', { name: 'duration' }), pressed);
+  const length = page.getByRole('group', { name: 'duration' });
+  await expect(length.locator(pressed)).toHaveCount(1);
+  await expect.poll(() => css(length.locator(pressed), 'color')).toBe(await paletteColour(page, '--accent'));
   await page.goto('/settings');
   await segmented(page.getByTestId('start'), pressed);
 
