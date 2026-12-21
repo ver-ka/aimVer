@@ -529,6 +529,7 @@ test('play a custom preset to a result, see its best, edit a step to clear it, r
   await page.getByTestId('step-0-seconds').blur();
   // Back to the list through home: the mark, then the tools menu's custom link.
   await page.locator('nav.nav a.logo').click();
+  await expect(page).toHaveURL(/\/$/);
   await page.getByTestId('tools-menu-button').click();
   await page.getByTestId('tools-menu').getByRole('link', { name: 'custom', exact: true }).click();
   await expect(page).toHaveURL(/\/custom$/);
