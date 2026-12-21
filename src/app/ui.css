@@ -1593,17 +1593,17 @@ td.lb-date { color: var(--fg); }
  * placement, a board's rank and the pinned own row, a run's board line): gold, silver, bronze. Last in the file and more
  * specific than each rank's base colour, so it wins without !important.
  */
-.mode .rank.rk-1, .pf-rank.rk-1, .pf-place b.rk-1, .wk-places b.rk-1, .lb-r1 td.lb-rank, .rv-rank.rk-1, .ss-place.rk-1, .pf-season.rk-1 { color: var(--yellow); }
-.mode .rank.rk-2, .pf-rank.rk-2, .pf-place b.rk-2, .wk-places b.rk-2, .lb-r2 td.lb-rank, .rv-rank.rk-2, .ss-place.rk-2, .pf-season.rk-2 { color: var(--silver); }
-.mode .rank.rk-3, .pf-rank.rk-3, .pf-place b.rk-3, .wk-places b.rk-3, .lb-r3 td.lb-rank, .rv-rank.rk-3, .ss-place.rk-3, .pf-season.rk-3 { color: var(--orange); }
+.mode .rank.rk-1, .stage-n .rank.rk-1, .pf-rank.rk-1, .pf-place b.rk-1, .wk-places b.rk-1, .lb-r1 td.lb-rank, .rv-rank.rk-1, .ss-place.rk-1, .pf-season.rk-1 { color: var(--yellow); }
+.mode .rank.rk-2, .stage-n .rank.rk-2, .pf-rank.rk-2, .pf-place b.rk-2, .wk-places b.rk-2, .lb-r2 td.lb-rank, .rv-rank.rk-2, .ss-place.rk-2, .pf-season.rk-2 { color: var(--silver); }
+.mode .rank.rk-3, .stage-n .rank.rk-3, .pf-rank.rk-3, .pf-place b.rk-3, .wk-places b.rk-3, .lb-r3 td.lb-rank, .rv-rank.rk-3, .ss-place.rk-3, .pf-season.rk-3 { color: var(--orange); }
 /*
  * frost: the profile head's big placement, home's rank tag and its week strip's placements and new bests
  * in gold or bronze, deepened towards the ink so they clear 4.5:1 on their card
  */
-[data-mode='light'] :is(.pf-place b, .mode .rank, .wk-places b).rk-1, [data-mode='light'] .wk-pb b { color: color-mix(in srgb, var(--yellow) 70%, var(--hi)); }
-[data-mode='light'] :is(.pf-place b, .mode .rank, .wk-places b).rk-3 { color: color-mix(in srgb, var(--orange) 70%, var(--hi)); }
+[data-mode='light'] :is(.pf-place b, .mode .rank, .stage-n .rank, .wk-places b).rk-1, [data-mode='light'] .wk-pb b { color: color-mix(in srgb, var(--yellow) 70%, var(--hi)); }
+[data-mode='light'] :is(.pf-place b, .mode .rank, .stage-n .rank, .wk-places b).rk-3 { color: color-mix(in srgb, var(--orange) 70%, var(--hi)); }
 /* and home's silver, which sits over the card's still */
-[data-mode='light'] .mode .rank.rk-2 { color: color-mix(in srgb, var(--silver) 80%, var(--hi)); }
+[data-mode='light'] :is(.mode .rank, .stage-n .rank).rk-2 { color: color-mix(in srgb, var(--silver) 80%, var(--hi)); }
 
 /* The privacy page (app/privacy/page.tsx): the one page of sentences, in a quiet reading column. */
 .pv { max-width: 680px; }

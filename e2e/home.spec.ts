@@ -1193,6 +1193,8 @@ test.describe('drill section', () => {
   test('arrows change drill from the page; space starts it', async ({ page }) => {
     await page.goto('/');
     await expect(page.getByTestId('stage')).toBeVisible();
+    // hydrated: the stage's clip mounts only on the client
+    await expect(page.getByTestId('stage').getByTestId('clip')).toHaveCount(1);
     await page.keyboard.press('ArrowRight');
     await pressed(page, 'flicks');
     await page.keyboard.press('ArrowLeft');
@@ -1204,6 +1206,7 @@ test.describe('drill section', () => {
 
   test('space on a focused bar button or length does not start a drill', async ({ page }) => {
     await page.goto('/');
+    await expect(page.getByTestId('stage').getByTestId('clip')).toHaveCount(1);
     await page.getByTestId('bar-drill-precision').focus();
     await page.keyboard.press(' ');
     await pressed(page, 'precision');
@@ -1229,22 +1232,104 @@ test.describe('drill section', () => {
 
   test('space on the focused stage starts it', async ({ page }) => {
     await page.goto('/');
+    // hydrated: the stage's clip mounts only on the client
+    await expect(page.getByTestId('stage').getByTestId('clip')).toHaveCount(1);
     await page.getByTestId('stage').focus();
     await page.keyboard.press(' ');
     await expect(page).toHaveURL(/\/play\/gridshot$/, { timeout: 30000 });
   });
 
-  test('new player: dash best, no last runs, stage size steady', async ({ page }) => {
-    await page.goto('/', { waitUntil: 'domcontentloaded' });
+  test('new player: dash best and no last runs', async ({ page }) => {
+    await page.goto('/');
+    await expect(page.getByTestId('stage')).toBeVisible();
+    await expect(page.getByTestId('best-gridshot')).toHaveText('-');
+    await expect(page.getByTestId('last-run')).toHaveCount(0);
+  });
+
+  test('stage size steady while the history arrives', async ({ page }) => {
+    await page.goto('/');
+    await seedHistory(page, {
+      runs: [1, 2, 3].map((n) => summary({ id: randomUUID(), at: `2026-12-0${n}T10:00:00.000Z`, score: 900 + n * 100 })),
+    });
+    await page.reload({ waitUntil: 'domcontentloaded' });
     const stage = page.getByTestId('stage');
     await expect(stage).toBeVisible();
     const before = await stage.boundingBox();
-    await expect(page.getByTestId('best-gridshot')).toHaveText('-');
-    await page.waitForTimeout(300);
+    await expect(page.getByTestId('best-gridshot')).not.toHaveText('-');
+    await expect(page.getByTestId('last-run')).toHaveCount(3);
     const after = await stage.boundingBox();
     expect(after).toEqual(before);
-    await expect(page.getByTestId('last-runs')).toHaveCount(0);
   });
+
+  test('enter on the focused stage follows it', async ({ page }) => {
+    await page.goto('/');
+    // hydrated: the stage's clip mounts only on the client
+    await expect(page.getByTestId('stage').getByTestId('clip')).toHaveCount(1);
+    await page.getByTestId('stage').focus();
+    await page.keyboard.press('Enter');
+    await expect(page).toHaveURL(/\/play\/gridshot$/, { timeout: 30000 });
+  });
+
+  test('a clip the browser will not play leaves the still showing on the stage', async ({ page }) => {
+    await page.addInitScript(() => {
+      (window as unknown as { __refused: number }).__refused = 0;
+      HTMLMediaElement.prototype.play = () => {
+        (window as unknown as { __refused: number }).__refused++;
+        return Promise.reject(new DOMException('not allowed', 'NotAllowedError'));
+      };
+    });
+    await page.goto('/');
+    const stage = page.getByTestId('stage');
+    const atRest = await stillOpacity(stage);
+    expect(Number(atRest)).toBeGreaterThan(0);
+    const clip = stage.getByTestId('clip');
+    await expect(clip).toHaveCount(1);
+    await expect.poll(() => page.evaluate(() => (window as unknown as { __refused: number }).__refused)).toBeGreaterThan(0);
+    await page.waitForTimeout(400);
+    expect(await clip.evaluate((v) => getComputedStyle(v).opacity)).toBe('0');
+    expect(await stillOpacity(stage)).toBe(atRest);
+  });
+
+  for (const mode of ['dark', 'light'] as const) {
+    test(`the stage's still and clip wear the accent tint (${mode})`, async ({ page }) => {
+      await page.addInitScript((m) => localStorage.setItem('aimver.mode', m), mode);
+      await page.goto('/');
+      const stage = page.getByTestId('stage');
+      const want = `url("#${tintId('accent', mode === 'light')}")`;
+      expect(await stage.evaluate((e) => getComputedStyle(e, '::before').filter)).toBe(want);
+      await expect(stage.getByTestId('clip')).toHaveCount(1);
+      expect(await stage.getByTestId('clip').evaluate((v) => getComputedStyle(v).filter)).toBe(want);
+    });
+
+    test(`a podium rank on the stage wears the podium colour (${mode})`, async ({ page }) => {
+      await page.addInitScript((m) => localStorage.setItem('aimver.mode', m), mode);
+      await useFake(page, asPlayer(fixtureState(FIXTURE_NOW), 'demo'));
+      await open(page);
+      await expect(page.getByTestId('rank-gridshot')).toBeVisible();
+      let found = 0;
+      for (const d of HOME_ORDER) {
+        await page.getByTestId(`bar-drill-${d}`).click();
+        const tag = page.locator('.stage-n .rank');
+        if ((await tag.count()) === 0) continue;
+        const cls = (await tag.getAttribute('class')) ?? '';
+        const n = /\brk-([123])\b/.exec(cls)?.[1];
+        if (n === undefined) continue;
+        found++;
+        // the colour the old card's tag had: a `.mode .rank.rk-N` read on a probe
+        const want = await page.evaluate((k) => {
+          const probe = document.createElement('div');
+          probe.className = 'mode';
+          probe.innerHTML = `<span class="tag rank rk-${k}">x</span>`;
+          document.body.append(probe);
+          const c = getComputedStyle(probe.firstElementChild!).color;
+          probe.remove();
+          return c;
+        }, n);
+        expect(await tag.evaluate((e) => getComputedStyle(e).color), `${d} rank ${n}`).toBe(want);
+      }
+      expect(found, 'the demo player has a podium rank on some drill').toBeGreaterThan(0);
+    });
+  }
 
   test('last runs: bars for seeded runs, newest marked', async ({ page }) => {
     await page.goto('/');
