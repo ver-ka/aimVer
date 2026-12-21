@@ -1,12 +1,12 @@
 'use client';
 
-import { useCallback, useEffect, useMemo, useState } from 'react';
+import { useRouter } from 'next/navigation';
+import { useCallback, useEffect, useMemo, useRef, useState } from 'react';
 import { runLengthMs } from '../game/setup';
 import { routineOf } from '../preset';
-import { DRILL_IDS, type DrillId } from '../sim';
-import { bestOf, dailyBestOf, listFinderSessions, listPlaylists, listRuns, type FinderSession, type PlaylistResult, type RunSummary, type Settings } from '../store';
+import type { DrillId } from '../sim';
+import { DEFAULT_SETTINGS, bestOf, dailyBestOf, listFinderSessions, listPlaylists, listRuns, recentScores, type FinderSession, type PlaylistResult, type RunSummary, type Settings } from '../store';
 import { onLocal } from '../sync/hooks';
-import { DrillCard } from './components/DrillCard';
 import { HomeIdle } from './home/HomeIdle';
 import { ranksAt, useBestRows } from './components/useRanks';
 import { updateSettings, useSettings } from './components/useSettings';
@@ -21,8 +21,12 @@ import { FunboxCard } from './home/FunboxCard';
 import { FinderCard } from './home/FinderCard';
 import { RoomsCard } from './home/RoomsCard';
 import { RoutinesLine } from './home/RoutinesLine';
-import { SKILLS } from './home/skills';
-import { STILLS } from './home/stills';
+import { DrillBar } from './home/DrillBar';
+import { loadHomeDrill, saveHomeDrill } from './home/homeDrill';
+import { nextDrill } from './home/stage';
+import { Stage } from './home/StagePicture';
+import { StageStats } from './home/StageStats';
+import { useHomeKeys } from './home/useHomeKeys';
 import { useShowDelay } from './home/useShowDelay';
 import { DailyCard } from './home/DailyCard';
 import { TintFilters } from './home/TintFilters';
@@ -33,13 +37,24 @@ import { loadBackend } from '../account/client';
 import type { DailyMe } from '../account/backend';
 import type { DailyToday } from '../daily/def';
 
-const DURATIONS: readonly Settings['durationMs'][] = [15000, 30000, 60000];
-
-type Bests = Partial<Record<DrillId, number | null>>;
-
 export default function Home() {
   const s = useSettings();
   const durationMs = s?.durationMs;
+  // the chosen drill: gridshot on the server and first paint, the remembered one once the client has read it
+  const [drill, setDrill] = useState<DrillId>('gridshot');
+  useEffect(() => setDrill(loadHomeDrill()), []);
+  const chooseDrill = useCallback((d: DrillId) => {
+    setDrill(d);
+    saveHomeDrill(d);
+  }, []);
+  const router = useRouter();
+  const stageRef = useRef<HTMLAnchorElement>(null);
+  useHomeKeys({
+    onPrev: () => chooseDrill(nextDrill(drill, -1)),
+    onNext: () => chooseDrill(nextDrill(drill, 1)),
+    onStart: () => router.push(`/play/${drill}`),
+    stageRef,
+  });
   /** The local history, read once and shared by the cards' bests and the week strip; null until read. */
   const [history, setHistory] = useState<{ runs: RunSummary[]; at: number } | null>(null);
   /** Bumped when the sync engine has pulled rows in or a run is saved, so the history is read again. */
@@ -109,26 +124,27 @@ export default function Home() {
     };
   }, [reads]);
 
-  const bests = useMemo((): Bests | null => {
-    if (history === null || durationMs === undefined) return null;
-    const out: Bests = {};
-    // Clusters' best is at its own fixed length (its cap), whatever length is chosen here.
-    for (const d of DRILL_IDS) out[d] = bestOf(history.runs, d, runLengthMs(d, durationMs));
-    return out;
-  }, [history, durationMs]);
+  const shownMs = durationMs ?? DEFAULT_SETTINGS.durationMs;
+  const lengthMs = runLengthMs(drill, shownMs);
+  // Clusters' best is at its own fixed length (its cap), whatever length is chosen here.
+  const best = history === null ? undefined : bestOf(history.runs, drill, lengthMs);
+  const scores = useMemo(() => (history === null ? [] : recentScores(history.runs, drill, lengthMs)), [history, drill, lengthMs]);
   // Signed in and ranked only; filled in when read, never waited on.
   const rows = useBestRows();
   const ranks = rows && durationMs !== undefined ? ranksAt(rows, durationMs) : null;
   const convertView = useMemo(() => (s ? convertCardView(s) : null), [s]);
   const finderView = useMemo(() => (finder && s ? finderCardView(finder, s) : null), [finder, s]);
-  // The one card playing its clip, a drill card or the daily: a pointer resting on it (150 ms) or focus inside it.
-  const preview = useShowDelay<DrillId | 'daily'>();
+  // The daily card's clip: a pointer resting on it (150 ms) or focus inside it.
+  const preview = useShowDelay<'daily'>();
 
   return (
     <main className="page">
       <HomeIdle />
       <TintFilters />
       <h1 className="sr-only">home</h1>
+      <DrillBar drill={drill} durationMs={durationMs} onDrill={chooseDrill} onDuration={(d) => updateSettings((cur) => ({ ...cur, durationMs: d }))} />
+      <Stage ref={stageRef} drill={drill} durationMs={shownMs} />
+      <StageStats drill={drill} durationMs={shownMs} best={best} rank={ranks?.[drill] ?? null} scores={scores} />
       <WeekStrip history={history} rows={rows} />
       {dailyView !== null && (
         <section className="home-sec">
@@ -139,43 +155,6 @@ export default function Home() {
         </section>
       )}
       {history !== null && playlistList !== null && <RoutinesLine playlists={playlistList.list} runs={history.runs} now={playlistList.at} />}
-      {SKILLS.map((skill, i) => (
-        <section key={skill.label} className="home-sec">
-          <div className="home-line">
-            <h2 className="home-h">{skill.label}</h2>
-            {/* The length bar sits on the first skill's line, over all of them. */}
-            {i === 0 && (
-              <div className="seg" role="group" aria-label="duration">
-                {DURATIONS.map((d) => (
-                  <button
-                    key={d}
-                    type="button"
-                    className={d === durationMs ? 'on' : undefined}
-                    aria-pressed={d === durationMs}
-                    onClick={() => updateSettings((cur) => ({ ...cur, durationMs: d }))}
-                  >
-                    {d / 1000}
-                  </button>
-                ))}
-              </div>
-            )}
-          </div>
-          <div className="modes">
-            {skill.drills.map((d) => (
-              <DrillCard
-                key={d}
-                drill={d}
-                best={bests ? bests[d] : undefined}
-                rank={ranks?.[d] ?? null}
-                durationMs={durationMs}
-                still={STILLS[d]}
-                previewing={preview.shown === d}
-                onPreview={preview.show}
-              />
-            ))}
-          </div>
-        </section>
-      ))}
       <section className="home-sec">
         <div className="home-line">
           <h2 className="home-h">tools</h2>

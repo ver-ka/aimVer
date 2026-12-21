@@ -1600,17 +1600,17 @@ td.lb-date { color: var(--fg); }
  * placement, a board's rank and the pinned own row, a run's board line): gold, silver, bronze. Last in the file and more
  * specific than each rank's base colour, so it wins without !important.
  */
-.mode .rank.rk-1, .pf-rank.rk-1, .pf-place b.rk-1, .wk-places b.rk-1, .lb-r1 td.lb-rank, .rv-rank.rk-1, .ss-place.rk-1, .pf-season.rk-1 { color: var(--yellow); }
-.mode .rank.rk-2, .pf-rank.rk-2, .pf-place b.rk-2, .wk-places b.rk-2, .lb-r2 td.lb-rank, .rv-rank.rk-2, .ss-place.rk-2, .pf-season.rk-2 { color: var(--silver); }
-.mode .rank.rk-3, .pf-rank.rk-3, .pf-place b.rk-3, .wk-places b.rk-3, .lb-r3 td.lb-rank, .rv-rank.rk-3, .ss-place.rk-3, .pf-season.rk-3 { color: var(--orange); }
+.mode .rank.rk-1, .stage-n .rank.rk-1, .pf-rank.rk-1, .pf-place b.rk-1, .wk-places b.rk-1, .lb-r1 td.lb-rank, .rv-rank.rk-1, .ss-place.rk-1, .pf-season.rk-1 { color: var(--yellow); }
+.mode .rank.rk-2, .stage-n .rank.rk-2, .pf-rank.rk-2, .pf-place b.rk-2, .wk-places b.rk-2, .lb-r2 td.lb-rank, .rv-rank.rk-2, .ss-place.rk-2, .pf-season.rk-2 { color: var(--silver); }
+.mode .rank.rk-3, .stage-n .rank.rk-3, .pf-rank.rk-3, .pf-place b.rk-3, .wk-places b.rk-3, .lb-r3 td.lb-rank, .rv-rank.rk-3, .ss-place.rk-3, .pf-season.rk-3 { color: var(--orange); }
 /*
  * frost: the profile head's big placement, home's rank tag and its week strip's placements and new bests
  * in gold or bronze, deepened towards the ink so they clear 4.5:1 on their card
  */
-[data-mode='light'] :is(.pf-place b, .mode .rank, .wk-places b).rk-1, [data-mode='light'] .wk-pb b { color: color-mix(in srgb, var(--yellow) 70%, var(--hi)); }
-[data-mode='light'] :is(.pf-place b, .mode .rank, .wk-places b).rk-3 { color: color-mix(in srgb, var(--orange) 70%, var(--hi)); }
+[data-mode='light'] :is(.pf-place b, .mode .rank, .stage-n .rank, .wk-places b).rk-1, [data-mode='light'] .wk-pb b { color: color-mix(in srgb, var(--yellow) 70%, var(--hi)); }
+[data-mode='light'] :is(.pf-place b, .mode .rank, .stage-n .rank, .wk-places b).rk-3 { color: color-mix(in srgb, var(--orange) 70%, var(--hi)); }
 /* and home's silver, which sits over the card's still */
-[data-mode='light'] .mode .rank.rk-2 { color: color-mix(in srgb, var(--silver) 80%, var(--hi)); }
+[data-mode='light'] :is(.mode .rank, .stage-n .rank).rk-2 { color: color-mix(in srgb, var(--silver) 80%, var(--hi)); }
 
 /* The privacy page (app/privacy/page.tsx): the one page of sentences, in a quiet reading column. */
 .pv { max-width: 680px; }
@@ -1838,3 +1838,32 @@ html[data-idle] :is(.nav, .foot, .home-bottom) { opacity: .15; transition: opaci
 @media (prefers-reduced-motion: reduce) {
   .nav, .foot, .home-bottom, html[data-idle] :is(.nav, .foot, .home-bottom) { transition: none; }
 }
+/* Home: the drill bar, the stage and what sits under it (home/DrillBar, Stage, StageStats). */
+.dbar { display: flex; flex-wrap: wrap; align-items: center; justify-content: center; gap: 6px 14px; margin: 0 0 24px; }
+.dbar-drills { display: flex; flex-wrap: wrap; align-items: center; justify-content: center; gap: 2px 0; }
+.dbar-skill { display: inline-flex; flex-wrap: wrap; align-items: center; justify-content: center; }
+.dbar-dot { color: var(--dim); opacity: 0.4; padding: 0 4px; }
+.dbar button { font: inherit; color: var(--dim); background: transparent; border: 0; border-radius: 6px; padding: 5px 10px; cursor: pointer; white-space: nowrap; }
+.dbar button:hover { color: var(--hi); }
+.dbar button[aria-pressed='true'] { color: var(--accent); }
+.dbar-rule { width: 1px; height: 16px; background: var(--line); }
+.dbar-lengths { display: flex; align-items: center; }
+.stage { display: block; width: 100%; max-width: 760px; aspect-ratio: 16 / 9; margin: 0 auto; padding: 0; border-top: var(--card-edge); text-decoration: none; }
+.stage::after { background: none; }
+.stage:has(> .clip.on)::after { background: none; }
+.stage:focus-visible { outline: 2px solid var(--accent); outline-offset: 3px; }
+.stage-stats { display: grid; justify-items: center; gap: 10px; margin: 18px auto 0; max-width: 760px; }
+.stage-line { margin: 0; color: var(--dim); font-size: 13px; }
+.stage-best { display: grid; justify-items: center; gap: 2px; }
+.stage-n { display: flex; align-items: baseline; gap: 10px; }
+.stage-n .n { font-size: 52px; line-height: 1.05; font-weight: 600; color: var(--hi); font-variant-numeric: tabular-nums; }
+.stage-n .rank { color: var(--fg); font-size: 14px; font-variant-numeric: tabular-nums; }
+.stage-best .u { color: var(--dim); font-size: 12px; }
+.last-runs { display: flex; align-items: flex-end; gap: 4px; height: 28px; }
+.last-runs > span { width: 8px; border-radius: 2px; background: var(--line); }
+.last-runs > span.new { background: var(--accent); }
+.stage-go { display: flex; flex-wrap: wrap; align-items: center; justify-content: center; gap: 8px 16px; }
+.stage-go .go { display: inline-flex; align-items: center; gap: 8px; padding: 8px 16px; background: var(--bg); color: var(--hi); border-color: var(--edge); border-radius: 8px; }
+.stage-go .go > svg { margin: 0; }
+.stage-keys { color: var(--dim); font-size: 12px; }
+.stage-keys kbd { font: inherit; color: var(--fg); }
