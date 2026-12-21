@@ -4,7 +4,7 @@ import type { ReactElement } from 'react';
  * The home cards' stills and clips are drawn with flat targets in a pure red marker over an arena of
  * pure greys (dev/still/scene.ts cardDisplay). One SVG filter per card colour turns the marker into that
  * colour and leaves the greys, or turns them to their inverse in a light theme; a card's art layer wears
- * `filter: url(#tint-<colour>)`, or `url(#tint-<colour>-light)` in a light theme (DrillCard.tsx cardStyle,
+ * `filter: url(#tint-<colour>)`, or `url(#tint-<colour>-light)` in a light theme (cardStyle.ts,
  * ui.css).
  *
  * The colour itself is the theme's CSS (`flood-color: var(--<colour>)`), so the filters are plain markup:

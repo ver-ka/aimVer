@@ -3,13 +3,18 @@ import { withoutDevIndicator } from './helpers';
 
 const opacity = (page: Page, sel: string): Promise<number> => page.locator(sel).first().evaluate((el) => Number(getComputedStyle(el).opacity));
 
-async function open(page: Page, path = '/'): Promise<void> {
-  await withoutDevIndicator(page);
-  await page.clock.install();
+/** Loads `path` and waits until the page is settled, then moves the mouse so the 3 s start from here. */
+async function ready(page: Page, path: string): Promise<void> {
   await page.goto(path);
   await page.waitForLoadState('networkidle');
   // the fake clock runs while the page loads; a move restarts the 3 s from here
   await page.mouse.move(10, 200);
+}
+
+async function open(page: Page, path = '/'): Promise<void> {
+  await withoutDevIndicator(page);
+  await page.clock.install();
+  await ready(page, path);
 }
 
 test.describe('idle fade', () => {
@@ -42,6 +47,35 @@ test.describe('idle fade', () => {
     await expect(page.locator('html')).not.toHaveAttribute('data-idle');
   });
 
+  test('not while focus is inside the navbar', async ({ page }) => {
+    await open(page);
+    await page.locator('nav.nav').getByRole('link', { name: 'history' }).focus();
+    await page.clock.runFor(5000);
+    await expect(page.locator('html')).not.toHaveAttribute('data-idle');
+    expect(await opacity(page, 'nav.nav')).toBe(1);
+  });
+
+  test('the bottom area fades too', async ({ page }) => {
+    await open(page);
+    await expect(page.getByTestId('home-bottom')).toBeVisible();
+    expect(await opacity(page, '[data-testid=home-bottom]')).toBe(1);
+    await page.clock.runFor(3100);
+    await expect(page.locator('html')).toHaveAttribute('data-idle', '1');
+    await expect.poll(() => opacity(page, '[data-testid=home-bottom]')).toBeLessThan(0.5);
+  });
+
+  test.describe('reduced motion', () => {
+    test.use({ reducedMotion: 'reduce' });
+    test('fades instantly', async ({ page }) => {
+      await open(page);
+      await page.clock.runFor(3100);
+      await expect(page.locator('html')).toHaveAttribute('data-idle', '1');
+      // no transition: the opacity is already the faded one when read, without polling
+      expect(await page.locator('nav.nav').evaluate((el) => getComputedStyle(el).transitionDuration)).toBe('0s');
+      expect(await opacity(page, 'nav.nav')).toBeCloseTo(0.15, 2);
+    });
+  });
+
   test('not on a touch screen', async ({ browser }) => {
     const ctx = await browser.newContext({ hasTouch: true, isMobile: true });
     const page = await ctx.newPage();
@@ -66,7 +100,7 @@ test.describe('idle fade', () => {
     await open(page, '/history');
     await page.clock.runFor(5000);
     await expect(page.locator('html')).not.toHaveAttribute('data-idle');
-    await page.goto('/');
+    await ready(page, '/');
     await page.clock.runFor(3100);
     await expect(page.locator('html')).toHaveAttribute('data-idle', '1');
     await page.locator('nav.nav').getByRole('link', { name: 'history' }).evaluate((a) => (a as HTMLElement).click());

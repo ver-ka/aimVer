@@ -350,7 +350,7 @@ for (const t of THEMES) {
     await page.getByTestId('footer-theme').click();
     await expect(page.getByTestId('theme-pop')).toBeVisible();
     await read('footer', '[data-testid="footer"]', 13);
-    await read('convert card', '[data-testid="convert-card"]', 4);
+    await read('home bottom', '[data-testid="home-bottom"]', 2);
 
     await page.goto('/convert?game=valorant&sens=0.4&dpi=800');
     await expect(page.getByTestId('convert-cm360')).not.toHaveText('-');
@@ -436,9 +436,9 @@ test('the navbar is 60 px with a rule under it; the active link is --hi with no 
   expect(await page.getByTestId('footer').evaluate((el) => getComputedStyle(el).borderTopStyle)).toBe('none');
 });
 
-test('cards are 10 px, the settings panel is open at 12 px, the duration track has no edge', async ({ page }) => {
+test('the stage is 10 px, the settings panel is open at 12 px, the duration track has no edge', async ({ page }) => {
   await page.goto('/');
-  expect(await page.getByTestId('drill-card').first().evaluate((el) => getComputedStyle(el).borderTopLeftRadius)).toBe('10px');
+  expect(await page.getByTestId('stage').evaluate((el) => getComputedStyle(el).borderTopLeftRadius)).toBe('10px');
   expect(await page.getByRole('group', { name: 'duration' }).evaluate((el) => getComputedStyle(el).borderTopStyle)).toBe('none');
   await page.goto('/settings');
   const panel = page.getByTestId('general-panel');

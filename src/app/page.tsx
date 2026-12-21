@@ -3,23 +3,13 @@
 import { useRouter } from 'next/navigation';
 import { useCallback, useEffect, useMemo, useRef, useState } from 'react';
 import { runLengthMs } from '../game/setup';
-import { routineOf } from '../preset';
 import type { DrillId } from '../sim';
-import { DEFAULT_SETTINGS, bestOf, dailyBestOf, listFinderSessions, listPlaylists, listRuns, recentScores, type FinderSession, type PlaylistResult, type RunSummary, type Settings } from '../store';
+import { DEFAULT_SETTINGS, bestOf, dailyBestOf, listPlaylists, listRuns, recentScores, type PlaylistResult, type RunSummary } from '../store';
 import { onLocal } from '../sync/hooks';
 import { HomeIdle } from './home/HomeIdle';
 import { ranksAt, useBestRows } from './components/useRanks';
 import { updateSettings, useSettings } from './components/useSettings';
 import { WeekStrip } from './components/WeekStrip';
-import { usePresets } from './custom/components/usePresets';
-import { listedPresets } from './custom/logic';
-import { ConvertCard } from './home/ConvertCard';
-import { convertCardView } from './home/convert';
-import { CustomCard } from './home/CustomCard';
-import { finderCardView } from './home/finder';
-import { FunboxCard } from './home/FunboxCard';
-import { FinderCard } from './home/FinderCard';
-import { RoomsCard } from './home/RoomsCard';
 import { RoutinesLine } from './home/RoutinesLine';
 import { DrillBar } from './home/DrillBar';
 import { loadHomeDrill, saveHomeDrill } from './home/homeDrill';
@@ -27,8 +17,7 @@ import { nextDrill } from './home/stage';
 import { Stage } from './home/StagePicture';
 import { StageStats } from './home/StageStats';
 import { useHomeKeys } from './home/useHomeKeys';
-import { useShowDelay } from './home/useShowDelay';
-import { DailyCard } from './home/DailyCard';
+import { DailyLine } from './home/DailyLine';
 import { TintFilters } from './home/TintFilters';
 import { dailyCardView } from './home/daily';
 import { useDayRollover } from './daily/useDayRollover';
@@ -42,6 +31,7 @@ export default function Home() {
   const durationMs = s?.durationMs;
   // the chosen drill: gridshot on the server and first paint, the remembered one once the client has read it
   const [drill, setDrill] = useState<DrillId>('gridshot');
+  // eslint-disable-next-line react-hooks/set-state-in-effect -- the client's own read, after hydration
   useEffect(() => setDrill(loadHomeDrill()), []);
   const chooseDrill = useCallback((d: DrillId) => {
     setDrill(d);
@@ -59,11 +49,8 @@ export default function Home() {
   const [history, setHistory] = useState<{ runs: RunSummary[]; at: number } | null>(null);
   /** Bumped when the sync engine has pulled rows in or a run is saved, so the history is read again. */
   const [reads, setReads] = useState(0);
-  /** The tools cards' reads: playlists played and the finder's sessions; null until read. */
+  /** The playlists played, for the routines line; null until read. */
   const [playlistList, setPlaylistList] = useState<{ list: PlaylistResult[]; at: number } | null>(null);
-  const playlists = useMemo(() => (playlistList ? playlistList.list.filter((p) => routineOf(p.presetId) === null).length : null), [playlistList]);
-  const [finder, setFinder] = useState<FinderSession[] | null>(null);
-  const presets = usePresets();
 
   useEffect(() => onLocal((c) => (c.kind === 'pulled' || c.kind === 'run' || c.kind === 'playlist') && setReads((n) => n + 1)), []);
 
@@ -112,12 +99,9 @@ export default function Home() {
     let alive = true;
     listRuns()
       .then((runs) => alive && setHistory({ runs, at: Date.now() }))
-      .catch(() => undefined); // the cards and the strip keep their dashes
+      .catch(() => undefined); // the best, the last runs and the strip keep their dashes
     listPlaylists()
       .then((list) => alive && setPlaylistList({ list, at: Date.now() }))
-      .catch(() => undefined);
-    listFinderSessions()
-      .then((list) => alive && setFinder(list))
       .catch(() => undefined);
     return () => {
       alive = false;
@@ -132,10 +116,6 @@ export default function Home() {
   // Signed in and ranked only; filled in when read, never waited on.
   const rows = useBestRows();
   const ranks = rows && durationMs !== undefined ? ranksAt(rows, durationMs) : null;
-  const convertView = useMemo(() => (s ? convertCardView(s) : null), [s]);
-  const finderView = useMemo(() => (finder && s ? finderCardView(finder, s) : null), [finder, s]);
-  // The daily card's clip: a pointer resting on it (150 ms) or focus inside it.
-  const preview = useShowDelay<'daily'>();
 
   return (
     <main className="page">
@@ -145,27 +125,10 @@ export default function Home() {
       <DrillBar drill={drill} durationMs={durationMs} onDrill={chooseDrill} onDuration={(d) => updateSettings((cur) => ({ ...cur, durationMs: d }))} />
       <Stage ref={stageRef} drill={drill} durationMs={shownMs} />
       <StageStats drill={drill} durationMs={shownMs} best={best} rank={ranks?.[drill] ?? null} scores={scores} />
-      <WeekStrip history={history} rows={rows} />
-      {dailyView !== null && (
-        <section className="home-sec">
-          <div className="home-line">
-            <h2 className="home-h">daily</h2>
-          </div>
-          <DailyCard view={dailyView} previewing={preview.shown === 'daily'} onPreview={(on) => preview.show(on ? 'daily' : null)} />
-        </section>
-      )}
-      {history !== null && playlistList !== null && <RoutinesLine playlists={playlistList.list} runs={history.runs} now={playlistList.at} />}
-      <section className="home-sec">
-        <div className="home-line">
-          <h2 className="home-h">tools</h2>
-        </div>
-        <div className="tools">
-          <FinderCard view={finderView} />
-          <CustomCard presets={presets ? listedPresets(presets).length : null} playlists={playlists} />
-          <FunboxCard />
-          <RoomsCard />
-          <ConvertCard view={convertView} />
-        </div>
+      <section className="home-bottom" data-testid="home-bottom">
+        {dailyView !== null && <DailyLine view={dailyView} />}
+        {history !== null && playlistList !== null && <RoutinesLine playlists={playlistList.list} runs={history.runs} now={playlistList.at} />}
+        <WeekStrip history={history} rows={rows} />
       </section>
     </main>
   );

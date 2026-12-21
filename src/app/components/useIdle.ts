@@ -9,6 +9,7 @@ export function useIdle(delayMs: number, enabled: boolean): boolean {
   const [idle, setIdle] = useState(false);
   useEffect(() => {
     if (!enabled) {
+      // eslint-disable-next-line react-hooks/set-state-in-effect -- turning off clears the mark
       setIdle(false);
       return;
     }

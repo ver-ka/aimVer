@@ -374,5 +374,7 @@ export async function readyHomeDaily(page: Page, out = false): Promise<void> {
   await expect(page.getByTestId('daily-card-title')).toHaveText(/^daily #\d+$/);
   if (out) await expect(page.getByTestId('daily-card-prompt')).toBeVisible();
   else await expect(page.getByTestId('daily-card-rank')).toBeVisible();
-  await expect(page.getByTestId('drill-card')).toHaveCount(7);
+  await expect(page.getByTestId('stage')).toBeVisible();
+  // the pointer on the page keeps its idle fade off while the colours are read
+  await page.mouse.move(600, 300);
 }

@@ -141,8 +141,8 @@ test('1. /routines: reached from the navbar, five cards in order, each aimVer wi
   await expect(page.getByTestId('routines')).toBeVisible();
   // only the routines: no daily, skills or tools on this page
   await expect(page.getByRole('heading', { level: 2 })).toHaveText(['routines']);
-  await expect(page.getByTestId('daily-card')).toHaveCount(0);
-  await expect(page.getByTestId('drill-card')).toHaveCount(0);
+  await expect(page.getByTestId('daily-line')).toHaveCount(0);
+  await expect(page.getByTestId('stage')).toHaveCount(0);
   const cards = page.getByTestId('routine-card');
   await expect(cards).toHaveCount(5);
   expect(await cards.evaluateAll((els) => els.map((e) => e.getAttribute('data-routine')))).toEqual(['core', 'tracking', 'clicking', 'switching', 'pre-game']);

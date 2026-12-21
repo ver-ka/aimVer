@@ -2,7 +2,7 @@ import { createElement } from 'react';
 import { renderToStaticMarkup } from 'react-dom/server';
 import { describe, expect, it } from 'vitest';
 import type { StaticImageData } from 'next/image';
-import { cardStyle } from '../components/DrillCard';
+import { cardStyle } from '../components/cardStyle';
 import { TINTS, TintFilters, tintId, type Tint } from './TintFilters';
 
 type Rgb = [number, number, number];

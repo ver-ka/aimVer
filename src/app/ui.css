@@ -115,10 +115,6 @@ body > main.page { flex: 1 0 auto; width: 100%; }
 .mode::before { background: var(--still) center / cover no-repeat; opacity: 0.3; transition: opacity 0.15s ease; }
 /* precision's targets are small: its still a little stronger, or it is gone */
 .mode[data-drill='precision']::before { opacity: 0.4; }
-/* the daily's text and buttons run across its whole card, over whichever drill's still the day brings: fainter, for every drill (clusters' wave under its buttons' edges holds 3:1 in ice at 0.25) */
-.mode.dc::before { opacity: 0.25; }
-/* dracula's and nord's slate grounds are lighter than ice's, so the tinted marker under the daily's figures needs a fainter still to keep them at 4.5:1 */
-[data-theme='dracula'] .mode.dc::before, [data-theme='nord'] .mode.dc::before { opacity: 0.18; }
 .mode::after { background: linear-gradient(to top right, var(--bg2) 20%, transparent 75%); }
 /* the art is a marker colour over greys: each card's tint filter (home/TintFilters.tsx) makes the marker the card's colour; a light theme's also inverts the greys, so the card stays light */
 .mode::before, .mode > .clip { filter: var(--tint, none); }
@@ -137,9 +133,6 @@ body > main.page { flex: 1 0 auto; width: 100%; }
  */
 .mode > .clip { position: absolute; inset: 0; z-index: -1; width: 100%; height: 100%; object-fit: cover; opacity: 0; transition: opacity 0.15s ease; pointer-events: none; }
 .mode > .clip.on { opacity: 0.7; }
-/* the daily card has text across its whole width: its clip only moves, at that fifth (0.2), under the still's corner gradient */
-.mode.dc > .clip.on { opacity: 0.2; }
-.mode.dc:has(> .clip.on)::after { background: linear-gradient(to top right, var(--bg2) 20%, transparent 75%); }
 .mode:has(> .clip.on)::before { opacity: 0; }
 .mode:has(> .clip.on)::after {
   background:
@@ -162,7 +155,7 @@ body > main.page { flex: 1 0 auto; width: 100%; }
 .modes .go > svg { margin: 0; }
 .modes .mode:has(> .clip.on) .go { border-color: var(--dim); }
 .modes .mode:has(> .clip.on) .go:hover { border-color: var(--fg); }
-/* the tools: the finder, custom, funbox, rooms and convert cards in a row, each figure with its label under it, open at the foot */
+/* the routines page's cards: a row of five */
 .tools { display: grid; grid-template-columns: repeat(5, minmax(0, 1fr)); gap: 14px; }
 .tool { display: flex; flex-direction: column; gap: 14px; }
 .tool .go { align-self: flex-start; margin-top: auto; padding: 7px 14px; color: var(--hi); border-radius: 8px; }
@@ -171,25 +164,12 @@ body > main.page { flex: 1 0 auto; width: 100%; }
 .tool .n { font-size: 22px; }
 /* the finder's state (best sens found), under its figure's label */
 .tool-state { margin-top: 2px; color: var(--fg); font-size: 13px; }
-/* Home's daily card: one wide card in the theme's accent and the day's drill's still; its name and tags, its figures, then play and its board. */
-.dc { display: grid; grid-template-columns: minmax(0, 1fr) auto auto; align-items: center; gap: 16px 56px; padding: 22px 24px; border-radius: var(--card-radius); }
-.dc .head { display: grid; justify-content: start; gap: 10px; margin: 0; }
-.dc h3 { font-size: 20px; font-variant-numeric: tabular-nums; }
-.dc-stats { display: flex; align-items: flex-end; gap: 12px 40px; }
-.dc-stat { display: grid; gap: 2px; }
-.dc-stat .n { font-size: 24px; line-height: 1.2; font-variant-numeric: tabular-nums; white-space: nowrap; }
-.dc-stat .n.rank { font-size: 24px; color: var(--hi); }
-.dc-acts { display: flex; align-items: center; gap: 10px; }
-/* its buttons on --bg as a drill card's play (.modes .go), edged --dim from the start: they sit over the still's targets wherever the card wraps, and --dim holds 3:1 over them where --edge does not */
-.dc .go { margin: 0; background: var(--bg); border-color: var(--dim); }
-.dc .go:hover { border-color: var(--fg); }
-/* while today's daily is read, the plain card's colour is the rule's (--line), too faint for its dashes: they take the labels' ink */
-.dc:not([data-drill]) { --card-n: var(--dim); }
-/* a phone: no room for its three parts side by side (signed in, they overflow below about 590 px); its name and tags, its figures, then its buttons, one under another */
-@media (max-width: 600px) {
-  .dc { grid-template-columns: minmax(0, 1fr); gap: 16px; padding: 18px; }
-  .dc-stats { flex-wrap: wrap; gap: 12px 28px; }
-}
+/* Home's bottom area: quiet lines under the drill section, no boxes (the daily, the routines, the week). It fades with the navbar when idle. */
+.home-bottom { margin-top: 36px; }
+.home-bottom .home-sec + .home-sec { margin-top: 4px; }
+.daily-line .dl-text { display: flex; flex-wrap: wrap; align-items: baseline; gap: 4px 18px; min-width: 0; }
+.dl-acts { display: inline-flex; align-items: center; gap: 10px; }
+.daily-line .dc-prompt { color: var(--fg); text-decoration: underline; }
 /* Home's "this week", signed in only: a card in the profile head's manner, its numbers then the best placements past a rule. */
 .wk { display: flex; flex-wrap: wrap; align-items: flex-end; gap: 16px 40px; margin: 0 0 16px; padding: 20px 24px; background: var(--bg2); border: var(--card-edge); border-radius: var(--card-radius); }
 .wk-h { align-self: center; margin: 0; min-width: 72px; font-size: 16px; font-weight: 500; color: var(--hi); }
@@ -1351,8 +1331,8 @@ td.lb-date { color: var(--fg); }
 .dl-head { display: flex; flex-wrap: wrap; align-items: flex-end; justify-content: space-between; gap: 16px 24px; padding: 0 0 20px; border-bottom: 1px solid var(--line); }
 .dl-titles { display: grid; gap: 10px; min-width: 0; }
 .dl-title { margin: 0; font-size: 28px; line-height: 1.2; font-weight: 500; color: var(--accent); font-variant-numeric: tabular-nums; }
-.dl-tags, .dc-tags { display: flex; flex-wrap: wrap; gap: 6px; margin: 0; padding: 0; list-style: none; }
-.dl-tags li, .dc-tags li { padding: 3px 9px; border-radius: 5px; background: color-mix(in srgb, var(--accent) 14%, var(--bg2)); color: var(--hi); font-size: 12px; line-height: 1.4; white-space: nowrap; }
+.dl-tags { display: flex; flex-wrap: wrap; gap: 6px; margin: 0; padding: 0; list-style: none; }
+.dl-tags li { padding: 3px 9px; border-radius: 5px; background: color-mix(in srgb, var(--accent) 14%, var(--bg2)); color: var(--hi); font-size: 12px; line-height: 1.4; white-space: nowrap; }
 .dl-acts { display: flex; align-items: center; gap: 24px; }
 .dl-pager { display: grid; grid-template-columns: 28px 8ch 28px; align-items: center; gap: 6px; font-size: 14px; }
 .dl-date { color: var(--hi); text-align: center; white-space: nowrap; }

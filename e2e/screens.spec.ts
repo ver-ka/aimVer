@@ -203,14 +203,17 @@ test('home', async ({ page }) => {
   await page.goto('/');
   await expect(page.getByTestId('best-clusters')).toHaveText('1086');
   await shootPage(page, 'home');
-  // Between the phone layout and desktop, the five cards stay one width: a head that does not fit wraps.
+  // Between the phone layout and desktop, the stage and the bottom area stay inside the view.
   for (const w of [1000, 900, 821]) {
     await page.setViewportSize({ width: w, height: 900 });
     await page.waitForTimeout(250);
     await page.screenshot({ path: path.join(DIR!, `home-${w}.png`), fullPage: true });
-    const widths = await page.getByTestId('drill-card').evaluateAll((els) => els.map((e) => e.getBoundingClientRect().width));
-    expect(widths).toHaveLength(5);
-    expect(Math.max(...widths) - Math.min(...widths)).toBeLessThan(1);
+    for (const id of ['stage', 'home-bottom']) {
+      const b = (await page.getByTestId(id).boundingBox())!;
+      expect(b.x, `${w}: ${id} starts inside`).toBeGreaterThanOrEqual(0);
+      expect(b.x + b.width, `${w}: ${id} ends inside`).toBeLessThanOrEqual(w);
+    }
+    expect(await page.evaluate(() => document.documentElement.scrollWidth - window.innerWidth), `${w}: sideways scroll`).toBeLessThanOrEqual(0);
   }
 });
 

@@ -1261,15 +1261,18 @@ test.describe('board runs', () => {
     // Read as words by a screen reader (hidden text, not a name on a span).
     await expect(page.getByText(`rank ${r30} gridshot 30 s`, { exact: true })).toBeAttached();
     // Clusters at its own board, whatever the length.
+    await page.getByTestId('bar-drill-clusters').click();
     await expect(page.getByTestId('rank-clusters')).toHaveText(`#${rankOn({ drill: 'clusters', durationMs: CLUSTERS_CAP_MS })}`);
+    await page.getByTestId('bar-drill-gridshot').click();
     await page.getByRole('button', { name: '60', exact: true }).click();
     await expect(page.getByTestId('rank-gridshot')).toHaveText(`#${r60}`);
 
-    // Signed out: the cards as they were, no rank tag.
+    // Signed out: the stage as it was, no rank tag.
     await page.evaluate(() => window.__aimverFake!.set({ session: null }));
     await page.reload();
     await expect(page.getByRole('link', { name: 'sign in', exact: true })).toBeVisible();
-    await expect(page.getByTestId('drill-card')).toHaveCount(7);
+    await expect(page.getByTestId('stage')).toBeVisible();
+    await expect(page.getByTestId('drill-bar').locator('[data-testid^="bar-drill-"]')).toHaveCount(7);
     await expect(page.locator('[data-testid^="rank-"]')).toHaveCount(0);
   });
 });

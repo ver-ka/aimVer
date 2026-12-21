@@ -1,7 +1,6 @@
 import { describe, expect, it } from 'vitest';
 import { labelCaseOk } from '../app/copy';
 import { dateLabel } from '../app/history/logic';
-import { finderCardView } from '../app/home/finder';
 import { getGame, sensFromCm360 } from '../sens';
 import { DEFAULT_SETTINGS, type FinderSession, type Settings } from '../store';
 import { FINDER_RULES } from './block';
@@ -510,15 +509,13 @@ describe('dashboard view', () => {
       expect(currentEstimate([kept, session('none', null, { gameId: 'valorant' })], settingsAt(VAL800)).result).toBeNull();
     });
 
-    it("the dashboard and home's finder card both show it: 34.0 found after a 1600 dpi edge and back to 800", () => {
+    it('the dashboard shows it: 34.0 found after a 1600 dpi edge and back to 800', () => {
       const list = story();
       const s = settingsAt(VAL800);
       expect(dashboardView(s, list, null, NOW).estimate).toMatchObject({ state: 'found', value: '34.0' });
-      expect(finderCardView(list, s)).toMatchObject({ state: 'found', headline: 'best sens found', value: '34.0' });
-      // at 1600 every one of them shows the edge
+      // at 1600 it shows the edge
       const s1600 = settingsAt({ ...VAL800, dpi: 1600 });
       expect(dashboardView(s1600, list, null, NOW).estimate).toMatchObject({ state: 'edge', edge: 'slower' });
-      expect(finderCardView(list, s1600)).toMatchObject({ state: 'edge', edge: 'slower', headline: 'your best is slower' });
     });
 
     it('playerContext reads the game, the active mouse and the cm/360', () => {

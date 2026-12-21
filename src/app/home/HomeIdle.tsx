@@ -7,6 +7,7 @@ import { useIdle } from '../components/useIdle';
 export function HomeIdle(): null {
   const [canFade, setCanFade] = useState(false);
   useEffect(() => {
+    // eslint-disable-next-line react-hooks/set-state-in-effect -- the client's own read, after hydration
     setCanFade(window.matchMedia('(hover: hover)').matches);
   }, []);
   const idle = useIdle(3000, canFade);

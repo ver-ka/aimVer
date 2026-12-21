@@ -5,7 +5,7 @@ import { useMemo, useState, type ReactElement } from 'react';
 import { ROUTINES, type RoutineId } from '../../preset';
 import { loadRoutineLevels, saveRoutineLevel, type PlaylistResult, type RunSummary } from '../../store';
 import { Button, ButtonLink } from '../components/Button';
-import { cardStyle } from '../components/DrillCard';
+import { cardStyle } from '../components/cardStyle';
 import { PlayIcon } from '../components/icons';
 import { newId, nowIso, updatePresets, usePresets } from '../custom/components/usePresets';
 import { canAdd, upsertPreset } from '../custom/logic';

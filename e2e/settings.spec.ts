@@ -1,7 +1,6 @@
 import fs from 'node:fs';
 import { expect, test, type Page } from '@playwright/test';
 import { SKILLS } from '../src/app/home/skills';
-import { drillName } from '../src/app/copy';
 import { MODE_TARGET, THEMES } from '../src/render/display';
 import { DEFAULT_DISPLAY, DEFAULT_SETTINGS, SETTINGS_KEY, type DisplaySettings } from '../src/store';
 import { COLD, STRICT, noSentences } from './helpers';
@@ -275,14 +274,16 @@ test('a fixed-fov game has no fov field', async ({ page }) => {
   await expect(page.getByTestId('fov')).toBeVisible();
 });
 
-test('home shows the drill cards in order, by skill, and no login or leaderboard', async ({ page }) => {
+test('home shows the drills in order on the bar, and no login or leaderboard', async ({ page }) => {
   await page.goto('/');
   const order = SKILLS.flatMap((k) => k.drills);
-  await expect(page.getByTestId('drill-card')).toHaveCount(order.length);
-  await expect(page.getByTestId('drill-card').locator('h3')).toHaveText(order.map((d) => drillName(d)));
-  // clusters is played to its count: the card says so, and its start goes to its page
-  await expect(page.getByTestId('card-count')).toHaveText('150 kills');
-  await expect(page.getByTestId('drill-card').nth(order.indexOf('clusters')).getByRole('link', { name: 'play' })).toHaveAttribute('href', '/play/clusters');
+  const bar = page.getByTestId('drill-bar').locator('[data-testid^="bar-drill-"]');
+  await expect(bar).toHaveCount(order.length);
+  expect(await bar.evaluateAll((els) => els.map((e) => e.getAttribute('data-testid')!.slice('bar-drill-'.length)))).toEqual(order);
+  // clusters is played to its count: the stage's line says so, and its start goes to its page
+  await page.getByTestId('bar-drill-clusters').click();
+  await expect(page.getByTestId('stage-line')).toContainText('150 kills');
+  await expect(page.getByTestId('stage')).toHaveAttribute('href', '/play/clusters');
   await expect(page.locator('main').getByText(/login|leaderboard/i)).toHaveCount(0);
   // fits a phone: no sideways scroll at 390 px
   await page.setViewportSize({ width: 390, height: 844 });
@@ -337,9 +338,13 @@ test('invalid fov is not saved and the field restores on blur', async ({ page })
   await expect(page.getByTestId('fov')).toHaveValue('90');
 });
 
-test('drill cards show a dash with no best and the duration survives a reload', async ({ page }) => {
+test('every drill shows a dash with no best and the duration survives a reload', async ({ page }) => {
   await page.goto('/');
-  for (const d of ['gridshot', 'flicks', 'precision', 'tracking', 'clusters']) await expect(page.getByTestId(`best-${d}`)).toHaveText('-');
+  for (const d of ['gridshot', 'flicks', 'precision', 'tracking', 'clusters']) {
+    await page.getByTestId(`bar-drill-${d}`).click();
+    await expect(page.getByTestId(`best-${d}`)).toHaveText('-');
+  }
+  await page.getByTestId('bar-drill-gridshot').click();
   await page.getByRole('button', { name: '15' }).click();
   await page.reload();
   await expect(page.getByRole('button', { name: '15' })).toHaveAttribute('aria-pressed', 'true');

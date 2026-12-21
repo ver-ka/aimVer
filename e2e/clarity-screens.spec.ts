@@ -101,8 +101,11 @@ const CLARITY_SCREENS: { name: string; path: string; ready: (page: Page) => Prom
     name: 'home',
     path: '/',
     ready: async (page) => {
-      await expect(page.getByTestId('drill-card')).toHaveCount(7);
-      await expect(page.getByTestId('convert-card')).toBeVisible();
+      await expect(page.getByTestId('stage')).toBeVisible();
+      await expect(page.getByTestId('drill-bar')).toBeVisible();
+      await expect(page.getByTestId('home-bottom')).toBeVisible();
+      // the page fades when idle: a pointer on it keeps the chrome at full ink while it is read
+      await page.mouse.move(600, 300);
     },
     selector: 'html',
   },
