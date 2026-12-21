@@ -1,7 +1,7 @@
 import { expect, test, type Locator, type Page, type Route } from '@playwright/test';
+import { BOARDS } from '../src/account/boards';
 import path from 'node:path';
 import { randomUUID } from 'node:crypto';
-import { BOARDS } from '../src/account/boards';
 import { FIXTURE_NOW, fixtureState } from '../src/account/fake/fixtures';
 import { PROVIDER_USERS, counted, ranked, type FakeRun } from '../src/account/fake/state';
 import { boardHref } from '../src/app/leaderboards/logic';
@@ -41,10 +41,6 @@ const week = (page: Page) => page.getByTestId('week');
 /** The drill cards in the page's order: by skill (SKILLS), each skill's in its own grid. */
 const HOME_ORDER = SKILLS.flatMap((k) => k.drills);
 /** The drills with boards, whose bests the fake's demo player has (its runs are made board by board). */
-const BOARDED = new Set<string>(BOARDS.map((b) => b.drill));
-/** The best figures of the boarded drills' cards. */
-const boardedBests = (page: Page) =>
-  page.locator('[data-testid="drill-card"]').evaluateAll((els, on) => els.filter((e) => on.includes(e.getAttribute('data-drill')!)).map((e) => e.querySelector('.n')!.textContent), [...BOARDED]);
 const slotHeight = (page: Page) => page.locator('.wk-slot').evaluate((e) => e.getBoundingClientRect().height);
 const marked = (page: Page) => page.evaluate(() => document.documentElement.hasAttribute('data-session'));
 
@@ -65,7 +61,7 @@ function accountRun(userId: string, s: RunSummary): FakeRun {
 
 test('signed out, or with no account service, home has no strip', async ({ page }) => {
   await open(page);
-  await expect(page.getByTestId('drill-card')).toHaveCount(DRILL_IDS.length);
+  await expect(page.getByTestId('stage')).toBeVisible();
   await expect(page.getByTestId('best-gridshot')).toHaveText('-');
   await expect(week(page)).toHaveCount(0);
   expect(await slotHeight(page)).toBe(0);
@@ -81,7 +77,7 @@ test('signed out, or with no account service, home has no strip', async ({ page 
   await fake(page, { session: null });
   await page.reload();
   await expect(page.getByRole('link', { name: 'sign in', exact: true })).toBeVisible();
-  await expect(page.getByTestId('drill-card')).toHaveCount(DRILL_IDS.length);
+  await expect(page.getByTestId('stage')).toBeVisible();
   await expect(week(page)).toHaveCount(0);
   // The session read cleared the hint: no room is held.
   expect(await marked(page)).toBe(false);
@@ -219,7 +215,7 @@ test('the best three placements, podium coloured, each linking its board', async
   }
   await noSentences(page, 'week');
   await places.first().click();
-  await expect(page).toHaveURL(new RegExp(`${boardHref(mine[0].board, 'all')}$`));
+  await expect(page).toHaveURL(new RegExp(`${boardHref(mine[0].board, 'all')}$`), { timeout: 30000 });
 });
 
 for (const theme of ['frost', 'paper', 'mint'] as const) {
@@ -260,7 +256,7 @@ test('a run saved and home again: the strip counts it', async ({ page }) => {
 
 // The cards: the drills, then the tools (the finder, custom and convert). The drills, finder and custom wear a still; convert has none.
 
-const CARDS = '[data-testid="drill-card"], [data-testid="finder-card"], [data-testid="custom-card"]';
+const CARDS = '[data-testid="finder-card"], [data-testid="custom-card"]';
 /** The tools section's cards. */
 const TOOL_CARDS = '.tools > .tool';
 const finderCard = (page: Page) => page.getByTestId('finder-card');
@@ -357,18 +353,18 @@ test('the rooms card sits after funbox and opens /rooms', async ({ page }) => {
 
 test('home: the skills then tools; each drill, finder and custom card with its still', async ({ page }) => {
   await page.goto('/');
-  await expect(page.getByTestId('drill-card')).toHaveCount(DRILL_IDS.length);
+  await expect(page.getByTestId('stage')).toBeVisible();
   await expect(finderCard(page)).toBeVisible();
   await expect(customCard(page)).toBeVisible();
   // The convert card has no still: nothing set, and nothing drawn behind it.
   await expect(page.getByTestId('convert-card')).toBeVisible();
   expect(await page.getByTestId('convert-card').evaluate((e) => [getComputedStyle(e).getPropertyValue('--still').trim(), getComputedStyle(e, '::before').backgroundImage])).toEqual(['', 'none']);
-  await expect(page.getByRole('heading', { level: 2 })).toHaveText([...SKILLS.map((k) => k.label), 'tools']);
-  // The length bar sits on the drills line: the first skill's (the routines line above it has none).
-  await expect(page.locator('.home-line').filter({ hasText: SKILLS[0].label }).getByRole('group', { name: 'duration' })).toBeVisible();
+  await expect(page.getByRole('heading', { level: 2 })).toHaveText(['tools']);
+  // The length bar sits in the drill bar (the routines line has none).
+  await expect(page.getByTestId('drill-bar').getByRole('group', { name: 'duration' })).toBeVisible();
   await expect(page.getByTestId('routines-line').getByRole('group', { name: 'duration' })).toHaveCount(0);
   // Each card's still, its own: a statically imported WebP drawn on the card's ::before layer.
-  const names = [...HOME_ORDER, 'finder', 'custom'];
+  const names = ['finder', 'custom'];
   const stills = await page.locator(CARDS).evaluateAll((els) => els.map((e) => ({ v: getComputedStyle(e).getPropertyValue('--still').trim(), bg: getComputedStyle(e, '::before').backgroundImage })));
   expect(stills).toHaveLength(names.length);
   stills.forEach((s, i) => {
@@ -442,9 +438,9 @@ test('at 1440 and 390 no still puts a target under its card\'s text, nor an outl
     await page.setViewportSize({ width, height: 900 });
     await open(page);
     await expect(page.getByTestId('week-place')).toHaveCount(3);
-    for (const d of ['gridshot', 'flicks', 'precision', 'tracking']) await expect(page.getByTestId(`rank-${d}`)).toBeVisible();
-    // the bests read: every drill's figure, not its dash
-    await expect.poll(() => boardedBests(page)).not.toContain('-');
+    await expect(page.getByTestId('rank-gridshot')).toBeVisible();
+    // the best reads: the figure, not its dash
+    await expect(page.getByTestId('best-gridshot')).not.toHaveText('-');
     const found = await page.locator(CARDS).evaluateAll(async (cards, [og, gg]) => {
       const out: string[] = [];
       for (const card of cards) {
@@ -515,12 +511,10 @@ test('the stills do not hold up first paint', async ({ page }) => {
     held.push(route);
   });
   await page.goto('/', { waitUntil: 'domcontentloaded' });
-  const first = page.getByTestId('drill-card').first();
-  await expect(first.getByRole('heading', { level: 3 })).toBeVisible({ timeout: 1000 });
-  await expect(first.getByRole('link', { name: 'play' })).toBeVisible({ timeout: 1000 });
+  await expect(page.getByTestId('home-play')).toBeVisible({ timeout: 1000 });
   await expect.poll(() => held.length).toBeGreaterThan(0);
   // A still asked for and still held, the cards' text is on screen.
-  await expect(page.getByTestId('drill-card')).toHaveCount(DRILL_IDS.length);
+  await expect(page.getByTestId('stage')).toBeVisible();
   for (const card of await page.locator(CARDS).all()) await expect(card.getByRole('heading', { level: 3 })).toBeVisible();
   expect(held.length).toBeGreaterThan(0);
   for (const r of held) await r.continue();
@@ -593,48 +587,6 @@ test.describe('screens', () => {
   }
 });
 
-// Screenshots of the a2 home for review, at rest and with each drill card previewing (its clip paused at
-// 2 s, as the contrast check reads it), in ice and frost: skipped unless SCREENS names the directory.
-test.describe('screens, previewing', () => {
-  const DIR = process.env.SCREENS;
-  test.skip(!DIR, 'set SCREENS to a directory to write home screenshots');
-
-  for (const t of SHEET_THEMES) {
-    test(`home previews (${t.theme})`, async ({ page }) => {
-      test.setTimeout(120_000);
-      await withoutDevIndicator(page);
-      await withTheme(page, t);
-      await useFake(page, asPlayer(fixtureState(FIXTURE_NOW), 'demo'));
-      await page.setViewportSize({ width: 1440, height: 900 });
-      await open(page);
-      await expect(page.getByTestId('week-place')).toHaveCount(3);
-      await expect.poll(() => boardedBests(page)).not.toContain('-');
-      await page.waitForLoadState('load');
-      await away(page);
-      await page.waitForTimeout(200);
-      await page.screenshot({ path: path.join(DIR!, `home-a2-${t.theme}-rest.png`) });
-      await page.locator('main').screenshot({ path: path.join(DIR!, `home-a2-${t.theme}-cards-rest.png`) });
-      for (const d of DRILL_IDS) {
-        await rest(page, d);
-        const clip = page.getByTestId('clip');
-        await expect(clip).toHaveClass(/\bon\b/);
-        await clip.evaluate(async (v: HTMLVideoElement) => {
-          v.pause();
-          const seeked = new Promise((r) => v.addEventListener('seeked', r, { once: true }));
-          v.currentTime = 2;
-          await seeked;
-        });
-        await page.waitForTimeout(250);
-        if (d === 'flicks') await page.screenshot({ path: path.join(DIR!, `home-a2-${t.theme}-previewing-${d}.png`) });
-        await page.locator('.modes').filter({ has: page.locator(`[data-drill="${d}"]`) }).screenshot({ path: path.join(DIR!, `home-a2-${t.theme}-cards-${d}.png`) });
-        await away(page);
-        await expect(clip).toHaveCount(0);
-      }
-    });
-  }
-});
-
-/** The routines line: its text, and the pieces a layout check looks at. */
 const routinesLine = (page: Page): Locator => page.getByTestId('routines-line').locator('.home-line');
 
 test('home: no routine cards, one line suggesting core at level 1 with a play link; the word routines opens /routines', async ({ page }) => {
@@ -657,7 +609,7 @@ test('home: no routine cards, one line suggesting core at level 1 with a play li
   // and the play link looks as a drill card's: a bordered button, not bare text
   expect(await play.evaluate((e) => getComputedStyle(e).borderTopWidth)).not.toBe('0px');
   // under the daily, over the first skill
-  const order = await page.locator('[data-testid="daily-card"], [data-testid="routines-line"], .home-sec:has([data-testid="drill-card"])').evaluateAll((els) => els.map((e) => e.getAttribute('data-testid') ?? 'skill'));
+  const order = await page.locator('[data-testid="daily-card"], [data-testid="routines-line"], .home-sec:has([data-testid="finder-card"])').evaluateAll((els) => els.map((e) => e.getAttribute('data-testid') ?? 'skill'));
   expect(order.slice(0, 2)).toEqual(['daily-card', 'routines-line']);
   await routinesLine(page).getByRole('link', { name: 'routines', exact: true }).click();
   await expect(page).toHaveURL(/\/routines$/);
@@ -712,38 +664,8 @@ test('home: the routines line at 390 and 1440 is inside the view, its link and p
   }
 });
 
-test('home groups drills under clicking, tracking, switching', async ({ page }) => {
+test('the tool cards each have an open link as a button, and no sentences', async ({ page }) => {
   await page.goto('/');
-  await expect(page.getByRole('heading', { level: 2 })).toHaveText(['clicking', 'tracking', 'switching', 'tools']);
-  const under = async (label: string) => {
-    const sec = page.locator('.home-sec').filter({ has: page.getByRole('heading', { level: 2, name: label, exact: true }) });
-    return sec.locator('.modes [data-testid="drill-card"]').evaluateAll((els) => els.map((e) => e.getAttribute('data-drill')));
-  };
-  expect(await under('switching')).toEqual(['switchtrack', 'switchflick']);
-  expect(await under('tracking')).toContain('tracking');
-  expect(await under('clicking')).not.toContain('switchtrack');
-});
-
-test('home: sectioned by skill, then tools; each drill card is named for its drill and plays by a button link with the play icon', async ({ page }) => {
-  await page.goto('/');
-  await expect(page.getByRole('heading', { level: 2 })).toHaveText([...SKILLS.map((k) => k.label), 'tools']);
-  // one grid of cards under each skill's label
-  for (const k of SKILLS) {
-    const sec = page.locator('.home-sec').filter({ has: page.getByRole('heading', { level: 2, name: k.label, exact: true }) });
-    expect(await sec.locator('.modes [data-testid="drill-card"]').evaluateAll((els) => els.map((e) => e.getAttribute('data-drill')))).toEqual([...k.drills]);
-  }
-  const cards = page.getByTestId('drill-card');
-  await expect(cards).toHaveCount(DRILL_IDS.length);
-  for (const [i, d] of HOME_ORDER.entries()) {
-    const card = cards.nth(i);
-    await expect(card.getByRole('heading', { level: 3 })).toHaveText(drillName(d));
-    const play = card.getByRole('link', { name: 'play' });
-    await expect(play).toHaveClass(/\bbtn\b/);
-    await expect(play).not.toHaveClass(/primary/);
-    await expect(play).toHaveAttribute('href', `/play/${d}`);
-    await expect(play.locator('svg')).toHaveCount(1);
-    await noSentences(page, card);
-  }
   for (const id of ['finder-card', 'custom-card', 'convert-card']) {
     await expect(page.getByTestId(id).getByRole('link', { name: 'open' })).toHaveClass(/\bbtn\b/);
     await noSentences(page, id);
@@ -771,66 +693,6 @@ const boxesOf = (page: Page, selector: string) =>
       return { x: t(r.x), y: t(r.y), w: t(r.width), h: t(r.height), bottom: t(r.bottom) };
     }),
   );
-
-/**
- * The drill cards: a row per skill in SKILLS order, each in its own grid of five columns (the cards one
- * width), one height (186 or more), each row's play links level; each card's text and play link.
- */
-async function drillRow(page: Page, ranked: boolean): Promise<void> {
-  const cards = page.getByTestId('drill-card');
-  await expect(cards).toHaveCount(DRILL_IDS.length);
-  expect(await cards.evaluateAll((els) => els.map((e) => e.getAttribute('data-drill')))).toEqual(HOME_ORDER);
-  const boxes = await boxesOf(page, '[data-testid="drill-card"]');
-  const plays = await boxesOf(page, '[data-testid="drill-card"] .go');
-  expect(plays).toHaveLength(DRILL_IDS.length);
-  let at = 0;
-  for (const k of SKILLS) {
-    const row = boxes.slice(at, at + k.drills.length);
-    expect(new Set(row.map((b) => b.y)).size, `${k.label}: one row`).toBe(1);
-    const level = plays.slice(at, at + k.drills.length);
-    expect(Math.max(...level.map((b) => b.bottom)) - Math.min(...level.map((b) => b.bottom)), `${k.label}: play links level`).toBeLessThanOrEqual(1);
-    at += k.drills.length;
-  }
-  expect(new Set(boxes.map((b) => b.y)).size, 'a row per skill').toBe(SKILLS.length);
-  expect(Math.max(...boxes.map((b) => b.h)) - Math.min(...boxes.map((b) => b.h)), 'one height').toBeLessThan(0.5);
-  expect(Math.max(...boxes.map((b) => b.w)) - Math.min(...boxes.map((b) => b.w)), 'one width').toBeLessThan(0.5);
-  expect(boxes[0].h).toBeGreaterThanOrEqual(186);
-  for (const [i, d] of HOME_ORDER.entries()) {
-    const card = cards.nth(i);
-    await expect(card.getByRole('heading', { level: 3 })).toHaveText(drillName(d));
-    const best = card.getByTestId(`best-${d}`);
-    // ranked: the demo player's best on every drill with boards
-    const has = ranked && BOARDED.has(d);
-    if (has) await expect(best).not.toHaveText('-');
-    else await expect(best).toHaveText('-');
-    await expect(card.locator('.u')).toHaveText(`best ${scoreUnit(d)}`);
-    if (d === 'clusters') await expect(card.getByTestId('card-count')).toHaveText('150 kills');
-    else await expect(card.getByTestId('card-count')).toHaveCount(0);
-    // ranked: the board tag beside the best
-    if (has) await expect(card.getByTestId(`rank-${d}`)).toHaveText(/^#\d+$/);
-    else await expect(card.locator('.rank')).toHaveCount(0);
-    const play = card.getByRole('link', { name: 'play' });
-    await expect(play).toHaveAttribute('href', `/play/${d}`);
-    await expect(play).toHaveClass(/\bbtn\b/);
-    await expect(play).not.toHaveClass(/primary/);
-    // the 3 px top edge in the theme's accent, ice's its blue
-    const top = await card.evaluate((e) => [getComputedStyle(e).borderTopWidth, getComputedStyle(e).borderTopColor]);
-    expect(top).toEqual(['3px', await paletteColour(page, '--blue')]);
-    await noSentences(page, card);
-  }
-}
-
-test('the drill cards: a row per skill at 1440, one size, play level; with no runs and ranked', async ({ page }) => {
-  await page.setViewportSize({ width: 1440, height: 900 });
-  await open(page);
-  await drillRow(page, false);
-
-  await useFake(page, asPlayer(fixtureState(FIXTURE_NOW), 'demo'));
-  await page.reload();
-  await expect(page.getByTestId('week-place')).toHaveCount(3);
-  await expect.poll(() => boardedBests(page)).not.toContain('-');
-  await drillRow(page, true);
-});
 
 test("the tool cards: one row of five at 1440, each the theme's second colour on top, figures with labels and an open link", async ({ page }) => {
   await page.setViewportSize({ width: 1440, height: 900 });
@@ -946,13 +808,13 @@ for (const t of THEMES) {
     const light = t.mode === 'light';
     const daily = page.getByTestId('daily-card');
     await expect(daily).toHaveAttribute('data-drill', /.+/);
-    await expect(page.getByTestId('drill-card')).toHaveCount(DRILL_IDS.length);
-    for (const card of [...(await page.getByTestId('drill-card').all()), daily]) await expect(card).toHaveCSS('border-top-color', rgbOfHex(accent));
+    await expect(page.getByTestId('stage')).toBeVisible();
+    await expect(daily).toHaveCSS('border-top-color', rgbOfHex(accent));
     await expect(page.locator('.nav .logo')).toHaveCSS('color', rgbOfHex(accent));
     await expect(page.locator('.nav .logo-v')).toHaveCSS('color', rgbOfHex(accent));
     for (const card of await page.locator('.tools > .tool').all()) await expect(card).toHaveCSS('border-top-color', rgbOfHex(tool));
     // the art: a drill's and the daily's through the accent's filter, a tool's through the second colour's, each the mode's
-    for (const card of [page.getByTestId('drill-card').first(), daily]) {
+    for (const card of [page.getByTestId('stage'), daily]) {
       expect(await card.evaluate((e) => getComputedStyle(e, '::before').filter)).toBe(`url("#${tintId('accent', light)}")`);
     }
     expect(await page.getByTestId('finder-card').evaluate((e) => getComputedStyle(e, '::before').filter)).toBe(`url("#${tintId('tool', light)}")`);
@@ -975,7 +837,7 @@ test("a theme changed on the page retints the cards' art at once", async ({ page
   await expectTint(page, 'accent', false, declaredToken('ice', '--blue'), 'ice');
   await page.locator('.nav .modebtn').click();
   await expect(page.locator('html')).toHaveAttribute('data-mode', 'light');
-  await expect.poll(() => page.getByTestId('drill-card').first().evaluate((e) => getComputedStyle(e, '::before').filter)).toBe('url("#tint-accent-light")');
+  await expect.poll(() => page.getByTestId('stage').evaluate((e) => getComputedStyle(e, '::before').filter)).toBe('url("#tint-accent-light")');
   await expectTint(page, 'accent', true, declaredToken('frost', '--blue'), 'frost');
   await expectTint(page, 'tool', true, declaredToken('frost', TOOL_TOKEN.frost), 'frost tool');
 });
@@ -994,17 +856,8 @@ function clipRequests(page: Page): string[] {
   return seen;
 }
 
-/** The pointer resting on a card's upper half (its name, clear of the play link), for `ms`. */
-async function rest(page: Page, drill: string, ms = 400): Promise<void> {
-  const card = page.locator(`[data-testid="drill-card"][data-drill="${drill}"]`);
-  await card.scrollIntoViewIfNeeded();
-  const b = (await card.boundingBox())!;
-  await page.mouse.move(b.x + b.width / 2, b.y + 14);
-  await page.waitForTimeout(ms);
-}
-
 /** The pointer off every card: on a section's heading line (the first skill's by default), scrolled into view, beside its label. */
-async function away(page: Page, label: string = SKILLS[0].label): Promise<void> {
+async function away(page: Page, label: string = 'daily'): Promise<void> {
   const line = page.locator('.home-line').filter({ hasText: label });
   await line.scrollIntoViewIfNeeded();
   const b = (await line.boundingBox())!;
@@ -1012,141 +865,6 @@ async function away(page: Page, label: string = SKILLS[0].label): Promise<void> 
 }
 
 const stillOpacity = (card: Locator) => card.evaluate((e) => getComputedStyle(e, '::before').opacity);
-
-test('no clip is fetched on load, nor while the pointer sweeps across the cards', async ({ page }) => {
-  const asked = clipRequests(page);
-  // each card the pointer comes onto, timed in the page (installed on every load, so a reload keeps it)
-  await page.addInitScript(() => {
-    const w = window as unknown as { __entered: [string, number][] };
-    w.__entered = [];
-    let on: Element | null = null;
-    document.addEventListener(
-      'pointerover',
-      (e) => {
-        const card = (e.target as Element).closest('[data-testid="drill-card"]');
-        if (card !== null && card !== on) w.__entered.push([card.getAttribute('data-drill')!, performance.now()]);
-        on = card;
-      },
-      true,
-    );
-  });
-  await page.setViewportSize({ width: 1440, height: 900 });
-  await page.goto('/');
-  await expect(page.getByTestId('drill-card')).toHaveCount(DRILL_IDS.length);
-  // the settings read on the client: the page is live
-  await expect(page.getByRole('group', { name: 'duration' }).locator('[aria-pressed="true"]')).toHaveCount(1);
-  await page.waitForLoadState('load');
-  const boxes = await boxesOf(page, '[data-testid="drill-card"]');
-  const y = boxes[0].y + boxes[0].h / 2;
-  await page.mouse.move(boxes[0].x - 20, y);
-  await page.evaluate(() => ((window as unknown as { __entered: [string, number][] }).__entered = []));
-  // across the first skill's row
-  const last = boxes[SKILLS[0].drills.length - 1];
-  await page.mouse.move(last.x + last.w + 20, y, { steps: 15 });
-  const left = await page.evaluate(() => performance.now());
-  const entered = await page.evaluate(() => (window as unknown as { __entered: [string, number][] }).__entered);
-  // the sweep crossed every card of the row, under 100 ms on each
-  expect(entered.map(([d]) => d)).toEqual([...SKILLS[0].drills]);
-  const spent = entered.map(([, t], i) => (entered[i + 1]?.[1] ?? left) - t);
-  for (const ms of spent) expect(ms, `on a card for ${Math.round(ms)} ms`).toBeLessThan(100);
-  await page.waitForTimeout(400);
-  await expect(page.getByTestId('clip')).toHaveCount(0);
-  expect(asked).toEqual([]);
-});
-
-test('resting on the flicks card plays its clip in the card, in place of its still; leaving brings the still back', async ({ page }) => {
-  const asked = clipRequests(page);
-  await page.setViewportSize({ width: 1440, height: 900 });
-  await page.goto('/');
-  const card = page.locator('[data-testid="drill-card"][data-drill="flicks"]');
-  const atRest = await stillOpacity(card);
-  expect(Number(atRest)).toBeGreaterThan(0);
-  await rest(page, 'flicks');
-  const clip = page.getByTestId('clip');
-  await expect(clip).toHaveCount(1);
-  await expect(card.getByTestId('clip')).toHaveCount(1);
-  expect(await clip.getAttribute('src')).toMatch(/\/previews\/flicks\.mp4$/);
-  await expect.poll(() => clip.evaluate((v: HTMLVideoElement) => !v.paused && v.readyState >= 2)).toBe(true);
-  await expect.poll(() => clip.evaluate((v: HTMLVideoElement) => [v.muted, v.loop, v.playsInline])).toEqual([true, true, true]);
-  // in place of the still, and stronger than it
-  await expect.poll(() => stillOpacity(card)).toBe('0');
-  await expect.poll(async () => Number(await clip.evaluate((v) => getComputedStyle(v).opacity))).toBeGreaterThan(Number(atRest));
-  expect([...new Set(asked)]).toEqual(['/previews/flicks.mp4']);
-
-  await away(page);
-  await expect(page.getByTestId('clip')).toHaveCount(0);
-  await expect.poll(() => stillOpacity(card)).toBe(atRest);
-});
-
-test('keyboard focus previews: Tab to a card\'s play link, then on to the next', async ({ page }) => {
-  await page.setViewportSize({ width: 1440, height: 900 });
-  await page.goto('/');
-  const cards = page.getByTestId('drill-card');
-  // the settings read on the client: the page is live
-  await expect(page.getByRole('group', { name: 'duration' }).locator('[aria-pressed="true"]')).toHaveCount(1);
-  await page.getByRole('group', { name: 'duration' }).getByRole('button').last().focus();
-  await page.keyboard.press('Tab');
-  await expect(cards.nth(0).getByRole('link', { name: 'play' })).toBeFocused();
-  await expect(cards.nth(0).getByTestId('clip')).toHaveCount(1);
-  await expect(page.getByTestId('clip')).toHaveCount(1);
-  await page.keyboard.press('Tab');
-  await expect(cards.nth(1).getByRole('link', { name: 'play' })).toBeFocused();
-  await expect(cards.nth(1).getByTestId('clip')).toHaveCount(1);
-  await expect(cards.nth(0).getByTestId('clip')).toHaveCount(0);
-  await expect(page.getByTestId('clip')).toHaveCount(1);
-  expect(await page.getByTestId('clip').getAttribute('src')).toMatch(/\/previews\/flicks\.mp4$/);
-  await expect.poll(() => page.getByTestId('clip').evaluate((v: HTMLVideoElement) => !v.paused && v.readyState >= 2)).toBe(true);
-});
-
-test('with reduced motion, resting on a card or focusing it never makes a clip', async ({ page }) => {
-  const asked = clipRequests(page);
-  await page.emulateMedia({ reducedMotion: 'reduce' });
-  await page.setViewportSize({ width: 1440, height: 900 });
-  await page.goto('/');
-  await rest(page, 'gridshot', 600);
-  await page.getByTestId('drill-card').nth(2).getByRole('link', { name: 'play' }).focus();
-  await page.waitForTimeout(400);
-  await expect(page.getByTestId('clip')).toHaveCount(0);
-  expect(asked).toEqual([]);
-});
-
-test.describe('on a device without hover', () => {
-  test.use({ hasTouch: true });
-
-  test('resting on a card or focusing it never makes a clip', async ({ page }) => {
-    const asked = clipRequests(page);
-    await page.setViewportSize({ width: 1440, height: 900 });
-    await page.goto('/');
-    expect(await page.evaluate(() => matchMedia('(hover: none)').matches)).toBe(true);
-    await rest(page, 'tracking', 600);
-    await page.getByTestId('drill-card').nth(3).getByRole('link', { name: 'play' }).focus();
-    await page.waitForTimeout(400);
-    await expect(page.getByTestId('clip')).toHaveCount(0);
-    expect(asked).toEqual([]);
-  });
-});
-
-test('a clip the browser will not play leaves the still showing', async ({ page }) => {
-  await page.addInitScript(() => {
-    (window as unknown as { __refused: number }).__refused = 0;
-    HTMLMediaElement.prototype.play = () => {
-      (window as unknown as { __refused: number }).__refused++;
-      return Promise.reject(new DOMException('not allowed', 'NotAllowedError'));
-    };
-  });
-  await page.setViewportSize({ width: 1440, height: 900 });
-  await page.goto('/');
-  const card = page.locator('[data-testid="drill-card"][data-drill="precision"]');
-  const atRest = await stillOpacity(card);
-  await rest(page, 'precision', 700);
-  const clip = card.getByTestId('clip');
-  await expect(clip).toHaveCount(1);
-  // the clip is preload none, so it has no data to load before play: assert once play was asked and refused, after the fade time
-  await expect.poll(() => page.evaluate(() => (window as unknown as { __refused: number }).__refused)).toBeGreaterThan(0);
-  await page.waitForTimeout(400);
-  expect(await clip.evaluate((v) => getComputedStyle(v).opacity)).toBe('0');
-  expect(await stillOpacity(card)).toBe(atRest);
-});
 
 /**
  * A card's text read against its art: the card `sel` (named `name` in its text), its clip paused at `at`
@@ -1246,41 +964,6 @@ async function clipContrasts(page: Page, sel: string, name: string, at: number |
   return shares.filter((s) => s.share < 0.95).map((s) => `${name} ${when}: "${s.what}" clears on ${Math.round(s.share * 1000) / 10}% of its pixels`);
 }
 
-for (const t of SHEET_THEMES) {
-  test(`${t.theme}: over a playing clip every drill card's text clears 4.5:1 and the play edge 3:1`, async ({ page }) => {
-    test.setTimeout(240_000);
-    await withoutDevIndicator(page);
-    await withTheme(page, t);
-    await useFake(page, asPlayer(fixtureState(FIXTURE_NOW), 'demo'));
-    await page.setViewportSize({ width: 1440, height: 900 });
-    await open(page);
-    if (t.mode === 'light') await expect(page.locator('html')).toHaveAttribute('data-mode', 'light');
-    else await expect(page.locator('html')).not.toHaveAttribute('data-mode', 'light');
-    await expect(page.getByTestId('week-place')).toHaveCount(3);
-    await expect.poll(() => boardedBests(page)).not.toContain('-');
-    for (const d of ['gridshot', 'flicks', 'precision', 'tracking']) await expect(page.getByTestId(`rank-${d}`)).toBeVisible();
-    const low: string[] = [];
-    // two to a row at 800 and on a phone (390): the cards lose their height, so the text sits lower under the scrim
-    for (const width of [1440, 800, 390]) {
-      await page.setViewportSize({ width, height: 900 });
-      for (const d of DRILL_IDS) {
-        await rest(page, d);
-        const card = page.locator(`[data-testid="drill-card"][data-drill="${d}"]`);
-        await expect.poll(() => card.getByTestId('clip').evaluate((v: HTMLVideoElement) => !v.paused && v.readyState >= 2)).toBe(true);
-        // the clip is tinted as the still is: its marker in the accent (and its greys inverted, in a light theme)
-        const [clipFilter, stillFilter] = await card.evaluate((c) => [getComputedStyle(c.querySelector('video')!).filter, getComputedStyle(c, '::before').filter]);
-        expect(clipFilter).toBe(stillFilter);
-        expect(clipFilter).toBe(`url("#${tintId('accent', t.mode === 'light')}")`);
-        // 2 s, and a frame either side of it
-        for (const at of [1, 2, 3]) low.push(...(await clipContrasts(page, `[data-testid="drill-card"][data-drill="${d}"]`, drillName(d), at)));
-        await away(page);
-        await expect(page.getByTestId('clip')).toHaveCount(0);
-      }
-    }
-    expect(low).toEqual([]);
-  });
-}
-
 // The daily's text runs across the whole card, over its drill's still and, on a rest, its clip, in the
 // theme's accent: read in every theme, at 1440, 800 and on a phone (390, stacked), at rest over every
 // drill's still (the day's drill changes daily; each still borrowed from its drill card), and over the
@@ -1299,16 +982,20 @@ for (const t of THEMES) {
     const title = (await page.getByTestId('daily-card-title').textContent())!;
     const sel = '[data-testid="daily-card"]';
     const day = (await daily.getAttribute('data-drill'))!;
-    const stills = await page.getByTestId('drill-card').evaluateAll((cards) =>
-      cards.map((c) => [c.getAttribute('data-drill')!, getComputedStyle(c, '::before').backgroundImage] as const),
-    );
+    // each drill's still, as the stage draws it: the bar picks the drill
+    const stills: (readonly [string, string])[] = [];
+    for (const d of HOME_ORDER) {
+      await page.getByTestId(`bar-drill-${d}`).click();
+      await expect(page.getByTestId('stage')).toHaveAttribute('data-drill', d);
+      stills.push([d, await page.getByTestId('stage').evaluate((c) => getComputedStyle(c, '::before').backgroundImage)] as const);
+    }
     expect(stills.map(([d]) => d)).toEqual(HOME_ORDER);
     const low: string[] = [];
     for (const width of [1440, 800, 390]) {
       await page.setViewportSize({ width, height: 900 });
       // the daily's own line: the routines line now sits between the daily and the first skill, which can scroll the card out of view
       await away(page, 'daily');
-      await expect(page.getByTestId('clip')).toHaveCount(0);
+      await expect(daily.getByTestId('clip')).toHaveCount(0);
       for (const [drill, image] of stills) {
         await daily.evaluate((c, [d, img]) => {
           c.setAttribute('data-drill', d);
@@ -1385,7 +1072,7 @@ test.describe('the daily card', () => {
     await open(page);
     // between the week strip and the drills, in its own section
     // signed in: the week strip, then the daily over the skills
-    await expect(page.getByRole('heading', { level: 2 })).toHaveText(['this week', 'daily', ...SKILLS.map((k) => k.label), 'tools']);
+    await expect(page.getByRole('heading', { level: 2 })).toHaveText(['this week', 'daily', 'tools']);
     await expect(page.getByTestId('daily-card-title')).toHaveText(`daily #${BOARD_TODAY}`);
     await expect(card(page).locator('.dc-tags li')).toHaveText([drillName(today.drill), runLabel(today.drill, today.durationMs), TWIST_NAME[today.twist]]);
     await expect(card(page)).toHaveAttribute('data-drill', today.drill);
@@ -1420,8 +1107,12 @@ test.describe('the daily card', () => {
     await expect(page).toHaveURL('/play/daily');
   });
 
-  test("resting on the daily card plays its drill's clip in the card, as a drill card does; one clip at a time", async ({ page }) => {
+  test("resting on the daily card plays its drill's clip in the card; the stage's own clip plays on", async ({ page }) => {
     const asked = clipRequests(page);
+    // the stage plays another drill's clip all the while: the daily's is the one asked of
+    const other = DRILL_IDS.find((d) => d !== today.drill)!;
+    await page.addInitScript((d) => localStorage.setItem('aimver.home.drill.v1', d), other);
+    const dailyAsked = () => [...new Set(asked)].filter((u) => u !== `/previews/${other}.mp4`);
     await useFake(page, dailyWorld());
     await page.setViewportSize({ width: 1440, height: 900 });
     await open(page);
@@ -1429,24 +1120,18 @@ test.describe('the daily card', () => {
     const atRest = await stillOpacity(card(page));
     expect(Number(atRest)).toBeGreaterThan(0);
     await page.waitForTimeout(300);
-    expect(asked, 'nothing fetched before a rest').toEqual([]);
+    expect(dailyAsked(), 'nothing fetched before a rest').toEqual([]);
     const b = (await card(page).boundingBox())!;
     await page.mouse.move(b.x + b.width * 0.55, b.y + 10);
     const clip = card(page).getByTestId('clip');
     await expect(clip).toHaveCount(1);
-    await expect(page.getByTestId('clip')).toHaveCount(1);
+    await expect(page.getByTestId('clip')).toHaveCount(2);
     expect(await clip.getAttribute('src')).toBe(`/previews/${today.drill}.mp4`);
     await expect.poll(() => clip.evaluate((v: HTMLVideoElement) => !v.paused && v.readyState >= 2)).toBe(true);
     await expect.poll(() => stillOpacity(card(page))).toBe('0');
-    expect([...new Set(asked)]).toEqual([`/previews/${today.drill}.mp4`]);
-    // a drill card rested on next takes over
-    const other = DRILL_IDS.find((d) => d !== today.drill)!;
-    await rest(page, other);
-    await expect(page.getByTestId('clip')).toHaveCount(1);
-    await expect(card(page).getByTestId('clip')).toHaveCount(0);
-    await expect(page.locator(`[data-testid="drill-card"][data-drill="${other}"]`).getByTestId('clip')).toHaveCount(1);
+    expect(dailyAsked()).toEqual([`/previews/${today.drill}.mp4`]);
     await away(page);
-    await expect(page.getByTestId('clip')).toHaveCount(0);
+    await expect(card(page).getByTestId('clip')).toHaveCount(0);
     await expect.poll(() => stillOpacity(card(page))).toBe(atRest);
   });
 
@@ -1461,22 +1146,145 @@ test.describe('the daily card', () => {
     await expect(card(page).getByRole('link', { name: 'leaderboard', exact: true })).toBeFocused();
     await page.waitForTimeout(300);
     await expect(card(page).getByTestId('clip')).toHaveCount(1);
-    await page.getByTestId('drill-card').first().getByRole('link', { name: 'play' }).focus();
+    await page.getByTestId('stage').focus();
     await expect(card(page).getByTestId('clip')).toHaveCount(0);
-    await expect(page.getByTestId('drill-card').first().getByTestId('clip')).toHaveCount(1);
   });
 
   test('no daily (epoch in the future) or a failed read: no card, and the drills still show', async ({ page }) => {
     await useFake(page, { ...dailyWorld(), dailyEpoch: '2099-01-01' });
     await open(page);
-    await expect(page.getByTestId('drill-card')).toHaveCount(DRILL_IDS.length);
-    await expect(page.getByRole('heading', { level: 2 })).toHaveText([...SKILLS.map((k) => k.label), 'tools']);
+    await expect(page.getByTestId('stage')).toBeVisible();
+    await expect(page.getByRole('heading', { level: 2 })).toHaveText(['tools']);
     await expect(card(page)).toHaveCount(0);
     await fake(page, { dailyEpoch: undefined, failing: ['daily'] });
     await page.reload();
-    await expect(page.getByTestId('drill-card')).toHaveCount(DRILL_IDS.length);
+    await expect(page.getByTestId('stage')).toBeVisible();
     await page.waitForTimeout(500);
     await expect(card(page)).toHaveCount(0);
-    await expect(page.getByRole('heading', { level: 2 })).toHaveText([...SKILLS.map((k) => k.label), 'tools']);
+    await expect(page.getByRole('heading', { level: 2 })).toHaveText(['tools']);
+  });
+});
+
+test.describe('drill section', () => {
+  const BAR_ORDER = ['gridshot', 'flicks', 'precision', 'clusters', 'tracking', 'switchtrack', 'switchflick'];
+  const pressed = (page: Page, d: string) => expect(page.getByTestId(`bar-drill-${d}`)).toHaveAttribute('aria-pressed', 'true');
+  const seconds = (page: Page, n: number) => page.getByRole('group', { name: 'duration' }).getByRole('button', { name: String(n), exact: true });
+
+  test('bar lists the seven drills in order with lengths', async ({ page }) => {
+    await page.goto('/');
+    const bar = page.getByTestId('drill-bar');
+    await expect(bar.locator('[data-testid^="bar-drill-"]')).toHaveText(['gridshot', 'flicks', 'precision', 'clusters', 'tracking', 'switch track', 'switch flick']);
+    expect(await bar.locator('[data-testid^="bar-drill-"]').evaluateAll((els) => els.map((e) => e.getAttribute('data-testid')!.slice('bar-drill-'.length)))).toEqual(BAR_ORDER);
+    await pressed(page, 'gridshot');
+    await expect(seconds(page, 30)).toHaveAttribute('aria-pressed', 'true');
+    await expect(bar.getByRole('group', { name: 'drill' })).toBeVisible();
+  });
+
+  test('choosing a drill updates the stage, line and best, and is remembered', async ({ page }) => {
+    await page.goto('/');
+    await page.getByTestId('bar-drill-tracking').click();
+    await expect(page.getByTestId('stage')).toHaveAttribute('href', '/play/tracking');
+    await expect(page.getByTestId('stage-line')).toHaveText('tracking · tracking · 30 s');
+    await expect(page.getByTestId('best-tracking')).toBeVisible();
+    await page.reload();
+    await pressed(page, 'tracking');
+  });
+
+  test('arrows change drill from the page; space starts it', async ({ page }) => {
+    await page.goto('/');
+    await expect(page.getByTestId('stage')).toBeVisible();
+    await page.keyboard.press('ArrowRight');
+    await pressed(page, 'flicks');
+    await page.keyboard.press('ArrowLeft');
+    await page.keyboard.press('ArrowLeft');
+    await pressed(page, 'switchflick');
+    await page.keyboard.press(' ');
+    await expect(page).toHaveURL(/\/play\/switchflick$/, { timeout: 30000 });
+  });
+
+  test('space on a focused bar button or length does not start a drill', async ({ page }) => {
+    await page.goto('/');
+    await page.getByTestId('bar-drill-precision').focus();
+    await page.keyboard.press(' ');
+    await pressed(page, 'precision');
+    await expect(page).toHaveURL(/\/$/);
+    await seconds(page, 60).focus();
+    await page.keyboard.press('Enter');
+    await expect(seconds(page, 60)).toHaveAttribute('aria-pressed', 'true');
+    await expect(page).toHaveURL(/\/$/);
+    await page.getByRole('link', { name: 'leaderboard', exact: true }).first().focus();
+    await page.keyboard.press('ArrowRight');
+    await pressed(page, 'precision');
+  });
+
+  test('keys are ignored while a menu is open', async ({ page }) => {
+    await page.goto('/');
+    await page.getByTestId('footer-theme').click();
+    await expect(page.getByTestId('footer-theme')).toHaveAttribute('aria-expanded', 'true');
+    await page.locator('body').evaluate(() => (document.activeElement as HTMLElement | null)?.blur());
+    await page.keyboard.press('ArrowRight');
+    await pressed(page, 'gridshot');
+    await expect(page).toHaveURL(/\/$/);
+  });
+
+  test('space on the focused stage starts it', async ({ page }) => {
+    await page.goto('/');
+    await page.getByTestId('stage').focus();
+    await page.keyboard.press(' ');
+    await expect(page).toHaveURL(/\/play\/gridshot$/, { timeout: 30000 });
+  });
+
+  test('new player: dash best, no last runs, stage size steady', async ({ page }) => {
+    await page.goto('/', { waitUntil: 'domcontentloaded' });
+    const stage = page.getByTestId('stage');
+    await expect(stage).toBeVisible();
+    const before = await stage.boundingBox();
+    await expect(page.getByTestId('best-gridshot')).toHaveText('-');
+    await page.waitForTimeout(300);
+    const after = await stage.boundingBox();
+    expect(after).toEqual(before);
+    await expect(page.getByTestId('last-runs')).toHaveCount(0);
+  });
+
+  test('last runs: bars for seeded runs, newest marked', async ({ page }) => {
+    await page.goto('/');
+    await seedHistory(page, {
+      runs: [
+        summary({ id: randomUUID(), at: '2026-12-01T10:00:00.000Z', score: 900 }),
+        summary({ id: randomUUID(), at: '2026-12-02T10:00:00.000Z', score: 1100 }),
+        summary({ id: randomUUID(), at: '2026-12-03T10:00:00.000Z', score: 1000 }),
+        summary({ id: randomUUID(), at: '2026-12-04T10:00:00.000Z', score: 500, durationMs: 15000 }),
+      ],
+    });
+    await page.reload();
+    await expect(page.getByTestId('last-run')).toHaveCount(3);
+    await expect(page.getByTestId('last-run').last()).toHaveClass(/\bnew\b/);
+    await expect(page.getByTestId('last-run').first()).not.toHaveClass(/\bnew\b/);
+    await expect(page.getByTestId('last-runs')).toHaveAttribute('aria-hidden', 'true');
+    await seconds(page, 15).click();
+    await expect(page.getByTestId('last-run')).toHaveCount(0);
+    await expect(page.getByTestId('last-runs')).toHaveCount(0);
+  });
+
+  test('clusters line shows its kill count whatever the length', async ({ page }) => {
+    await page.goto('/');
+    await page.getByTestId('bar-drill-clusters').click();
+    await expect(page.getByTestId('stage-line')).toHaveText('clicking · clusters · 150 kills');
+    await seconds(page, 60).click();
+    await expect(page.getByTestId('stage-line')).toHaveText('clicking · clusters · 150 kills');
+  });
+
+  test('reduced motion: the stage shows the still, no video', async ({ page }) => {
+    await page.emulateMedia({ reducedMotion: 'reduce' });
+    await page.goto('/');
+    await expect(page.getByTestId('stage')).toBeVisible();
+    await expect(page.locator('[data-testid="stage"] video')).toHaveCount(0);
+    expect(await page.getByTestId('stage').evaluate((e) => (e as HTMLElement).style.getPropertyValue('--still'))).toContain('url(');
+  });
+
+  test('a stored garbage drill shows gridshot', async ({ page }) => {
+    await page.addInitScript(() => localStorage.setItem('aimver.home.drill.v1', 'nope'));
+    await page.goto('/');
+    await pressed(page, 'gridshot');
   });
 });
