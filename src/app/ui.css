@@ -1831,3 +1831,10 @@ td.lb-date { color: var(--fg); }
 .routine .routine-foot .go { margin-top: 0; }
 .routine .routine-copy { padding: 7px 14px; color: var(--hi); border-radius: 8px; }
 .routine .routine-copy:disabled { color: var(--dim); }
+
+/* home only: the chrome fades after 3 s without input (data-idle is set by HomeIdle) */
+.nav, .foot, .home-bottom { transition: opacity 150ms; }
+html[data-idle] :is(.nav, .foot, .home-bottom) { opacity: .15; transition: opacity 400ms; }
+@media (prefers-reduced-motion: reduce) {
+  .nav, .foot, .home-bottom, html[data-idle] :is(.nav, .foot, .home-bottom) { transition: none; }
+}

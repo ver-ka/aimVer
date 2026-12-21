@@ -1,0 +1,76 @@
+import { expect, test, type Page } from '@playwright/test';
+import { withoutDevIndicator } from './helpers';
+
+const opacity = (page: Page, sel: string): Promise<number> => page.locator(sel).first().evaluate((el) => Number(getComputedStyle(el).opacity));
+
+async function open(page: Page, path = '/'): Promise<void> {
+  await withoutDevIndicator(page);
+  await page.clock.install();
+  await page.goto(path);
+  await page.waitForLoadState('networkidle');
+  // the fake clock runs while the page loads; a move restarts the 3 s from here
+  await page.mouse.move(10, 200);
+}
+
+test.describe('idle fade', () => {
+  test('fades after 3 s idle, returns on a mouse move', async ({ page }) => {
+    await open(page);
+    await page.clock.runFor(2900);
+    await expect(page.locator('html')).not.toHaveAttribute('data-idle');
+    await page.clock.runFor(200);
+    await expect(page.locator('html')).toHaveAttribute('data-idle', '1');
+    await expect.poll(() => opacity(page, 'nav.nav')).toBeLessThan(0.5);
+    await expect.poll(() => opacity(page, 'footer.foot')).toBeLessThan(0.5);
+    expect(await opacity(page, 'main')).toBe(1);
+    await page.mouse.move(50, 300);
+    await expect(page.locator('html')).not.toHaveAttribute('data-idle');
+  });
+
+  test('a key press wakes it', async ({ page }) => {
+    await open(page);
+    await page.clock.runFor(3100);
+    await expect(page.locator('html')).toHaveAttribute('data-idle', '1');
+    await page.keyboard.press('Shift');
+    await expect(page.locator('html')).not.toHaveAttribute('data-idle');
+  });
+
+  test('not while the tools menu is open', async ({ page }) => {
+    await open(page);
+    await page.getByTestId('tools-menu-button').click();
+    await expect(page.getByTestId('tools-menu-button')).toHaveAttribute('aria-expanded', 'true');
+    await page.clock.runFor(5000);
+    await expect(page.locator('html')).not.toHaveAttribute('data-idle');
+  });
+
+  test('not on a touch screen', async ({ browser }) => {
+    const ctx = await browser.newContext({ hasTouch: true, isMobile: true });
+    const page = await ctx.newPage();
+    await page.addInitScript(() => {
+      const mm = window.matchMedia.bind(window);
+      window.matchMedia = (q: string) => {
+        if (q.replace(/\s/g, '') === '(hover:hover)') {
+          const r = mm('not all');
+          return Object.defineProperty(r, 'media', { value: q }) as MediaQueryList;
+        }
+        return mm(q);
+      };
+    });
+    await open(page);
+    expect(await page.evaluate(() => window.matchMedia('(hover: hover)').matches)).toBe(false);
+    await page.clock.runFor(5000);
+    await expect(page.locator('html')).not.toHaveAttribute('data-idle');
+    await ctx.close();
+  });
+
+  test('other pages never fade, and leaving home clears it', async ({ page }) => {
+    await open(page, '/history');
+    await page.clock.runFor(5000);
+    await expect(page.locator('html')).not.toHaveAttribute('data-idle');
+    await page.goto('/');
+    await page.clock.runFor(3100);
+    await expect(page.locator('html')).toHaveAttribute('data-idle', '1');
+    await page.locator('nav.nav').getByRole('link', { name: 'history' }).evaluate((a) => (a as HTMLElement).click());
+    await expect(page).toHaveURL(/\/history/);
+    await expect(page.locator('html')).not.toHaveAttribute('data-idle');
+  });
+});

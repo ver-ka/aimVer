@@ -7,6 +7,7 @@ import { DRILL_IDS, type DrillId } from '../sim';
 import { bestOf, dailyBestOf, listFinderSessions, listPlaylists, listRuns, type FinderSession, type PlaylistResult, type RunSummary, type Settings } from '../store';
 import { onLocal } from '../sync/hooks';
 import { DrillCard } from './components/DrillCard';
+import { HomeIdle } from './home/HomeIdle';
 import { ranksAt, useBestRows } from './components/useRanks';
 import { updateSettings, useSettings } from './components/useSettings';
 import { WeekStrip } from './components/WeekStrip';
@@ -125,6 +126,7 @@ export default function Home() {
 
   return (
     <main className="page">
+      <HomeIdle />
       <TintFilters />
       <h1 className="sr-only">home</h1>
       <WeekStrip history={history} rows={rows} />
