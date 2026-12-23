@@ -72,9 +72,16 @@ export interface Engine {
   starting: boolean;
   /** Bumped per run so late async work from an old run is ignored. */
   runId: number;
+  /** Shows (or clears) the lock's note on the page's Stage. */
+  noteLock(note: LockNote | null): void;
   /** The frame stats of the current or last session; each session resets it. */
   frames: FrameStats;
 }
+
+/** What a start click is waiting on: `waiting` while the browser holds the mouse lock back, `refused` once it said no. */
+export type LockNote = 'waiting' | 'refused';
+/** A lock slower than this shows as waiting; the usual one takes a few ms and shows nothing. */
+const LOCK_NOTE_MS = 150;
 
 export type View = 'overlay' | 'playing' | 'result';
 
@@ -146,6 +153,7 @@ export function usePlayEngine(canvasRef: RefObject<HTMLCanvasElement | null>, mo
   const lastAbortAtRef = useRef(-Infinity);
   const [rawMissing, setRawMissing] = useState(false);
   const [ready, setReady] = useState(false);
+  const [lockNote, setLockNote] = useState<LockNote | null>(null);
   const supporter = useSupporter();
   /** The latest, for the engine made in the effect below. */
   const supporterRef = useRef(supporter);
@@ -213,6 +221,7 @@ export function usePlayEngine(canvasRef: RefObject<HTMLCanvasElement | null>, mo
       supporter: supporterRef.current,
       starting: false,
       runId: 0,
+      noteLock: setLockNote,
       frames: new FrameStats(),
     };
     engineRef.current = e;
@@ -258,7 +267,7 @@ export function usePlayEngine(canvasRef: RefObject<HTMLCanvasElement | null>, mo
     };
   }, [canvasRef, mode, showIdle]);
 
-  return { engineRef, lastAbortAtRef, ready, rawMissing, setRawMissing };
+  return { engineRef, lastAbortAtRef, ready, rawMissing, setRawMissing, lockNote };
 }
 
 /**
@@ -287,8 +296,13 @@ export async function lockForRun(
   void e.audio?.resume();
   if (e.sfx) applySound(e.sfx, settings, e.supporter);
 
+  // A click that starts nothing yet, or never, says so.
+  e.noteLock(null);
+  const slow = setTimeout(() => e.noteLock('waiting'), LOCK_NOTE_MS);
   const lock = await locking;
+  clearTimeout(slow);
   e.starting = false;
+  if (engineRef.current === e) e.noteLock(lock.locked ? null : 'refused');
   if (engineRef.current !== e || e.runId !== runId) return null;
   if (!lock.locked) return null;
   // The real raw result, for pages that show it before their own first lock (the finder's start screen).

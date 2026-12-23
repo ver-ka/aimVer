@@ -145,7 +145,7 @@ export default function FinderClient() {
     arena.setVerticalFov(runVerticalFov(getSettings()));
     arena.setTargets(new FinderBlock(blockConfig(1, 1)).targets());
   }, []);
-  const { engineRef, ready, rawMissing, setRawMissing } = usePlayEngine(canvas, mode, showIdle);
+  const { engineRef, ready, rawMissing, setRawMissing, lockNote } = usePlayEngine(canvas, mode, showIdle);
 
   useEffect(() => {
     let alive = true;
@@ -566,6 +566,7 @@ export default function FinderClient() {
           crosshair={crosshair}
           view={live ? 'playing' : 'overlay'}
           rawMissing={rawMissing && arena}
+          lockNote={lockNote}
           debug={debug && arena}
           readDebug={readDebug}
           rKey={view === 'check' ? 'reset' : null}

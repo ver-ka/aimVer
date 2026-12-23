@@ -40,6 +40,7 @@ import { createGpuTimer } from './gpuTimer';
 import { sceneryGeometries } from './scenery';
 import { MISS_MS, MISS_POOL, MISS_PX, missOpacity, missSpot, type MissSpot } from './miss';
 import { POP_POOL, PopTimes, popOpacity, popScale } from './pop';
+import { NoWebGLError } from './noWebgl';
 import { aspectOf, renderSize } from './view';
 
 /** The gold target's colour, the same on every theme. */
@@ -303,12 +304,17 @@ export function createArena(canvas: HTMLCanvasElement, hooks: ArenaHooks = {}, o
   const antialias = opts.antialias ?? true;
   const context = lowLatencyContext(canvas, { antialias, lowLatency: opts.lowLatency });
   // The same antialias for three: it uses it when it makes the context itself (no WebGL2 context above).
-  const renderer = new WebGLRenderer({
-    canvas,
-    ...(context ? { context } : {}),
-    antialias,
-    powerPreference: 'high-performance',
-  });
+  let renderer: WebGLRenderer;
+  try {
+    renderer = new WebGLRenderer({
+      canvas,
+      ...(context ? { context } : {}),
+      antialias,
+      powerPreference: 'high-performance',
+    });
+  } catch {
+    throw new NoWebGLError();
+  }
   renderer.setPixelRatio(1);
   const gpuTimer = createGpuTimer(renderer.getContext() as WebGL2RenderingContext);
 

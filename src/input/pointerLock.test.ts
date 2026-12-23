@@ -1,6 +1,6 @@
 // @vitest-environment jsdom
 import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest';
-import { RAW_ZERO_LIMIT, createPointerLockInput } from './pointerLock';
+import { RAW_ZERO_LIMIT, RELOCK_MS, createPointerLockInput } from './pointerLock';
 import type { InputSink, InputSource } from './types';
 
 type Opts = { unadjustedMovement: boolean } | undefined;
@@ -166,6 +166,83 @@ describe('createPointerLockInput', () => {
     expect(await input.lock(el)).toEqual({ locked: true, raw: true });
     expect(calls[1]).toEqual({ unadjustedMovement: true });
     input.dispose();
+  });
+
+  describe('a lock asked for right after Escape', () => {
+    let clock = 0;
+    beforeEach(() => {
+      clock = 1000;
+      vi.useFakeTimers();
+    });
+    afterEach(() => {
+      vi.useRealTimers();
+    });
+
+    /** An input whose lock was just lost, and an element that refuses until `clock` reaches `opens`. */
+    async function escaped(opens: number) {
+      const input = createPointerLockInput(() => clock);
+      await grant(input);
+      lockEl = null;
+      document.dispatchEvent(new Event('pointerlockchange'));
+      const el = document.createElement('div');
+      let calls = 0;
+      stubLock(el, async () => {
+        calls++;
+        if (clock < opens) throw new DOMException('esc', 'SecurityError');
+        lockEl = el;
+      });
+      const pass = async (ms: number) => {
+        await vi.advanceTimersByTimeAsync(0); // the refusal lands before the clock moves
+        clock += ms;
+        await vi.advanceTimersByTimeAsync(ms);
+      };
+      return { input, el, pass, calls: () => calls };
+    }
+
+    it('waits the refusal out and locks on the same click', async () => {
+      const { input, el, pass, calls } = await escaped(1000 + 1250);
+      clock += 200;
+      const p = input.lock(el);
+      await pass(RELOCK_MS - 200);
+      expect(await p).toEqual({ locked: true, raw: true });
+      expect(calls()).toBe(2);
+      input.dispose();
+    });
+
+    it('asks once more only, then says it was refused', async () => {
+      const { input, el, pass, calls } = await escaped(Infinity);
+      const p = input.lock(el);
+      await pass(RELOCK_MS);
+      expect(await p).toEqual({ locked: false, raw: false });
+      expect(calls()).toBe(2);
+      input.dispose();
+    });
+
+    it('a refusal long after the last lock is final at once', async () => {
+      const { input, el, calls } = await escaped(Infinity);
+      clock += RELOCK_MS;
+      expect((await input.lock(el)).locked).toBe(false);
+      expect(calls()).toBe(1);
+      input.dispose();
+    });
+
+    it.each(['unlock', 'dispose'] as const)('%s during the wait ends it: the mouse is not taken later', async (how) => {
+      const { input, el, pass, calls } = await escaped(0);
+      stubLock(el, async () => {
+        throw new DOMException('esc', 'SecurityError');
+      });
+      const p = input.lock(el);
+      await pass(100);
+      let later = 0;
+      stubLock(el, async () => {
+        later++;
+      });
+      input[how]();
+      await pass(RELOCK_MS);
+      expect((await p).locked).toBe(false);
+      expect([later, calls()]).toEqual([0, 0]);
+      input.dispose();
+    });
   });
 
   it('resolves immediately on the no-promise path when already locked', async () => {

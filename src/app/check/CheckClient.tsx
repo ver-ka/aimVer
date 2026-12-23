@@ -118,7 +118,7 @@ export default function CheckClient() {
     },
     [initialSettings],
   );
-  const { engineRef, lastAbortAtRef, ready, rawMissing, setRawMissing } = usePlayEngine(canvas, mode, showIdle);
+  const { engineRef, lastAbortAtRef, ready, rawMissing, setRawMissing, lockNote } = usePlayEngine(canvas, mode, showIdle);
 
   const start = useCallback(async () => {
     const settings = getSettings();
@@ -167,6 +167,7 @@ export default function CheckClient() {
       crosshair={crosshair}
       view={view}
       rawMissing={rawMissing}
+      lockNote={lockNote}
       debug={debug}
       readDebug={readDebug}
       rKey={view === 'playing' ? 'reset' : 'start'}

@@ -209,7 +209,7 @@ function RoomArena(props: RoomArenaProps): ReactElement {
     },
     [initialSettings],
   );
-  const { engineRef, ready, rawMissing, setRawMissing } = usePlayEngine(canvas, mode, showIdle);
+  const { engineRef, ready, rawMissing, setRawMissing, lockNote } = usePlayEngine(canvas, mode, showIdle);
 
   useEffect(() => {
     if (!mode.e2e) return;
@@ -408,6 +408,7 @@ function RoomArena(props: RoomArenaProps): ReactElement {
         crosshair={crosshair}
         view={playing ? 'playing' : 'overlay'}
         rawMissing={rawMissing}
+        lockNote={lockNote}
         debug={false}
         readDebug={noDebug}
         rKey={null}

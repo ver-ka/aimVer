@@ -65,13 +65,13 @@ describe('static imports', () => {
   });
 });
 
-/** Every page, layout and not-found file under `dir` (paths from the repo root). */
+/** Every page, layout, not-found and error file under `dir` (paths from the repo root). */
 function routeFiles(dir: string): string[] {
   const out: string[] = [];
   for (const e of fs.readdirSync(path.join(ROOT, dir), { withFileTypes: true })) {
     const rel = `${dir}/${e.name}`;
     if (e.isDirectory()) out.push(...routeFiles(rel));
-    else if (/^(page|layout|not-found)\.tsx$/.test(e.name)) out.push(rel);
+    else if (/^(page|layout|not-found|error|global-error)\.tsx$/.test(e.name)) out.push(rel);
   }
   return out;
 }

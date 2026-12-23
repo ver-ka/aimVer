@@ -6,7 +6,7 @@ import { DebugOverlay } from '../components/DebugOverlay';
 import { HUD_HALO } from '../components/Hud';
 import type { StartMode } from '../../store';
 import type { DebugReadout } from './debug';
-import type { View } from './engine';
+import type { LockNote, View } from './engine';
 import { DASH } from '../components/dash';
 import { Button } from '../components/Button';
 import { FLASHLIGHT_EDGE } from './funbox';
@@ -15,6 +15,8 @@ import { FLASHLIGHT_EDGE } from './funbox';
 
 /** What the start overlay says, by start method: a click on a circle starts the run under first shot. */
 export const START_PROMPT: Readonly<Record<StartMode, string>> = { 'first shot': 'click a circle to start', countdown: 'click to start' };
+
+const LOCK_NOTE: Readonly<Record<LockNote, string>> = { waiting: 'starting…', refused: 'mouse not captured · click again' };
 
 export const fill: React.CSSProperties = { position: 'fixed', inset: 0 };
 
@@ -42,6 +44,7 @@ export function Stage({
   crosshair,
   view,
   rawMissing,
+  lockNote = null,
   debug,
   readDebug,
   hud,
@@ -59,6 +62,8 @@ export function Stage({
   crosshair: RefObject<HTMLDivElement | null>;
   view: View;
   rawMissing: boolean;
+  /** Why the last start click has not started a run (usePlayEngine). */
+  lockNote?: LockNote | null;
   debug: boolean;
   readDebug: (out: DebugReadout) => boolean;
   hud: ReactNode;
@@ -107,6 +112,13 @@ export function Stage({
       <div data-testid="fps" className="fps-counter" style={{ textShadow: HUD_HALO }} />
       {debug && <DebugOverlay read={readDebug} />}
       {children}
+      <div role="status">
+        {lockNote !== null && (
+          <div className="lock-note" data-testid="lock-note">
+            {LOCK_NOTE[lockNote]}
+          </div>
+        )}
+      </div>
       <div
         className="keys"
         style={{

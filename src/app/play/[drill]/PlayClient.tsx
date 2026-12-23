@@ -195,7 +195,7 @@ export default function PlayClient({ drill, daily = null }: { drill: DrillId; da
     },
     [drill, mode.seed, initialSettings, funbox, today],
   );
-  const { engineRef, lastAbortAtRef, ready, rawMissing, setRawMissing } = usePlayEngine(canvas, mode, showIdle);
+  const { engineRef, lastAbortAtRef, ready, rawMissing, setRawMissing, lockNote } = usePlayEngine(canvas, mode, showIdle);
 
   // The ticket pool for this page's board fills in the background, and again once the account turns
   // `in` (keepTopped); a start waits on it only when it holds none (startTicket).
@@ -300,6 +300,7 @@ export default function PlayClient({ drill, daily = null }: { drill: DrillId; da
       boardSub.current = null;
       setFresh(false);
       setView('playing');
+      setPauseOpen(false); // a run under way closes the settings
       /**
        * The daily is over by the server's word (a mint with none of its tickets, or a ticket of another
        * day): no run starts; the lock goes, the overlay comes back, and the page reads the new daily.
@@ -415,10 +416,6 @@ export default function PlayClient({ drill, daily = null }: { drill: DrillId; da
   }, [engineRef, begin, drill, mode.ms, funbox, lengthFor, today]);
 
   const startNow = useCallback(() => void start(), [start]);
-  // A run under way closes the settings.
-  useEffect(() => {
-    if (view === 'playing') setPauseOpen(false);
-  }, [view]);
   const closePause = useCallback(() => setPauseOpen(false), []);
   const pause = useMemo(() => ({ open: pauseOpen, close: closePause }), [pauseOpen, closePause]);
   const debug = usePlayKeys(view, engineRef, lastAbortAtRef, startNow, restart, pause);
@@ -442,6 +439,7 @@ export default function PlayClient({ drill, daily = null }: { drill: DrillId; da
       crosshair={crosshair}
       view={view}
       rawMissing={rawMissing}
+      lockNote={lockNote}
       debug={debug}
       readDebug={readDebug}
       sKey={view === 'result' && share !== null ? 'share' : null}

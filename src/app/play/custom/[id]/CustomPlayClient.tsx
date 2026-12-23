@@ -164,7 +164,7 @@ function PresetPlayer({ preset, mode }: { preset: Preset; mode: Mode }) {
     },
     [preset, mode.seed, initialSettings],
   );
-  const { engineRef, lastAbortAtRef, ready, rawMissing, setRawMissing } = usePlayEngine(canvas, mode, showIdle);
+  const { engineRef, lastAbortAtRef, ready, rawMissing, setRawMissing, lockNote } = usePlayEngine(canvas, mode, showIdle);
 
   useEffect(() => {
     let alive = true;
@@ -272,6 +272,7 @@ function PresetPlayer({ preset, mode }: { preset: Preset; mode: Mode }) {
       lineRef.current = '';
       lineEl.textContent = '';
       setView('playing');
+      setPauseOpen(false); // a run under way closes the settings
       setCounting(false);
       setHudIndex(resume ? resume.index : 0);
       setCountdown(settings.start === 'countdown');
@@ -347,10 +348,6 @@ function PresetPlayer({ preset, mode }: { preset: Preset; mode: Mode }) {
   const keyStart = useCallback(() => void launch(null), [launch]);
   /** Drops a paused playlist: back to the start overlay, nothing saved. */
   const quit = useCallback(() => setPaused(null), []);
-  // A run under way closes the settings.
-  useEffect(() => {
-    if (view === 'playing') setPauseOpen(false);
-  }, [view]);
   const closePause = useCallback(() => setPauseOpen(false), []);
   // Esc on the paused overlay quits it (as Esc closes the settings), else as usual.
   const pause = useMemo(() => (paused ? { open: true, close: quit } : { open: pauseOpen, close: closePause }), [paused, quit, pauseOpen, closePause]);
@@ -365,6 +362,7 @@ function PresetPlayer({ preset, mode }: { preset: Preset; mode: Mode }) {
       crosshair={crosshair}
       view={view}
       rawMissing={rawMissing}
+      lockNote={lockNote}
       debug={debug}
       readDebug={readDebug}
       // Esc while playing releases the lock, which pauses the playlist

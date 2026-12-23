@@ -35,6 +35,13 @@ function listUsable(list: PointerEventLike[], parent: PointerEventLike): boolean
 /** Consecutive zero-movement raw updates, with a moving pointermove seen meanwhile, before falling back to pointermove. */
 export const RAW_ZERO_LIMIT = 8;
 
+/**
+ * Chromium refuses a new lock for about 1.25 s after Escape took the last one, whoever clicks. A lock()
+ * refused within this long of a lost lock waits the rest out and asks once more; the click that asked
+ * still counts as the user's gesture by then.
+ */
+export const RELOCK_MS = 1300;
+
 const isMoving = (e: PointerEventLike): boolean => {
   if (deltaX(e) !== 0 || deltaY(e) !== 0) return true;
   const list = typeof e.getCoalescedEvents === 'function' ? e.getCoalescedEvents() : null;
@@ -50,6 +57,9 @@ export function createPointerLockInput(now: () => number = () => performance.now
   let rawKnown: boolean | null = null;
   let lockedEl: Element | null = null;
   let cancelPending: (() => void) | null = null;
+  /** When the last lock went, by `now`; and a count of asks, so a newer lock(), unlock() or a hidden page ends a wait. */
+  let lostAt = -Infinity;
+  let asks = 0;
   let eventName: 'pointerrawupdate' | 'pointermove' = 'pointermove';
   // Firefox fires pointerrawupdate but may carry no movement on it. Until a raw update moves, a
   // counting-only pointermove listener watches; RAW_ZERO_LIMIT zero raw updates with pointermove moving switch over.
@@ -158,6 +168,7 @@ export function createPointerLockInput(now: () => number = () => performance.now
   // The pointer listeners go first, so a callback that asks for a new lock gets its listeners back.
   const onLockChange = (): void => {
     if (!document.pointerLockElement) {
+      lostAt = now();
       // With a lock() pending this is the old lock's event, arriving late: the new lock is on its way.
       if (pendingLocks === 0) detachPointer();
       fireLost();
@@ -167,6 +178,7 @@ export function createPointerLockInput(now: () => number = () => performance.now
   };
   const onVisibility = (): void => {
     if (document.visibilityState !== 'hidden') return;
+    asks++;
     detachPointer();
     // Not every browser releases the lock for a hidden page; do not leave the mouse captured.
     if (document.pointerLockElement) document.exitPointerLock();
@@ -295,9 +307,15 @@ export function createPointerLockInput(now: () => number = () => performance.now
       attachPointer();
       lockedEl = el;
       pendingLocks++;
+      const ask = ++asks;
       let result: LockResult;
       try {
         result = await requestLock(el);
+        const wait = lostAt + RELOCK_MS - now();
+        if (!result.locked && wait > 0) {
+          await new Promise((done) => setTimeout(done, wait));
+          if (ask === asks) result = await requestLock(el);
+        }
       } finally {
         pendingLocks--;
       }
@@ -308,6 +326,7 @@ export function createPointerLockInput(now: () => number = () => performance.now
     },
 
     unlock(): void {
+      asks++;
       detachPointer();
       if (typeof document !== 'undefined') document.exitPointerLock();
     },
@@ -333,6 +352,7 @@ export function createPointerLockInput(now: () => number = () => performance.now
 
     dispose(): void {
       disposed = true;
+      asks++;
       detachPointer();
       detachRelay();
       cancelPending?.();

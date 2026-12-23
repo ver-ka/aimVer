@@ -398,6 +398,8 @@ input[aria-invalid='true']:focus, input[aria-invalid='true']:focus-visible { out
 }
 
 /* The play pages' raw input notice, bottom right; above the key line where the two would meet. */
+/* The mouse lock's state after a start click (Stage's lockNote), above whatever the page shows: the overlay or the result. */
+.lock-note { position: fixed; left: 50%; bottom: 18%; transform: translateX(-50%); padding: 8px 14px; border: 1px solid var(--edge); border-radius: 8px; background: var(--bg2); color: var(--hi); font-size: 13px; white-space: nowrap; pointer-events: none; }
 .raw-notice { position: fixed; bottom: 14px; right: 20px; font-size: 12px; pointer-events: none; }
 
 /*
@@ -1406,6 +1408,7 @@ td.lb-date { color: var(--fg); }
 .state-empty { color: var(--dim); font-size: 14px; white-space: nowrap; }
 /* A page no route answers (app/not-found.tsx): the state in the middle of the page, its links quiet. */
 .lost { display: grid; align-content: center; justify-items: center; gap: 20px; }
+.lost-note { margin: 0; color: var(--dim); font-size: 14px; text-align: center; }
 .lost-links { display: flex; gap: 24px; font-size: 14px; }
 .lost-links a { color: var(--dim); text-decoration: none; }
 .lost-links a:hover, .lost-links a:focus-visible { color: var(--hi); }
