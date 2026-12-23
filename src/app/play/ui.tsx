@@ -112,13 +112,11 @@ export function Stage({
       <div data-testid="fps" className="fps-counter" style={{ textShadow: HUD_HALO }} />
       {debug && <DebugOverlay read={readDebug} />}
       {children}
-      <div role="status">
-        {lockNote !== null && (
-          <div className="lock-note" data-testid="lock-note">
-            {LOCK_NOTE[lockNote]}
-          </div>
-        )}
-      </div>
+      {lockNote !== null && (
+        <div role="status" className="lock-note" data-testid="lock-note">
+          {LOCK_NOTE[lockNote]}
+        </div>
+      )}
       <div
         className="keys"
         style={{
