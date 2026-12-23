@@ -24,6 +24,20 @@ describe('reads at full size', () => {
     await db.reset();
   });
 
+  /**
+   * `read` with every query planned for its own arguments, so its time does not depend on what this session ran
+   * before. Left to itself Postgres (18 and later keep plans for SQL functions) settles, after a few all-time board
+   * reads, on one general plan for board_window, and season_podiums_at goes from about 450 ms to 2200 ms.
+   */
+  const ownPlans = async <T>(read: () => Promise<T>): Promise<T> => {
+    await db.sql('set plan_cache_mode = force_custom_plan');
+    try {
+      return await read();
+    } finally {
+      await db.sql('reset plan_cache_mode');
+    }
+  };
+
   const as = <T = Row>(who: Who, text: string, params: unknown[] = []) => db.as(who, (q) => q<T>(text, params));
 
   it('a board read stays cheap with 20000 players', async () => {
@@ -71,9 +85,10 @@ describe('reads at full size', () => {
     // The podiums of the 12 seasons, as the superuser (season_podiums_at is internal): 12 boards
     // without a run, and gridshot 30 s's 60000 runs a month at a time.
     const t0 = performance.now();
-    const podiums = await db.sql(`select * from public.season_podiums_at('2027-12-01 05:00:00+00')`);
+    const podiums = await ownPlans(() => db.sql(`select * from public.season_podiums_at('2027-12-01 05:00:00+00')`));
     const ms = performance.now() - t0;
     expect(podiums).toHaveLength(12 * 3);
+    console.log(`season_podiums_at over 12 seasons: ${Math.round(ms)} ms`);
     expect(ms, 'season_podiums_at').toBeLessThan(1500);
   }, 120_000);
 

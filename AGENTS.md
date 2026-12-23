@@ -39,7 +39,7 @@ Run the narrowest one that covers the change while working, and the whole set on
 | `npm run typecheck`, `npm run lint` | types, lint | no errors; keep it so |
 | `npx playwright test e2e/<name>.spec.ts` | one screen, in a browser | port 3100, keyless, 2 workers |
 | `npm run e2e` | every screen | long; run nothing beside it |
-| `npm run test:scale` | database reads at full size | minutes; when `supabase/` changes and before a migration, on an idle machine |
+| `npm run test:scale` | database reads at full size | 5 to 8 minutes; when `supabase/` changes and before a migration, on an idle machine. Known failure: `daily_days` takes 1.6 to 1.9 s here against its 1.5 s limit |
 | `npm run clips`, `npm run stills` | records home's previews | after a change to the arena's look; needs ffmpeg |
 
 - The development Mac has 8 GB. Don't run unit tests, a build and Playwright together: timing tests then fail. Rerun a failed timing test alone before treating it as real.
