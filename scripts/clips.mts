@@ -26,6 +26,8 @@ const BYTES_MAX = 614_400;
 
 const OUT = 'public/previews';
 const FPS = 60;
+/** Clip pixels per CSS pixel of the 640 × 360 page: home's stage is 760 wide, and its flat red targets lose half their colour detail to yuv420p. */
+const SCALE = 2;
 const PNG = 'data:image/png;base64,';
 /** A first compile of the page in dev can be slow. */
 const PAGE_MS = 180_000;
@@ -33,7 +35,7 @@ const PAGE_MS = 180_000;
 type ClipWindow = Window & { __aimverClip?: { frames: number; step(): string } };
 
 /** Encodes PNG frames written to its stdin as an MP4 at `path`: written to a temp file and moved onto `path` only once ffmpeg has finished well, so a failed run leaves the committed clip as it was. */
-function encoder(path: string) {
+function encoder(path: string, crf: number) {
   const tmp = `${path}.tmp.mp4`;
   const ff = spawn(
     'ffmpeg',
@@ -44,7 +46,7 @@ function encoder(path: string) {
       ...['-y', '-loglevel', 'error', '-f', 'image2pipe', '-framerate', String(FPS), '-i', '-', '-an'],
       ...['-vf', 'scale=out_color_matrix=bt709:out_range=tv,format=yuv420p,setparams=colorspace=bt709:color_primaries=bt709:color_trc=bt709:range=tv'],
       ...['-colorspace', 'bt709', '-color_primaries', 'bt709', '-color_trc', 'bt709', '-color_range', 'tv'],
-      ...['-c:v', 'libx264', '-crf', '28', '-preset', 'slow', '-movflags', '+faststart+write_colr', tmp],
+      ...['-c:v', 'libx264', '-crf', String(crf), '-preset', 'slow', '-movflags', '+faststart+write_colr', tmp],
     ],
     { stdio: ['pipe', 'inherit', 'inherit'] },
   );
@@ -75,7 +77,7 @@ function encoder(path: string) {
 async function capture(origin: string): Promise<number> {
   const browser = await chromium.launch();
   try {
-    const page = await browser.newPage({ viewport: { width: 720, height: 440 }, deviceScaleFactor: 1 });
+    const page = await browser.newPage({ viewport: { width: 720, height: 440 }, deviceScaleFactor: SCALE });
     page.on('pageerror', (e) => console.error(`page error: ${e.message}`));
     const over: string[] = [];
     mkdirSync(OUT, { recursive: true });
@@ -84,7 +86,8 @@ async function capture(origin: string): Promise<number> {
       await page.waitForFunction(() => typeof (window as ClipWindow).__aimverClip?.step === 'function', null, { timeout: PAGE_MS });
       const frames = await page.evaluate(() => (window as ClipWindow).__aimverClip!.frames);
       const path = `${OUT}/${drill}.mp4`;
-      const enc = encoder(path);
+      // 28 keeps the wall's faint grid; clusters' many moving targets need 32 to fit the cap
+      const enc = encoder(path, drill === 'clusters' ? 32 : 28);
       try {
         for (let k = 0; k < frames; k++) {
           const url = await page.evaluate(() => (window as ClipWindow).__aimverClip!.step());
