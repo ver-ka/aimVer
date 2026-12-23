@@ -17,4 +17,5 @@ coverage
 dist
 *.tsbuildinfo
 AGENTS.md
+CLAUDE.md
 .DS_Store
